@@ -1,7 +1,11 @@
+import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { sdkEnv } from './env'
+import { withFolderPlugins } from './plugins'
 import { cachedCapabilities } from './runtime'
+import { listBots } from './store'
 import type { Capabilities, ModelOption } from './types'
 
 const CONNECT_WAIT_MS = 12_000
@@ -53,7 +57,11 @@ async function probe(): Promise<Capabilities> {
         haiku: option((m) => m.value === 'haiku'),
         default: defaultId ? option((m) => m.value !== 'default' && m.resolvedModel === defaultId) : undefined,
       },
-      plugins: plugins.filter((p) => !p.source?.endsWith('@builtin')).map((p) => p.name),
+      plugins: withFolderPlugins(
+        plugins.filter((p) => !p.source?.endsWith('@builtin')).map((p) => p.name),
+        readInstalled(),
+        listBots(),
+      ),
       skills: init.commands.filter((c) => !c.builtin).map((c) => c.name).toSorted(),
       connectors: servers.map((s) => ({
         name: s.name.replace(/^claude\.ai /, ''),
@@ -64,6 +72,15 @@ async function probe(): Promise<Capabilities> {
   } finally {
     abort.abort()
     await drained
+  }
+}
+
+function readInstalled(): string | null {
+  const dir = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude')
+  try {
+    return fs.readFileSync(path.join(dir, 'plugins', 'installed_plugins.json'), 'utf8')
+  } catch {
+    return null
   }
 }
 

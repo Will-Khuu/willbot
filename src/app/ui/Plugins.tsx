@@ -5,7 +5,7 @@ import { Icon } from './icons'
 
 const STATUS_TEXT: Record<string, string> = { connected: 'Connected', pending: 'Connecting', failed: 'Failed', 'needs-auth': 'Needs sign-in', disabled: 'Off' }
 
-export function Plugins({ caps, onBack }: { caps: Capabilities | null; onBack: () => void }) {
+export function Plugins({ caps, nameOf, onBack }: { caps: Capabilities | null; nameOf: (botId: string) => string; onBack: () => void }) {
   return (
     <main className="chat pluginsView" aria-labelledby="plugins-title">
       <header className="paneHead">
@@ -36,11 +36,12 @@ export function Plugins({ caps, onBack }: { caps: Capabilities | null; onBack: (
                 ) : (
                   <ul className="pluginList">
                     {caps.plugins.map((p) => (
-                      <li key={p} className="pluginRow">
+                      <li key={p.name} className="pluginRow">
                         <span className="pluginIcon">
                           <Icon name="plug" size={16} />
                         </span>
-                        <span className="pluginName">{p}</span>
+                        <span className="pluginName">{p.name}</span>
+                        {p.onlyFor.length > 0 && <span className="pluginScope">Only {p.onlyFor.map(nameOf).join(', ')}</span>}
                       </li>
                     ))}
                   </ul>

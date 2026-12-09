@@ -2211,6 +2211,16 @@ button.footRow:hover {
   font-weight: 500;
 }
 
+.pluginScope {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
 .pluginMeta {
   flex: none;
   width: 60px;

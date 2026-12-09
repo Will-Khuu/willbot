@@ -248,7 +248,7 @@ export function App() {
           onPlugins={() => setPluginsOpen(true)}
         />
         {pluginsOpen ? (
-          <Plugins caps={caps} onBack={() => setPluginsOpen(false)} />
+          <Plugins caps={caps} nameOf={(id) => bots.find((b) => b.id === id)?.name ?? id} onBack={() => setPluginsOpen(false)} />
         ) : bot ? (
           <ChatPane
             bot={bot}

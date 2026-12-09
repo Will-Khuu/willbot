@@ -132,4 +132,6 @@ export type Effort = (typeof EFFORTS)[number]
 // and the effort levels it supports.
 export type ModelOption = { name: string; efforts: Effort[] }
 export type ModelCatalog = Partial<Record<NonNullable<Model> | 'fable' | 'default', ModelOption>>
-export type Capabilities = { plugins: string[]; skills: string[]; connectors: Connector[]; models: ModelCatalog } | { error: string }
+// onlyFor is empty when the plugin loads for every employee.
+export type PluginInfo = { name: string; onlyFor: BotId[] }
+export type Capabilities = { plugins: PluginInfo[]; skills: string[]; connectors: Connector[]; models: ModelCatalog } | { error: string }

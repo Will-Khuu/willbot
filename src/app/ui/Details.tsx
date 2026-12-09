@@ -35,12 +35,12 @@ type Props = {
 
 const today = () => new Date().toISOString().slice(0, 10)
 
-function setupChips(caps: Capabilities): string[] {
+function setupChips(caps: Capabilities, botId: string): string[] {
   if ('error' in caps) return []
   return [
     ...caps.connectors.map((c) => (c.status === 'connected' ? c.name : `${c.name} (${c.status})`)),
     `${caps.skills.length} skills`,
-    ...caps.plugins,
+    ...caps.plugins.filter((p) => !p.onlyFor.length || p.onlyFor.includes(botId)).map((p) => p.name),
   ]
 }
 
@@ -164,7 +164,7 @@ export function Details(props: Props) {
   }
 
   const names = caps && !('error' in caps) ? caps.models : {}
-  const tools = caps && [...setupChips(caps), ...(bot.browser ? ['Browser'] : []), ...(bot.hire ? ['Hiring'] : []), 'Memory']
+  const tools = caps && [...setupChips(caps, bot.id), ...(bot.browser ? ['Browser'] : []), ...(bot.hire ? ['Hiring'] : []), 'Memory']
 
   return (
     <aside id="details" className={`panel${open ? ' open' : ''}`} aria-label={`${bot.name} details`} hidden={!open}>
