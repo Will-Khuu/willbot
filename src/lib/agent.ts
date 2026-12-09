@@ -73,6 +73,14 @@ const QUALITY_BAR = [
   '- Before you finish a code change, run the pstack:deslop skill on your diff.',
 ]
 
+// will-bot sessions cannot answer Claude Code's install prompt, so a plugin
+// that is only enabled in settings never loads.
+const PLUGIN_RULE = [
+  'To add a Claude Code plugin for an employee, install it; never only add it to enabledPlugins in a settings file, or it silently never loads:',
+  '- From that employee\'s working folder, run `claude plugin marketplace add <source>` if its marketplace is new, then `claude plugin install <plugin>@<marketplace> --scope project`.',
+  '- Check it loaded: `claude plugin list` in that folder shows it. Then tell the user to press Restart session on that employee.',
+]
+
 function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): string {
   const memory = readMemory(bot.id)
   const lines = [
@@ -80,6 +88,7 @@ function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): 
     `Your job: ${bot.job}`,
     `Your working folder is ${bot.folder}.`,
     ...QUALITY_BAR,
+    ...PLUGIN_RULE,
   ]
   if (opts.canRemember) {
     lines.push(
