@@ -261,6 +261,7 @@ export function App() {
             limit={limit}
             onSend={send}
             onStop={run(() => api.stop(bot.id))}
+            onRestart={run(() => api.restart(bot.id))}
             onTakeOver={run(() => api.patchBot(bot.id, { paused: !bot.paused }))}
             onDecide={decide}
             onAnswer={answer}

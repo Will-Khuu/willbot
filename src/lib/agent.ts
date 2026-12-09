@@ -1018,6 +1018,19 @@ export async function changeFolder(botId: BotId): Promise<void> {
   setSessionId(botId, null)
 }
 
+// Reopens the Claude Code session on the same conversation, so it picks up new
+// code, prompt and settings: now if it is quiet, else after its turn.
+export function restartSession(botId: BotId): void {
+  const live = rt.sessions.get(botId)
+  const label = !live
+    ? 'Restarted. The next message opens a fresh session on the same conversation.'
+    : isQuiet(live.state)
+      ? 'Restarted the session. The conversation carries on.'
+      : 'Will restart the session when this turn ends.'
+  if (live) dispatch(live, { type: 'edited' })
+  save(botId, { kind: 'activity', id: newId(), botId, label, at: now() })
+}
+
 // The appended prompt is fixed for a session's life, so a changed job, memory,
 // folder or team reopens it: now if it is quiet, else after its turn.
 export function markStale(botId: BotId): void {

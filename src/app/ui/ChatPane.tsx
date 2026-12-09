@@ -256,6 +256,7 @@ type Props = {
   models: ModelCatalog
   onSend: (text: string, attachments: string[], model: NonNullable<Model> | null, effort: Effort | null) => Promise<void>
   onStop: () => Promise<void>
+  onRestart: () => Promise<void>
   onTakeOver: () => Promise<void>
   onDecide: (id: string, decision: 'allow' | 'deny') => Promise<void>
   onAnswer: (id: string, answers: Answers) => Promise<void>
@@ -312,6 +313,9 @@ export function ChatPane(props: Props) {
               <Icon name="stop" />
             </button>
           )}
+          <button className="iconButton" aria-label="Restart session" data-tip="Restart session" onClick={() => void props.onRestart()}>
+            <Icon name="restart" />
+          </button>
           <button
             className={`iconButton${bot.paused ? ' active' : ''}`}
             aria-label={bot.paused ? 'Hand back' : 'Take over'}

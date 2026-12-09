@@ -58,6 +58,7 @@ export const api = {
     call<FileHit[]>(`/api/files?botId=${encodeURIComponent(botId)}&q=${encodeURIComponent(q)}`, { signal }),
   pickFolder: (botId: string) =>
     call<{ path: string } | { cancelled: true }>('/api/pick-folder', { method: 'POST', json: { botId } }),
+  restart: (botId: string) => call<{ ok: true }>('/api/chat/restart', { method: 'POST', json: { botId } }),
   stop: (botId: string) => call<{ stopped: boolean }>('/api/chat/stop', { method: 'POST', json: { botId } }),
   decide: (id: string, decision: 'allow' | 'deny') =>
     call<{ ok: true }>(`/api/approvals/${id}`, { method: 'POST', json: { decision } }),
