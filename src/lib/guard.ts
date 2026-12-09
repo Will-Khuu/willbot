@@ -1,6 +1,7 @@
 import type { BotId } from './types'
 
 export const REMEMBER = 'mcp__willbot__remember'
+export const SEARCH_HISTORY = 'mcp__willbot__search_history'
 export const HIRE = 'mcp__willbot__hire'
 export const LIST_TEAMMATES = 'mcp__willbot__list_teammates'
 export const MESSAGE_TEAMMATE = 'mcp__willbot__message_teammate'

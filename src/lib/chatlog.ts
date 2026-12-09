@@ -87,3 +87,31 @@ export function chatMarkdown(title: string, items: readonly ChatItem[], nameOf: 
   }
   return blocks.join('\n\n') + '\n'
 }
+
+export type HistoryHit = { at: string; who: string; text: string }
+
+const HIT_MAX = 4000
+
+// The full chat log outlives Claude Code's compaction and session restarts, so
+// an employee can recover exact earlier wording from it. Every term must match,
+// case ignored; newest first. A long message keeps the window around its first match.
+export function searchChat(items: readonly ChatItem[], query: string, nameOf: (botId: string) => string, limit = 10): HistoryHit[] {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!terms.length) return []
+  const hits: HistoryHit[] = []
+  for (let i = items.length - 1; i >= 0 && hits.length < limit; i--) {
+    const item = items[i]!
+    if (item.kind !== 'user' && item.kind !== 'assistant') continue
+    const lower = item.text.toLowerCase()
+    if (!terms.every((t) => lower.includes(t))) continue
+    const who = item.kind === 'assistant' ? nameOf(item.botId) : item.from ? nameOf(item.from) : 'User'
+    hits.push({ at: item.at, who, text: excerpt(item.text, lower.indexOf(terms[0]!)) })
+  }
+  return hits
+}
+
+function excerpt(text: string, at: number): string {
+  if (text.length <= HIT_MAX) return text
+  const start = Math.max(0, Math.min(at - HIT_MAX / 2, text.length - HIT_MAX))
+  return `${start > 0 ? '…' : ''}${text.slice(start, start + HIT_MAX)}${start + HIT_MAX < text.length ? '…' : ''}`
+}

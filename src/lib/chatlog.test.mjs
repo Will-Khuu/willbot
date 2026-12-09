@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chatMarkdown, dividerTime, lastLine, lastReplyAt, listTime, needsDivider } from './chatlog.ts'
+import { chatMarkdown, dividerTime, lastLine, lastReplyAt, listTime, needsDivider, searchChat } from './chatlog.ts'
 
 const at = (h, m, day = 18) => new Date(2026, 10, day, h, m).toISOString()
 const now = new Date(2026, 10, 18, 21, 0)
@@ -53,4 +53,25 @@ test('a teammate message names its sender, not you', () => {
   const md = chatMarkdown('Research', items, (id) => (id === 'builder' ? 'Builder Bot' : id))
   assert.match(md, /\*\*Builder Bot\*\* · .*\n\nCan you check the build\?/)
   assert.doesNotMatch(md, /\*\*You\*\*/)
+})
+
+test('searchChat finds every-term matches in user and employee messages, newest first', () => {
+  const items = [
+    { kind: 'user', id: 'u1', botId: 'b', text: 'The staging API key lives in vault/staging', at: at(9, 0) },
+    { kind: 'activity', id: 'a1', botId: 'b', label: 'staging api', at: at(9, 1) },
+    { kind: 'assistant', id: 'r1', botId: 'b', text: 'Noted: staging api key path saved.', at: at(9, 2) },
+    { kind: 'user', id: 'u2', botId: 'b', from: 'chief', text: 'Production API key rotates Friday', at: at(9, 3) },
+  ]
+  const nameOf = (id) => ({ b: 'Ops Bot', chief: 'Chief' })[id] ?? id
+  const hits = searchChat(items, 'API  Staging', nameOf)
+  assert.deepEqual(hits.map((h) => [h.who, h.at]), [['Ops Bot', at(9, 2)], ['User', at(9, 0)]])
+  assert.equal(searchChat(items, 'api key', nameOf, 1)[0].who, 'Chief')
+  assert.deepEqual(searchChat(items, '   ', nameOf), [])
+})
+
+test('searchChat trims a long message to the window around the match', () => {
+  const text = `${'a'.repeat(10_000)} NEEDLE ${'b'.repeat(10_000)}`
+  const [hit] = searchChat([{ kind: 'assistant', id: 'r', botId: 'b', text, at: at(9, 0) }], 'needle', (id) => id)
+  assert.ok(hit.text.includes('NEEDLE'))
+  assert.ok(hit.text.length < 4100)
 })

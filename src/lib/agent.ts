@@ -19,12 +19,12 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
-import { lastLine } from './chatlog'
+import { lastLine, searchChat } from './chatlog'
 import { classify } from './classify'
 import { isImageMime, promptText, type Attachment } from './context'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
-import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS } from './guard'
+import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { plansDir, readFileInside } from './folders'
 import { notifyMac } from './macNotify'
 import { BotNameSchema } from './names'
@@ -83,7 +83,8 @@ function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): 
   ]
   if (opts.canRemember) {
     lines.push(
-      `When the user tells you a durable fact or preference, save it with the ${REMEMBER} tool.`,
+      `When the user tells you a durable fact or preference, save it with the ${REMEMBER} tool. Remember key decisions, names, paths and numbers too: memory survives when Claude Code compacts this conversation.`,
+      `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       `You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
     )
@@ -171,6 +172,20 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: (h: Hire, si
         async ({ note }) => {
           appendMemory(bot.id, note)
           return text('Saved to memory.')
+        },
+      ),
+      tool(
+        'search_history',
+        'Search your full chat with the user, including parts Claude Code compacted away. Every word must appear (case ignored). Returns matching messages, newest first.',
+        {
+          query: z.string().trim().min(1).max(200).describe('Words to find, for example "api key staging".'),
+          limit: z.number().int().min(1).max(30).default(10),
+        },
+        async ({ query, limit }) => {
+          const nameOf = (id: string) => getBot(id)?.name ?? id
+          const hits = searchChat(readChat(bot.id).items, query, nameOf, limit)
+          const local = hits.map((h) => ({ ...h, at: new Date(h.at).toLocaleString('en-US') }))
+          return text(local.length ? JSON.stringify(local, null, 2) : `No messages contain all of: ${query}`)
         },
       ),
       ...(bot.hire ? [hire] : []),
@@ -279,6 +294,7 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   AskUserQuestion: () => 'Asked you a question',
   ExitPlanMode: () => 'Shared a plan',
   [REMEMBER]: (i) => `Remembered: ${short(str(i, 'note'), 60)}`,
+  [SEARCH_HISTORY]: (i) => `Searched past chat for "${short(str(i, 'query'), 40)}"`,
   [HIRE]: (i) => `Asked to hire ${short(str(i, 'name'), 40)}`,
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,
   [LIST_TEAMMATES]: () => 'Listed teammates',
