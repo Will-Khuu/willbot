@@ -42,6 +42,31 @@ function ago(iso: string, now: number): string {
   return h < 24 ? `Updated ${h} h ago` : `Updated ${new Date(iso).toLocaleDateString()}`
 }
 
+// "in 45 min", "in 2 h 5 min", "in 3 days".
+function untilText(resetsAt: number | null, now: number): string | null {
+  if (resetsAt === null) return null
+  const min = Math.ceil((resetsAt * 1000 - now) / 60_000)
+  if (min <= 0) return null
+  if (min < 60) return `in ${min} min`
+  const h = Math.floor(min / 60)
+  if (h < 24) return min % 60 ? `in ${h} h ${min % 60} min` : `in ${h} h`
+  const d = Math.round(h / 24)
+  return `in ${d} day${d === 1 ? '' : 's'}`
+}
+
+type Detail = { kind: string; name: string; level: Level; percent: number | null; reset: string | null }
+
+// Every window Claude Code reported, weekly Opus and Sonnet included.
+function detailsOf(usage: Usage, now: number): Detail[] {
+  return usage.windows.map((w) => {
+    const name = LIMIT_NAMES[w.kind] ?? w.kind.replace(/_/g, ' ')
+    const time = resetTime(w)
+    const until = untilText(w.resetsAt, now)
+    const reset = time ? (until ? `Resets ${time} · ${until}` : `Reset ${time}`) : null
+    return { kind: w.kind, name: `${name[0]!.toUpperCase()}${name.slice(1)} limit`, level: levelOf(w, now / 1000), percent: percentOf(w, now), reset }
+  })
+}
+
 type Row = { label: string; level: Level; percent: number | null; reset: string }
 
 function rowsOf(usage: Usage, now: number): Row[] {
@@ -68,9 +93,11 @@ export function UsageMeter({ usage, now }: { usage: Usage | null; now: number })
     ? `Plan usage: ${rows.map(sentence).join('; ')}. ${updated}.`
     : 'Plan usage shows after the first message.'
 
+  const details = usage ? detailsOf(usage, now) : []
+
   return (
-    <>
-      <section className="usage" aria-label="Plan usage" title={summary}>
+    <div className="usageWrap" tabIndex={details.length ? 0 : undefined} aria-describedby={details.length ? 'usage-pop' : undefined}>
+      <section className="usage" aria-label="Plan usage">
         {rows.length === 0 ? (
           <p className="usageNote">Plan usage shows after the first message.</p>
         ) : (
@@ -93,7 +120,7 @@ export function UsageMeter({ usage, now }: { usage: Usage | null; now: number })
           </>
         )}
       </section>
-      <div className={`usageRing ${worst?.level ?? 'ok'}`} role="img" aria-label={summary} title={summary}>
+      <div className={`usageRing ${worst?.level ?? 'ok'}`} role="img" aria-label={summary}>
         <svg viewBox="0 0 36 36" aria-hidden="true">
           <circle className="usageRingTrack" cx="18" cy="18" r="15" />
           {worst && (
@@ -108,7 +135,25 @@ export function UsageMeter({ usage, now }: { usage: Usage | null; now: number })
           )}
         </svg>
       </div>
-    </>
+      {details.length > 0 && (
+        <div id="usage-pop" className="usagePop" role="tooltip">
+          <p className="usagePopTitle">Plan usage limits</p>
+          {details.map((d) => (
+            <div key={d.kind} className={`usagePopRow ${d.level}`}>
+              <div className="usagePopHead">
+                <span>{d.name}</span>
+                <span className="usagePercent">{d.percent === null ? '–' : `${d.percent}% used`}</span>
+              </div>
+              <span className="usageBar" aria-hidden="true">
+                <span className="usageFill" style={{ width: `${d.level === 'reached' ? 100 : (d.percent ?? 0)}%` }} />
+              </span>
+              <p className="usagePopMeta">{[LEVEL_LABELS[d.level], d.reset].filter(Boolean).join(' · ') || 'No reset time yet'}</p>
+            </div>
+          ))}
+          <p className="usageNote">{updated}</p>
+        </div>
+      )}
+    </div>
   )
 }
 
