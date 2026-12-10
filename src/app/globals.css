@@ -863,7 +863,7 @@ button.footRow:hover {
 }
 
 .usageWrap:hover .usagePop,
-.usageWrap:focus-visible .usagePop {
+.usageWrap:focus .usagePop {
   opacity: 1;
   visibility: visible;
   transform: translateY(0);
