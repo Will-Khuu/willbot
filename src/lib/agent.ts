@@ -233,7 +233,7 @@ function teammateTools(bot: Bot) {
         // The same plan-billing check the chat route and the scheduler make.
         const billingVar = await billingOverride(mate.folder)
         if (billingVar) return fail(`${mate.name} can't run: ${billingVar} is set, so usage would be billed to the API. Tell the user.`)
-        sendMessage(mate, message, [], null, undefined, bot.id)
+        sendMessage(mate, message, [], null, { from: bot.id })
         return text(`Delivered to ${mate.name}'s chat. Their reply will arrive as a new message later; don't wait for it.`)
       },
     ),
@@ -382,9 +382,18 @@ function closeLive(live: LiveSession): void {
 
 const NO_CONVERSATION = /No conversation found with session ID/i
 
+// How a session starts. resume carries on the chat's conversation. new starts
+// one that becomes the chat's conversation, after Claude Code could not resume.
+// routine starts a throwaway one for a single routine run: the long chat is
+// not reread on every run, and the chat's conversation stays as it was.
+type Start = 'resume' | 'new' | 'routine'
+
+const FRESH_NOTE =
+  '(This routine run is a fresh session: you do not see your earlier chat with the user. Your memory and working folder are as you left them. ' +
+  `Look up earlier details with ${SEARCH_HISTORY}. Before you finish, save anything the next run needs to a file in your folder or with remember.)`
+
 // model overrides the employee's configured model for this session (a route or a pick).
-// resume is false only for the one retry after Claude Code could not resume.
-function open(bot: Bot, model: Alias | null, resume = true): LiveSession {
+function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSession {
   const all = listBots()
   const names = new Map(all.map((b) => [b.id, b.name]))
   const nameOf = (id: string) => names.get(id) ?? id
@@ -416,7 +425,7 @@ function open(bot: Bot, model: Alias | null, resume = true): LiveSession {
   // Activity items waiting for their tool's result, by tool_use id.
   const toolActivity = new Map<string, ActivityItem>()
   let taskList: TaskEntry[] =
-    chat.items.find((i): i is TasksItem => i.kind === 'tasks' && i.id === tasksId(chat.sessionId))?.items ?? []
+    start === 'routine' ? [] : (chat.items.find((i): i is TasksItem => i.kind === 'tasks' && i.id === tasksId(chat.sessionId))?.items ?? [])
 
   const inbox = new AsyncQueue<SDKUserMessage>()
   // Messages since the last real turn, to hand to a fresh session if the resume fails.
@@ -555,7 +564,7 @@ function open(bot: Bot, model: Alias | null, resume = true): LiveSession {
     settingSources: ['user', 'project', 'local'],
     cwd,
     additionalDirectories,
-    resume: (resume && chat.sessionId) || undefined,
+    resume: (start === 'resume' && chat.sessionId) || undefined,
     model: model ?? bot.model ?? undefined,
     mcpServers: { willbot: willbotServer(bot, team, confirmHire), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
     agents: teamBots.length ? agentDefinitions(teamBots) : undefined,
@@ -589,6 +598,9 @@ function open(bot: Bot, model: Alias | null, resume = true): LiveSession {
       return true
     },
   }
+
+  // Stale from the start, so it closes once its turn is done.
+  if (start === 'routine') dispatch(live, { type: 'edited' })
 
   const fail = (text: string) => {
     noteLimitError(text)
@@ -627,7 +639,7 @@ function open(bot: Bot, model: Alias | null, resume = true): LiveSession {
   const handle = (msg: SDKMessage) => {
     // Only a session that produced a real turn is worth resuming.
     if ((msg.type === 'assistant' && !msg.error) || (msg.type === 'result' && !msg.is_error)) {
-      setSessionId(bot.id, msg.session_id)
+      if (start !== 'routine') setSessionId(bot.id, msg.session_id)
       unanswered = []
     }
     if (msg.type === 'assistant') {
@@ -782,7 +794,7 @@ function startOver(botId: BotId, model: Alias | null, messages: SDKUserMessage[]
   let live = rt.sessions.get(botId)
   if (!usable(live)) {
     try {
-      live = open(bot, model, false)
+      live = open(bot, model, 'new')
     } catch (e) {
       save(botId, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() })
       return
@@ -907,8 +919,7 @@ async function deliver(
   pick: Alias | null,
   prior: Prior,
   signal: AbortSignal,
-  effort?: Effort | null,
-  from?: BotId,
+  { effort, from, fresh }: SendOptions,
 ): Promise<void> {
   let bot = getBot(botId)
   if (!bot || bot.paused || signal.aborted) return
@@ -931,9 +942,10 @@ async function deliver(
   if (route) save(botId, { kind: 'route', id: newId(), botId, ...route, at: now() })
   // The session may have closed during the awaits above (recycled, idle, or a Stop).
   let live = rt.sessions.get(botId)
+  const routineSession = fresh === true && !usable(live)
   if (!usable(live)) {
     try {
-      live = open(bot, model)
+      live = open(bot, model, routineSession ? 'routine' : 'resume')
     } catch (e) {
       save(botId, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() })
       return
@@ -947,7 +959,7 @@ async function deliver(
     )
     if (!usable(live) || signal.aborted) return
   }
-  const prompt = from ? teammatePrompt(getBot(from)?.name ?? from, from, text) : text
+  const prompt = from ? teammatePrompt(getBot(from)?.name ?? from, from, text) : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
   if (!live.push(userMessage(prompt, attachments))) {
     save(botId, { kind: 'error', id: newId(), text: "Couldn't deliver that message; please resend.", at: now() })
     return
@@ -955,17 +967,21 @@ async function deliver(
   dispatch(live, { type: 'pushed' })
 }
 
+// from is the teammate who sent the message, if not the user. fresh opens a
+// routine session when none is live; a live session takes the message as is.
+export type SendOptions = { effort?: Effort | null; from?: BotId; fresh?: boolean }
+
 // Opens the employee's session on first use; later messages join it, even
 // mid-turn. Routing happens before the message reaches the session, one
-// message at a time per employee. from is the teammate who sent it, if not the user.
+// message at a time per employee.
 export function sendMessage(
   bot: Bot,
   text: string,
   attachments: readonly Attachment[],
   pick: Alias | null,
-  effort?: Effort | null,
-  from?: BotId,
+  opts: SendOptions = {},
 ): void {
+  const { from } = opts
   const chat = readChat(bot.id)
   const ongoing = chat.sessionId !== null || rt.sessions.has(bot.id) || rt.sending.has(bot.id)
   const prior: Prior = {
@@ -988,7 +1004,7 @@ export function sendMessage(
   sending.add(ctrl)
   publish(bot.id, { type: 'status' })
   const tail = (rt.sendTail.get(bot.id) ?? Promise.resolve())
-    .then(() => deliver(bot.id, text, attachments, pick, prior, ctrl.signal, effort, from))
+    .then(() => deliver(bot.id, text, attachments, pick, prior, ctrl.signal, opts))
     .catch((e: unknown) => save(bot.id, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() }))
     .finally(() => {
       sending.delete(ctrl)

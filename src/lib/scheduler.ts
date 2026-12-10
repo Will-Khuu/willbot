@@ -25,11 +25,13 @@ function blockersOf(bot: Bot, now: Date, billed: ReadonlySet<BotId>): Blockers {
 }
 
 // The routine line goes in just before the message, like a user sending it.
+// A routine runs in a fresh session, unless the employee's session is already live.
 function deliver(bot: Bot, routine: Routine, now: Date, late: number | null = null): void {
   save(bot.id, { kind: 'routine', id: randomUUID(), botId: bot.id, routineId: routine.id, name: routine.name, at: now.toISOString() })
   const due = routine.nextRunAt ? new Date(routine.nextRunAt).toLocaleString() : ''
-  const note = late === null ? '' : `(This scheduled run was due ${due}; will-bot was closed or the Mac was asleep, so it is running late. Cover the time since then.)\n\n`
-  sendMessage(bot, note + routine.prompt, [], null)
+  const lateNote = late === null ? null : `(This scheduled run was due ${due}; will-bot was closed or the Mac was asleep, so it is running late. Cover the time since then.)`
+  const text = [lateNote, routine.prompt].filter(Boolean).join('\n\n')
+  sendMessage(bot, text, [], null, { fresh: true })
 }
 
 export async function tick(now: Date = new Date()): Promise<void> {

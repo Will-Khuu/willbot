@@ -46,6 +46,6 @@ export async function POST(req: Request) {
     return error(409, e instanceof Error ? e.message : String(e))
   }
   if (typeof attachments === 'string') return error(409, attachments)
-  sendMessage(bot, body.message, attachments, body.model ?? null, body.effort)
+  sendMessage(bot, body.message, attachments, body.model ?? null, { effort: body.effort })
   return Response.json({ ok: true }, { status: 202 })
 }
