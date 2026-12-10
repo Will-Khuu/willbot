@@ -15,10 +15,15 @@ import {
 } from './types'
 import { UsageSchema, type Usage } from './usage'
 
-const DATA_DIR = path.join(process.cwd(), 'data')
-const BOTS_FILE = path.join(DATA_DIR, 'bots.json')
-const USAGE_FILE = path.join(DATA_DIR, 'usage.json')
-const ROUTINES_FILE = path.join(DATA_DIR, 'routines.json')
+// Turbopack's build treats path.join and path.resolve as file references and walks
+// every folder they could name, following symlinks. A symlink in an employee's
+// folder that points outside the project then crashes the build. Plain string
+// joins keep data/ out of the build.
+const DATA_DIR = `${process.cwd()}${path.sep}data`
+const dataPath = (...parts: string[]): string => [DATA_DIR, ...parts].join(path.sep)
+const BOTS_FILE = dataPath('bots.json')
+const USAGE_FILE = dataPath('usage.json')
+const ROUTINES_FILE = dataPath('routines.json')
 const BOT_ID = /^[a-z0-9-]{1,40}$/
 export const MAX_BOTS = 20
 
@@ -47,7 +52,7 @@ const SEED: Seed[] = [
 ]
 
 function defaultFolder(id: BotId): string {
-  return path.join(DATA_DIR, 'workspaces', id)
+  return dataPath('workspaces', id)
 }
 
 function newBot(seed: Seed, createdAt: string): Bot {
@@ -145,7 +150,7 @@ export function deleteBot(id: BotId): void {
 }
 
 function chatFile(id: BotId): string {
-  return path.join(DATA_DIR, 'chats', `${id}.json`)
+  return dataPath('chats', `${id}.json`)
 }
 
 export function readChat(id: BotId): Chat {
@@ -186,7 +191,7 @@ export function setSessionId(id: BotId, sessionId: string | null): void {
 }
 
 function memoryFile(id: BotId): string {
-  return path.join(DATA_DIR, 'memory', `${id}.md`)
+  return dataPath('memory', `${id}.md`)
 }
 
 export function readMemory(id: BotId): MemoryEntry[] {
@@ -255,7 +260,7 @@ export function deleteRoutine(id: string): Routine | null {
   return routine
 }
 
-const SCHEDULER_LOCK = path.join(DATA_DIR, 'scheduler.lock')
+const SCHEDULER_LOCK = dataPath('scheduler.lock')
 
 function alive(pid: number): boolean {
   try {
