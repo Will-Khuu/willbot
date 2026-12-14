@@ -6,26 +6,32 @@ export const TELEGRAM_UNREACHABLE = "Couldn't reach Telegram. Check your interne
 export const TELEGRAM_BAD_TOKEN = "Telegram didn't accept this bot token. Copy it again from BotFather."
 export const TELEGRAM_FAILED = 'Telegram request failed. Try again.'
 
+// When approval and question cards go to the phone: only once the user has left the Mac, or right away.
+export const CARD_MODES = ['away', 'always'] as const
+export type CardMode = (typeof CARD_MODES)[number]
+
 export const TelegramConfigSchema = z.object({
   token: z.string().nullable(),
   chatId: z.number().int().safe().nullable(),
   offset: z.number().int().nonnegative().safe(),
   detail: z.boolean(),
+  cards: z.enum(CARD_MODES).default('away'),
   pairing: z.object({ code: z.string().regex(/^\d{6}$/), expiresAt: z.iso.datetime() }).nullable(),
   failures: z.number().int().nonnegative(),
   lockedUntil: z.iso.datetime().nullable(),
 })
 export type TelegramConfig = z.infer<typeof TelegramConfigSchema>
-export type TelegramSettings = Pick<TelegramConfig, 'detail' | 'pairing'> & { tokenSet: boolean; paired: boolean; locked: boolean }
+export type TelegramSettings = Pick<TelegramConfig, 'detail' | 'cards' | 'pairing'> & { tokenSet: boolean; paired: boolean; locked: boolean }
 export type TelegramAction =
   | { action: 'token'; token: string }
   | { action: 'pair' }
   | { action: 'unpair' }
   | { action: 'detail'; on: boolean }
+  | { action: 'cards'; mode: CardMode }
   | { action: 'forget' }
 
 export function emptyTelegramConfig(): TelegramConfig {
-  return { token: null, chatId: null, offset: 0, detail: false, pairing: null, failures: 0, lockedUntil: null }
+  return { token: null, chatId: null, offset: 0, detail: false, cards: 'away', pairing: null, failures: 0, lockedUntil: null }
 }
 
 export function newPairing(now: Date): NonNullable<TelegramConfig['pairing']> {

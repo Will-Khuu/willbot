@@ -130,3 +130,8 @@ test('over-long question text reserves room for the full-question notice', () =>
     assert.equal(text.split('\n').at(-1), 'Open will-bot to see the full question.')
   }
 })
+
+test('settings saved before the card setting existed read as "away"', () => {
+  const { cards, ...older } = emptyTelegramConfig()
+  assert.equal(TelegramConfigSchema.parse(older).cards, 'away')
+})

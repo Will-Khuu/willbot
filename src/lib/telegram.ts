@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { answerQuestion, decideApproval, isDecisionPending, pendingQuestions, rt, type TelegramCard } from './runtime'
 import { holdSchedulerLock } from './store'
+import { userIsAway } from './away'
 import {
   approvalText,
   emptyTelegramConfig,
@@ -124,6 +125,7 @@ export function telegramSettings(): TelegramSettings & { unreadable: boolean } {
     tokenSet: config.token !== null,
     paired: config.chatId !== null,
     detail: config.detail,
+    cards: config.cards,
     pairing: config.pairing,
     locked: config.lockedUntil !== null && Date.parse(config.lockedUntil) > Date.now(),
     unreadable,
@@ -144,6 +146,12 @@ export async function configureTelegram(action: TelegramAction): Promise<Telegra
     writeConfig({ ...config, detail: action.on })
     return telegramSettings()
   }
+  if (action.action === 'cards') {
+    const { config, unreadable } = readConfig()
+    if (unreadable) throw new Error('Telegram settings are unreadable. Press Forget to reset.')
+    writeConfig({ ...config, cards: action.mode })
+    return telegramSettings()
+  }
   const { config: initial } = readConfig()
   const before = state().generation
   if (action.action === 'token') {
@@ -152,7 +160,7 @@ export async function configureTelegram(action: TelegramAction): Promise<Telegra
     const changed = state().generation !== before
       || current.token !== initial.token || current.chatId !== initial.chatId
     if (changed) throw new Error('Telegram settings changed. Try again.')
-    writeConfig({ ...emptyTelegramConfig(), detail: current.detail, token: action.token })
+    writeConfig({ ...emptyTelegramConfig(), detail: current.detail, cards: current.cards, token: action.token })
   } else if (action.action === 'pair') {
     if (!initial.token) throw new Error('Save a bot token first.')
     const locked = initial.lockedUntil !== null && Date.parse(initial.lockedUntil) > Date.now()
@@ -240,11 +248,38 @@ async function send(
   }
 }
 
+// How the card senders tell whether the user has left the Mac. Tests replace it.
+export const presence = { isAway: userIsAway, recheckMs: 30_000 }
+
+// Holds a card back while the user is at the Mac, where the web card already shows.
+// True once it should go to the phone; false if the decision ended first.
+async function waitUntilAway(id: string): Promise<boolean> {
+  while (isDecisionPending(id)) {
+    const { config } = readConfig()
+    const unpaired = !config.token || config.chatId === null
+    // Only the lock holder can send the card, so another copy of will-bot stops waiting.
+    if (unpaired || !holdSchedulerLock()) return false
+    const sendNow = config.cards === 'always' || await presence.isAway()
+    if (sendNow) return isDecisionPending(id)
+    await new Promise((resolve) => setTimeout(resolve, presence.recheckMs))
+  }
+  return false
+}
+
+// A message an employee sends because the user asked for one. Throws when no phone is paired.
+export async function sendPhoneMessage(actorName: string, message: string): Promise<void> {
+  const { token, chatId } = readConfig().config
+  if (!token || chatId === null) throw new Error('No phone is connected to will-bot.')
+  const text = telegramText(`${actorName}: ${message}`)
+  await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
+}
+
 export async function sendApprovalCard(
   id: string,
   actorName: string,
   action: { action: string; detail: string | null; body: string | null },
 ): Promise<void> {
+  if (!(await waitUntilAway(id))) return
   const { config } = readConfig()
   const s = snapshot(config)
   if (!s || config.chatId === null) return
@@ -265,6 +300,7 @@ export async function sendApprovalCard(
 }
 
 export async function sendQuestionCard(id: string, actorName: string, questions: Question[]): Promise<void> {
+  if (!(await waitUntilAway(id))) return
   const { config } = readConfig()
   const s = snapshot(config)
   if (!s || config.chatId === null) return

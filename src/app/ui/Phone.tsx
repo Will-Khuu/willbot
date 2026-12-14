@@ -44,7 +44,7 @@ export function Phone({ onBack }: { onBack: () => void }) {
         <h2 className="chatName" id="phone-title">Phone (Telegram)</h2>
       </header>
       <div className="pluginsScroll"><div className="pluginsInner phoneSettings">
-        <p className="pluginsNote">Answer employee approvals and questions from your phone. will-bot connects to Telegram without opening a port on your Mac.</p>
+        <p className="pluginsNote">Answer employee approvals and questions from your phone when you're away from this Mac. Employees can also text you when you ask them to, for example "text me when you're done". will-bot connects to Telegram without opening a port on your Mac.</p>
         {(error || loadError) && <p className="formError" role="alert">{error || loadError}</p>}
         {settings?.unreadable && <p className="formError" role="alert">
           Telegram settings were unreadable. Press Forget to reset.
@@ -63,7 +63,7 @@ export function Phone({ onBack }: { onBack: () => void }) {
           </section>
           <section className="pluginGroup" aria-labelledby="phone-pair">
             <h3 className="sectionLabel" id="phone-pair">2. Pair your phone</h3>
-            {settings.paired ? <p role="status">Paired. New approval and question cards will appear in your bot's private chat.</p> : <>
+            {settings.paired ? <p role="status">Paired. Approval and question cards will come to your bot's private chat.</p> : <>
               <p>Get a pairing code, open your bot in Telegram, and send the message below in a private chat.</p>
               {settings.pairing && !expired && <div className="phonePairing" role="status"><code>pair {settings.pairing.code}</code><p className="mutedText">Expires {new Date(settings.pairing.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.</p></div>}
               {expired && <p className="mutedText">Your code expired. Get a new one.</p>}
@@ -72,11 +72,23 @@ export function Phone({ onBack }: { onBack: () => void }) {
             </>}
             {settings.paired && <button className="secondaryButton alignStart" disabled={busy} onClick={() => void update({ action: 'unpair' })}>Unpair phone</button>}
           </section>
+          <section className="pluginGroup" aria-labelledby="phone-when">
+            <h3 className="sectionLabel" id="phone-when">When cards go to your phone</h3>
+            <p className="mutedText">
+              Off: a card goes to your phone only once you've been away from this Mac for 3 minutes (no mouse or keyboard).
+              {' '}A card already waiting when you leave goes then.
+            </p>
+            <label className="toggle">
+              <span>Send right away, even when I'm at the Mac</span>
+              <input type="checkbox" role="switch" checked={settings.cards === 'always'} disabled={detailDisabled}
+                onChange={(e) => void update({ action: 'cards', mode: e.target.checked ? 'always' : 'away' })} />
+            </label>
+          </section>
           <section className="pluginGroup" aria-labelledby="phone-privacy">
             <h3 className="sectionLabel" id="phone-privacy">Card privacy</h3>
             <p className="mutedText">
               Card text goes through Telegram's servers. Off: approvals send only the one-line action.
-              {' '}Questions are always sent in full.
+              {' '}Questions, and messages you ask employees to send, are always sent in full.
             </p>
             <label className="toggle">
               <span>Include approval details and body</span>
