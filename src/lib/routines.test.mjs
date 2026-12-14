@@ -21,6 +21,7 @@ const {
   outcomeFor,
   patchRoutine,
   record,
+  recordOutcome,
   runWords,
   scheduledOutcome,
   lateBy,
@@ -28,6 +29,9 @@ const {
   upcoming,
   RoutineInputSchema,
   RoutinePatchSchema,
+  RoutineSchema,
+  PrecheckSchema,
+  OUTCOME_TEXT,
   ScheduleSchema,
   SCHEDULE_EXAMPLES,
   RUN_HISTORY_MAX,
@@ -44,6 +48,7 @@ function routine(over = {}) {
     botId: 'research',
     name: 'Evening summary',
     prompt: 'Summarize today.',
+    precheck: null,
     schedule: { kind: 'daily', time: '18:00' },
     enabled: true,
     createdAt: local(2026, 11, 1, 9).toISOString(),
@@ -269,6 +274,129 @@ test('a tool-shaped create input parses like the API body', () => {
   assert.equal(RoutinePatchSchema.strict().safeParse({ botId: 'other' }).success, false)
 })
 
+test('precheck inputs trim commands, default timeouts, and reject invalid values', () => {
+  assert.deepEqual(PrecheckSchema.parse({ command: ' test -f inbox ' }), {
+    command: 'test -f inbox', timeoutSec: 30,
+  })
+  for (const command of ['', '   ', 'x'.repeat(501)]) {
+    assert.equal(PrecheckSchema.safeParse({ command }).success, false)
+  }
+  for (const timeoutSec of [4, 121, 5.5, '30']) {
+    assert.equal(PrecheckSchema.safeParse({ command: 'true', timeoutSec }).success, false)
+  }
+})
+
+test('old routine JSON and new inputs default to no precheck', () => {
+  const { precheck, ...old } = routine()
+  assert.equal(RoutineSchema.parse(JSON.parse(JSON.stringify(old))).precheck, null)
+  assert.equal(RoutineInputSchema.parse(old).precheck, null)
+  assert.equal(OUTCOME_TEXT.skipped_precheck, 'Skipped: precheck said nothing to do')
+  assert.equal(OUTCOME_TEXT.precheck_failed, "Skipped: the precheck couldn't run")
+  assert.equal(RoutineSchema.parse(routine({ lastOutcome: 'precheck_failed' })).lastOutcome, 'precheck_failed')
+})
+
+test('recording a precheck outcome preserves the reserved next run', () => {
+  const now = local(2026, 11, 18, 18)
+  const reserved = routine({ nextRunAt: local(2026, 11, 20, 12).toISOString() })
+  for (const outcome of ['ran', 'skipped_precheck', 'precheck_failed']) {
+    const updated = recordOutcome(reserved, outcome, now)
+    assert.equal(updated.lastOutcome, outcome)
+    assert.equal(updated.nextRunAt, reserved.nextRunAt)
+    assert.equal(updated.lastRunAt, outcome === 'ran' ? now.toISOString() : reserved.lastRunAt)
+  }
+})
+
+test('approval commands wrap even without spaces', () => {
+  const css = fs.readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
+  assert.match(css, /\.approvalAction\s*\{[^}]*overflow-wrap: anywhere;/)
+})
+
+test('only the latest precheck detail appears inline while History stays collapsed', async () => {
+  const React = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { transformSync } = await import('next/dist/build/swc/index.js')
+  const uiUrl = new URL('../app/ui/Routines.tsx', import.meta.url).href
+  const data = { routines: [], states: 0 }
+  globalThis.__willbotRoutineRenderTest = data
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL !== uiUrl) return nextResolve(specifier, context)
+      if (specifier === '@/lib/routines') return nextResolve('./routines.ts', { ...context, parentURL: import.meta.url })
+      const source = specifier === 'react'
+        ? `export * from ${JSON.stringify(import.meta.resolve('react'))};
+          import { useState as realUseState } from ${JSON.stringify(import.meta.resolve('react'))};
+          export function useState(initial) {
+            const data = globalThis.__willbotRoutineRenderTest;
+            return realUseState(data.states++ === 0 ? data.routines : initial);
+          }`
+        : specifier === './api' ? 'export const api = {}'
+          : specifier === './icons' ? 'export const Icon = () => null'
+            : specifier === './look' ? 'export const timeOf = () => "18:00"' : null
+      return source
+        ? { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true }
+        : nextResolve(specifier, context)
+    },
+    load(url, context, nextLoad) {
+      if (url !== uiUrl) return nextLoad(url, context)
+      const { code } = transformSync(fs.readFileSync(new URL(url), 'utf8'), {
+        filename: 'Routines.tsx',
+        jsc: { parser: { syntax: 'typescript', tsx: true }, transform: { react: { runtime: 'automatic' } } },
+        module: { type: 'es6' },
+      })
+      return { format: 'module', source: code, shortCircuit: true }
+    },
+  })
+  try {
+    const { Routines } = await import(uiUrl)
+    const cases = [
+      ['skipped_precheck', 'Reason\nOutput', true],
+      ['precheck_failed', 'Reason\nOutput', true],
+      ['ran', 'Reason\nOutput', false],
+      ['skipped_busy', 'Reason\nOutput', false],
+      ['precheck_failed', null, false],
+    ]
+    for (const [outcome, detail, inline] of cases) {
+      data.states = 0
+      data.routines = [{
+        ...routine(), runs: [
+          { at: routine().nextRunAt, outcome, manual: false, detail },
+          { at: routine().createdAt, outcome: 'precheck_failed', manual: false, detail: 'Older failure' },
+        ],
+      }]
+      const html = renderToStaticMarkup(React.createElement(Routines, { bot: { id: 'research', name: 'Research' }, rev: 0 }))
+      const history = html.match(/<details class="routineHistory"[^>]*>/)?.[0]
+      assert.ok(history)
+      assert.equal(history.includes('open=""'), false)
+      const beforeHistory = html.slice(0, html.indexOf(history))
+      assert.equal(beforeHistory.includes('Reason\nOutput'), inline)
+      assert.equal(beforeHistory.includes('Older failure'), false)
+      if (inline) {
+        assert.ok(beforeHistory.includes('<div class="routineCommand routineDetail routineLatestDetail">'))
+      }
+      assert.ok(html.includes('<span class="routineCommand routineDetail">Older failure</span>'))
+    }
+    const css = fs.readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
+    assert.match(css, /\.routineCommand\s*\{[^}]*font-family: var\(--font-mono\)/)
+    assert.match(css, /\.routineDetail\s*\{[^}]*white-space: pre-wrap;[^}]*max-height: 10em;[^}]*overflow: auto;/)
+    assert.match(css, /\.routineLatestDetail\s*\{[^}]*max-height: 6em;/)
+  } finally {
+    hooks.deregister()
+    delete globalThis.__willbotRoutineRenderTest
+  }
+})
+
+test('patch omission preserves a precheck, null removes it, and creation copies it', () => {
+  const precheck = { command: 'test -f inbox', timeoutSec: 60 }
+  const now = local(2026, 11, 18, 10)
+  const patch = RoutinePatchSchema.parse({ name: 'Renamed' })
+  assert.equal(Object.hasOwn(patch, 'precheck'), false)
+  assert.deepEqual(patchRoutine(routine({ precheck }), patch, now).precheck, precheck)
+  const remove = RoutinePatchSchema.parse({ precheck: null })
+  assert.equal(patchRoutine(routine({ precheck }), remove, now).precheck, null)
+  const input = RoutineInputSchema.parse({ ...routine(), precheck })
+  assert.deepEqual(newRoutine('new', 'research', input, now).precheck, precheck)
+})
+
 test('newRoutine is enabled with its first run after now', () => {
   const now = local(2026, 11, 18, 10)
   const r = newRoutine('r9', 'research', { name: 'Nightly', prompt: 'Go.', schedule: { kind: 'daily', time: '00:00' } }, now)
@@ -305,6 +433,29 @@ test('patchRoutine recomputes the next run, and turning off clears it', () => {
   assert.equal(patchRoutine(routine(), { name: 'Renamed' }, now).prompt, 'Summarize today.')
 })
 
+test('patches preserve nextRunAt unless the schedule or enabled value changes', () => {
+  const now = local(2026, 11, 18, 18, 15)
+  const reserved = routine({ schedule: { kind: 'every', hours: 1 } })
+  const patches = [
+    { name: 'Renamed' },
+    { prompt: 'Updated prompt' },
+    { precheck: { command: 'true', timeoutSec: 30 } },
+    { schedule: { hours: 1, kind: 'every' }, enabled: true },
+    {},
+  ]
+  for (const patch of patches) {
+    assert.equal(patchRoutine(reserved, patch, now).nextRunAt, reserved.nextRunAt)
+  }
+  const changed = patchRoutine(reserved, { schedule: { kind: 'every', hours: 2 } }, now)
+  assert.equal(changed.nextRunAt, upcoming(changed, now))
+  assert.notEqual(changed.nextRunAt, reserved.nextRunAt)
+  for (const schedule of SCHEDULE_EXAMPLES) {
+    const r = routine({ schedule })
+    const reordered = Object.fromEntries(Object.entries(schedule).reverse())
+    assert.equal(patchRoutine(r, { schedule: reordered }, now).nextRunAt, r.nextRunAt)
+  }
+})
+
 test('an employee manages its own routines; the Chief also manages its team', () => {
   const none = new Set()
   assert.equal(mayManage('research', none, 'research'), true)
@@ -333,8 +484,13 @@ const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-routine-history-'))
 const originalCwd = process.cwd()
 const delivered = []
 const billed = new Set()
+const checked = []
 globalThis.__willbotRoutineHistoryTest = {
   billed,
+  runPrecheck: async (precheck, cwd) => {
+    checked.push({ precheck, cwd })
+    return { verdict: 'pass', detail: null }
+  },
   save: () => {},
   sendMessage: (bot) => delivered.push({
     botId: bot.id,
@@ -349,7 +505,9 @@ const hooks = registerHooks({
         ? 'export const save = (...args) => globalThis.__willbotRoutineHistoryTest.save(...args); export const sendMessage = (...args) => globalThis.__willbotRoutineHistoryTest.sendMessage(...args)'
         : specifier === './env'
           ? 'export const billingOverride = async (folder) => globalThis.__willbotRoutineHistoryTest.billed.has(folder)'
-          : null
+          : specifier === './precheck'
+            ? 'export const runPrecheck = (...args) => globalThis.__willbotRoutineHistoryTest.runPrecheck(...args)'
+            : null
       if (source) return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true }
     }
     if (context.parentURL?.startsWith(new URL('./', import.meta.url).href) && /^\.\.?\/[^.]+$/.test(specifier)) {
@@ -359,12 +517,16 @@ const hooks = registerHooks({
   },
 })
 process.chdir(dataRoot)
-let store, scheduler, runtime, initialSession
+let store, scheduler, runtime, initialSession, routineTools, needsPrecheckApproval, realRunPrecheck
 try {
   store = await import('./store.ts')
   scheduler = await import('./scheduler.ts')
   runtime = (await import('./runtime.ts')).rt
   initialSession = (await import('./session.ts')).initialSession
+  const tools = await import('./routineTools.ts')
+  routineTools = tools.routineTools
+  needsPrecheckApproval = tools.needsPrecheckApproval
+  realRunPrecheck = (await import('./precheck.ts')).runPrecheck
 } finally {
   process.chdir(originalCwd)
   hooks.deregister()
@@ -408,6 +570,468 @@ test('scheduler and store persist routine history separately and clean it up', a
     store.deleteRoutine(r.id)
     assert.deepEqual(store.readRunHistory(r.id), [])
     assert.equal(r.id in JSON.parse(fs.readFileSync(path.join(dataRoot, 'data/routine-runs.json'), 'utf8')), false)
+  })
+
+  await t.test('a new employee can pass a real precheck before its first session', async () => {
+    const bot = store.createBot('New employee', 'Summarize.')
+    assert.ok(bot)
+    assert.equal(fs.existsSync(bot.folder), false)
+    const r = store.createRoutine(bot.id, {
+      ...input, precheck: { command: 'true', timeoutSec: 30 },
+    }, local(2026, 11, 18, 17))
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = realRunPrecheck
+    const before = delivered.length
+    try {
+      await scheduler.tick(now)
+      assert.deepEqual(store.readRunHistory(r.id), [expected('ran')])
+      assert.equal(delivered.length, before + 1)
+      assert.equal(fs.statSync(bot.folder).isDirectory(), true)
+    } finally {
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteBot(bot.id)
+    }
+  })
+
+  await t.test('a missing custom folder records a precheck error without creating it', async () => {
+    const bot = store.createBot('Missing folder', 'Summarize.')
+    assert.ok(bot)
+    const folder = path.join(dataRoot, 'missing-custom-folder')
+    store.updateBot(bot.id, { folder })
+    const r = store.createRoutine(bot.id, {
+      ...input, precheck: { command: 'true', timeoutSec: 30 },
+    }, local(2026, 11, 18, 17))
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = realRunPrecheck
+    const before = delivered.length
+    try {
+      await scheduler.tick(now)
+      const [run] = store.readRunHistory(r.id)
+      assert.equal(run.outcome, 'precheck_failed')
+      assert.match(run.detail, /^Couldn't run the precheck: .*ENOENT/)
+      assert.equal(delivered.length, before)
+      assert.equal(fs.existsSync(folder), false)
+    } finally {
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteBot(bot.id)
+    }
+  })
+
+  await t.test('an hourly passing precheck anchors the next run to its scheduled execution', async () => {
+    const r = store.createRoutine('research', {
+      ...input, schedule: { kind: 'every', hours: 1 }, precheck: { command: 'true', timeoutSec: 30 },
+    }, local(2026, 11, 18, 17))
+    try {
+      await scheduler.runNow(r.id, local(2026, 11, 18, 17, 30))
+      const before = delivered.length
+      await scheduler.tick(now)
+      const updated = store.readRoutines().find((x) => x.id === r.id)
+      assert.equal(delivered.length, before + 1)
+      assert.equal(updated.lastRunAt, now.toISOString())
+      assert.equal(updated.nextRunAt, local(2026, 11, 18, 19).toISOString())
+    } finally {
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  await t.test('an hourly routine edited during its precheck still delivers the updated routine', async () => {
+    const r = store.createRoutine('research', {
+      ...input, schedule: { kind: 'every', hours: 1 }, precheck: { command: 'true', timeoutSec: 30 },
+    }, local(2026, 11, 18, 17))
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = async () => {
+      store.updateRoutine(r.id, {
+        name: 'Renamed', prompt: 'Updated prompt', schedule: { hours: 1, kind: 'every' }, enabled: true,
+      }, local(2026, 11, 18, 18, 15))
+      return { verdict: 'pass', detail: null }
+    }
+    const before = delivered.length
+    try {
+      await scheduler.tick(now)
+      assert.deepEqual(store.readRunHistory(r.id), [expected('ran')])
+      assert.equal(delivered.length, before + 1)
+      const updated = delivered.at(-1).routines.find((x) => x.id === r.id)
+      assert.equal(updated.name, 'Renamed')
+      assert.equal(updated.prompt, 'Updated prompt')
+    } finally {
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  await t.test('billing enabled during a passing precheck prevents delivery', async () => {
+    const r = store.createRoutine('research', {
+      ...input, precheck: { command: 'true', timeoutSec: 30 },
+    }, local(2026, 11, 18, 17))
+    const bot = store.getBot(r.botId)
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = async () => {
+      billed.add(bot.folder)
+      return { verdict: 'pass', detail: null }
+    }
+    const before = delivered.length
+    try {
+      await scheduler.tick(now)
+      assert.deepEqual(store.readRunHistory(r.id), [expected('skipped_billing')])
+      assert.equal(delivered.length, before)
+    } finally {
+      billed.delete(bot.folder)
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  await t.test('a failed precheck records its detail without delivering; Run now ignores it', async () => {
+    const r = createDue()
+    const precheck = { command: 'exit 1', timeoutSec: 30 }
+    store.updateRoutine(r.id, { precheck }, local(2026, 11, 18, 17))
+    const before = delivered.length
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    const calls = []
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = async (...args) => {
+      calls.push(args)
+      return { verdict: 'skip', detail: 'Exit code 1.\nNo work.' }
+    }
+    try {
+      await scheduler.tick(now)
+      assert.deepEqual(calls, [[precheck, store.getBot(r.botId).folder]])
+      assert.deepEqual(store.readRunHistory(r.id), [{
+        ...expected('skipped_precheck'), detail: 'Exit code 1.\nNo work.',
+      }])
+      const skipped = store.readRoutines().find((x) => x.id === r.id)
+      assert.equal(skipped.lastOutcome, 'skipped_precheck')
+      assert.equal(skipped.lastRunAt, null)
+      assert.ok(Date.parse(skipped.nextRunAt) > now.getTime())
+      assert.equal(delivered.length, before)
+      await scheduler.runNow(r.id, now)
+      assert.equal(calls.length, 1)
+      assert.equal(delivered.length, before + 1)
+      assert.deepEqual(store.readRunHistory(r.id)[0], expected('ran', true))
+    } finally {
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  await t.test('a precheck error records why it could not run without delivery', async () => {
+    const r = createDue()
+    store.updateRoutine(r.id, { precheck: { command: 'missing-command', timeoutSec: 30 } }, local(2026, 11, 18, 17))
+    const before = delivered.length
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = async () => ({
+      verdict: 'error', detail: 'Exit code 127.\nmissing-command: not found',
+    })
+    try {
+      await scheduler.tick(now)
+      assert.deepEqual(store.readRunHistory(r.id), [{
+        ...expected('precheck_failed'), detail: 'Exit code 127.\nmissing-command: not found',
+      }])
+      const updated = store.readRoutines().find((x) => x.id === r.id)
+      assert.equal(updated.lastOutcome, 'precheck_failed')
+      assert.equal(updated.lastRunAt, null)
+      assert.equal(delivered.length, before)
+    } finally {
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  for (const verdict of ['pass', 'skip', 'error']) {
+    const edits = [
+      ['paused', (r) => ({ ...r, enabled: false })],
+      ['schedule edited', (r) => ({
+        ...r, schedule: { kind: 'daily', time: '12:00' }, nextRunAt: local(2026, 11, 19, 12).toISOString(),
+      })],
+      ['command changed', (r) => ({ ...r, precheck: { command: 'false', timeoutSec: 30 } })],
+      ['command removed', (r) => ({ ...r, precheck: null })],
+    ]
+    for (const [name, edit] of edits) {
+      await t.test(`${verdict} result is dropped without writes when ${name} mid-check`, async () => {
+        const r = createDue()
+        store.updateRoutine(r.id, { precheck: { command: 'true', timeoutSec: 30 } }, local(2026, 11, 18, 17))
+        const started = Promise.withResolvers()
+        const result = Promise.withResolvers()
+        const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+        globalThis.__willbotRoutineHistoryTest.runPrecheck = () => {
+          started.resolve()
+          return result.promise
+        }
+        const before = delivered.length
+        const pending = scheduler.tick(now)
+        try {
+          await started.promise
+          store.saveRoutines(store.readRoutines().map((x) => x.id === r.id ? edit(x) : x))
+          const file = path.join(dataRoot, 'data/routines.json')
+          const saved = fs.readFileSync(file, 'utf8')
+          const modifiedAt = fs.statSync(file, { bigint: true }).mtimeNs
+          result.resolve({ verdict, detail: verdict === 'pass' ? null : 'Nothing to do or could not run.' })
+          await pending
+          assert.equal(fs.readFileSync(file, 'utf8'), saved)
+          assert.equal(fs.statSync(file, { bigint: true }).mtimeNs, modifiedAt)
+          assert.deepEqual(store.readRunHistory(r.id), [])
+          assert.equal(delivered.length, before)
+        } finally {
+          result.resolve({ verdict: 'pass', detail: null })
+          await pending
+          globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+          store.deleteRoutine(r.id)
+        }
+      })
+    }
+  }
+
+  await t.test('an older result cannot overwrite a subsequent due run', async () => {
+    const r = createDue()
+    store.updateRoutine(r.id, { precheck: { command: 'true', timeoutSec: 30 } }, local(2026, 11, 18, 17))
+    const started = Promise.withResolvers()
+    const result = Promise.withResolvers()
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    let calls = 0
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = () => {
+      calls++
+      started.resolve()
+      return calls === 1 ? result.promise : Promise.resolve({ verdict: 'pass', detail: null })
+    }
+    const before = delivered.length
+    const pending = scheduler.tick(now)
+    try {
+      await started.promise
+      const next = new Date(store.readRoutines().find((x) => x.id === r.id).nextRunAt)
+      await scheduler.tick(next)
+      const saved = store.readRoutines()
+      assert.equal(calls, 2)
+      assert.equal(delivered.length, before + 1)
+      result.resolve({ verdict: 'pass', detail: null })
+      await pending
+      assert.deepEqual(store.readRoutines(), saved)
+      assert.deepEqual(store.readRunHistory(r.id), [expected('ran', false, next)])
+      assert.equal(delivered.length, before + 1)
+    } finally {
+      result.resolve({ verdict: 'pass', detail: null })
+      await pending
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  for (const verdict of ['skip', 'error']) {
+    await t.test(`${verdict} preserves nextRunAt after a manual run during the precheck`, async () => {
+      const r = store.createRoutine('research', {
+        ...input, schedule: { kind: 'every', hours: 1 }, precheck: { command: 'true', timeoutSec: 30 },
+      }, local(2026, 11, 18, 17))
+      const started = Promise.withResolvers()
+      const result = Promise.withResolvers()
+      const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = () => {
+        started.resolve()
+        return result.promise
+      }
+      const pending = scheduler.tick(now)
+      try {
+        await started.promise
+        const reserved = store.readRoutines().find((x) => x.id === r.id).nextRunAt
+        const manualAt = local(2026, 11, 18, 18, 30)
+        await scheduler.runNow(r.id, manualAt)
+        result.resolve({ verdict, detail: 'Check output.' })
+        await pending
+        const updated = store.readRoutines().find((x) => x.id === r.id)
+        assert.equal(updated.nextRunAt, reserved)
+        assert.equal(updated.lastRunAt, manualAt.toISOString())
+        assert.equal(updated.lastOutcome, verdict === 'skip' ? 'skipped_precheck' : 'precheck_failed')
+      } finally {
+        result.resolve({ verdict: 'pass', detail: null })
+        await pending
+        globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+        store.deleteRoutine(r.id)
+      }
+    })
+  }
+
+  await t.test('a passing precheck delivers once and a second tick cannot claim the pending run', async () => {
+    const r = createDue()
+    store.updateRoutine(r.id, { precheck: { command: 'true', timeoutSec: 30 } }, local(2026, 11, 18, 17))
+    const started = Promise.withResolvers()
+    const result = Promise.withResolvers()
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    let calls = 0
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = () => {
+      calls++
+      started.resolve()
+      return result.promise
+    }
+    const before = delivered.length
+    const pending = scheduler.tick(now)
+    try {
+      await started.promise
+      assert.deepEqual(store.readRunHistory(r.id), [])
+      assert.equal(store.readRoutines().find((x) => x.id === r.id).lastOutcome, null)
+      const nextRunAt = store.readRoutines().find((x) => x.id === r.id).nextRunAt
+      await scheduler.tick(now)
+      assert.equal(calls, 1)
+      assert.equal(delivered.length, before)
+      result.resolve({ verdict: 'pass', detail: null })
+      await pending
+      assert.equal(delivered.length, before + 1)
+      assert.deepEqual(delivered.at(-1).history[r.id], [expected('ran')])
+      assert.equal(store.readRoutines().find((x) => x.id === r.id).nextRunAt, nextRunAt)
+      await scheduler.tick(now)
+      assert.equal(calls, 1)
+    } finally {
+      result.resolve({ verdict: 'pass', detail: null })
+      await pending
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  await t.test('prechecks run concurrently and preserve edits while checking fresh blockers', async () => {
+    const first = createDue()
+    const second = createDue('builder')
+    for (const r of [first, second]) {
+      store.updateRoutine(r.id, { precheck: { command: 'true', timeoutSec: 30 } }, local(2026, 11, 18, 17))
+    }
+    const started = Promise.withResolvers()
+    const result = Promise.withResolvers()
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    let calls = 0
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = () => {
+      calls++
+      if (calls === 2) started.resolve()
+      return result.promise
+    }
+    const before = delivered.length
+    const pending = scheduler.tick(now)
+    try {
+      await started.promise
+      store.updateRoutine(first.id, { name: 'Edited first' }, now)
+      store.updateRoutine(second.id, { prompt: 'Edited second' }, now)
+      store.updateBot(first.botId, { paused: true })
+      result.resolve({ verdict: 'pass', detail: null })
+      await pending
+      assert.deepEqual(store.readRunHistory(first.id), [expected('skipped_paused')])
+      assert.deepEqual(store.readRunHistory(second.id), [expected('ran')])
+      assert.equal(delivered.length, before + 1)
+      assert.equal(delivered.at(-1).botId, second.botId)
+      const routines = store.readRoutines()
+      assert.equal(routines.find((r) => r.id === first.id).name, 'Edited first')
+      assert.equal(routines.find((r) => r.id === second.id).prompt, 'Edited second')
+    } finally {
+      result.resolve({ verdict: 'pass', detail: null })
+      await pending
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+      store.updateBot(first.botId, { paused: false })
+      store.deleteRoutine(first.id)
+      store.deleteRoutine(second.id)
+    }
+  })
+
+  await t.test('a routine deleted during its precheck is dropped without history or delivery', async () => {
+    const r = createDue()
+    store.updateRoutine(r.id, { precheck: { command: 'true', timeoutSec: 30 } }, local(2026, 11, 18, 17))
+    const runPrecheck = globalThis.__willbotRoutineHistoryTest.runPrecheck
+    const before = delivered.length
+    globalThis.__willbotRoutineHistoryTest.runPrecheck = async () => {
+      store.deleteRoutine(r.id)
+      return { verdict: 'pass', detail: null }
+    }
+    try {
+      await scheduler.tick(now)
+      assert.deepEqual(store.readRunHistory(r.id), [])
+      assert.equal(delivered.length, before)
+      assert.equal(store.readRoutines().some((x) => x.id === r.id), false)
+    } finally {
+      globalThis.__willbotRoutineHistoryTest.runPrecheck = runPrecheck
+    }
+  })
+
+  await t.test('tool create asks for the exact command in the owner folder and saves nothing on denial', async () => {
+    const chief = store.getBot('chief')
+    const owner = store.getBot('builder')
+    const before = store.readRoutines()
+    const cards = []
+    const confirm = async (card, signal) => {
+      cards.push({ card, signal })
+      return { behavior: 'deny', message: 'Expired' }
+    }
+    const tools = routineTools(chief, new Set([owner.id]), confirm)
+    const create = tools.find((tool) => tool.name === 'create_routine')
+    for (const name of ['create_routine', 'update_routine']) {
+      const help = tools.find((tool) => tool.name === name).inputSchema.precheck.description
+      assert.ok(help.includes('`test -s "$HOME/inbox/new.txt"`'))
+      assert.ok(help.includes("If the check needs a program, fail loudly when it's missing, for example start with " +
+        "`command -v gh >/dev/null || exit 127;`, so a broken check shows as couldn't run."))
+      assert.equal(help.includes('$(gh pr list'), false)
+      assert.ok(help.includes("Write the whole check in the command itself; don't point it at a script file " +
+        'you could change later, since the user approves only the command text.'))
+    }
+    const signal = new AbortController().signal
+    const command = 'test -n "$(gh pr list --search review-requested:@me)"'
+    const response = await create.handler({ ...input, employee: owner.id, precheck: { command: `  ${command}  `, timeoutSec: 30 } }, {
+      signal,
+    })
+    assert.equal(response.isError, true)
+    assert.equal(response.content[0].text,
+      'The user did not approve the precheck command, so the routine was not created.')
+    assert.deepEqual(store.readRoutines(), before)
+    assert.deepEqual(cards, [{
+      signal,
+      card: {
+        action: `${chief.name} wants a routine to run this command on its own: ${command}`,
+        detail: `Routine "${input.name}". Runs in ${owner.folder} before each scheduled run, without asking you. ` +
+          'If it succeeds, the routine runs; if not, that run is skipped.',
+        body: null,
+      },
+    }])
+  })
+
+  await t.test('tool updates approve new commands, but timeout changes and removal need no card', async () => {
+    const r = createDue()
+    const bot = store.getBot(r.botId)
+    const cards = []
+    let allow = true
+    const tools = routineTools(bot, new Set(), async (card) => {
+      cards.push(card)
+      return allow ? { behavior: 'allow', updatedInput: {} } : { behavior: 'deny', message: 'No' }
+    })
+    const update = tools.find((tool) => tool.name === 'update_routine')
+    const patch = (precheck) => update.handler({ id: r.id, precheck }, {})
+    try {
+      assert.notEqual((await patch({ command: 'true', timeoutSec: 30 })).isError, true)
+      assert.equal(cards.length, 1)
+      assert.deepEqual(cards[0], {
+        action: `${bot.name} wants a routine to run this command on its own: true`,
+        detail: `Routine "${r.name}". Runs in ${bot.folder} before each scheduled run, without asking you. ` +
+          'If it succeeds, the routine runs; if not, that run is skipped.',
+        body: null,
+      })
+      assert.deepEqual(store.readRoutines().find((x) => x.id === r.id).precheck, {
+        command: 'true', timeoutSec: 30,
+      })
+      await patch({ command: 'true', timeoutSec: 60 })
+      assert.equal(cards.length, 1)
+      allow = false
+      const before = store.readRoutines()
+      const denied = await patch({ command: 'false', timeoutSec: 60 })
+      assert.equal(denied.isError, true)
+      assert.equal(denied.content[0].text,
+        'The user did not approve the precheck command, so the routine was not changed.')
+      assert.deepEqual(store.readRoutines(), before)
+      assert.equal(cards.length, 2)
+      await patch(null)
+      assert.equal(cards.length, 2)
+      assert.equal(store.readRoutines().find((x) => x.id === r.id).precheck, null)
+    } finally {
+      store.deleteRoutine(r.id)
+    }
+  })
+
+  await t.test('approval depends only on setting a different command', () => {
+    const current = { command: 'true', timeoutSec: 30 }
+    assert.equal(needsPrecheckApproval(null, current), true)
+    assert.equal(needsPrecheckApproval(current, { command: 'false', timeoutSec: 30 }), true)
+    assert.equal(needsPrecheckApproval(current, { ...current, timeoutSec: 60 }), false)
+    assert.equal(needsPrecheckApproval(current, null), false)
+    assert.equal(needsPrecheckApproval(current, undefined), false)
   })
 
   for (const outcome of ['skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing']) {

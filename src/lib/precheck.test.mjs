@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { registerHooks } from 'node:module'
+import { after, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const hooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (context.parentURL === new URL('./precheck.ts', import.meta.url).href && specifier === './env') {
+      return nextResolve('./env.ts', context)
+    }
+    return nextResolve(specifier, context)
+  },
+})
+const { runPrecheck } = await import('./precheck.ts')
+hooks.deregister()
+
+const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-precheck-'))
+after(() => fs.rmSync(cwd, { recursive: true, force: true }))
+const check = (command, options) => runPrecheck({ command, timeoutSec: 5 }, cwd, options)
+
+test('exit 0 passes with no detail even when there is output', async () => {
+  assert.deepEqual(await check('printf ready'), { verdict: 'pass', detail: null })
+})
+
+test('exit 1 reports the exit code and the trimmed output tail', async () => {
+  const result = await check("printf '  stdout\n'; printf 'stderr  \n' >&2; exit 1")
+  assert.equal(result.verdict, 'skip')
+  assert.match(result.detail, /^Exit code 1\.\n/)
+  assert.match(result.detail, /stdout/)
+  assert.match(result.detail, /stderr/)
+  assert.equal(result.detail, result.detail.trim())
+  assert.deepEqual(await check('exit 1'), { verdict: 'skip', detail: 'Exit code 1.' })
+})
+
+test('a signal fails the precheck', async () => {
+  for (const signal of ['TERM', 'KILL']) {
+    assert.deepEqual(await check(`kill -${signal} $$`), { verdict: 'error', detail: `Killed by SIG${signal}.` })
+  }
+})
+
+test('timeout kills the shell and its sleep grandchild within two seconds', { timeout: 2000 }, async () => {
+  const started = Date.now()
+  const result = await check('sleep 30 & echo $! > sleep.pid; printf waiting; wait', { timeoutMs: 200 })
+  assert.deepEqual(result, { verdict: 'error', detail: 'Timed out after 5s.\nwaiting' })
+  assert.ok(Date.now() - started < 1800)
+  const pid = Number(fs.readFileSync(path.join(cwd, 'sleep.pid'), 'utf8').trim())
+  assert.ok(pid > 0)
+  // The result returns before the OS necessarily reaps the killed grandchild.
+  for (let attempts = 0; attempts < 25; attempts++) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      assert.equal(error.code, 'ESRCH')
+      return
+    }
+    await delay(20)
+  }
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+})
+
+test('several MB of output resolves with only the last 500 characters', async () => {
+  const result = await check("head -c 5000000 /dev/zero | tr '\\000' x; printf tail; exit 1")
+  assert.deepEqual(result, { verdict: 'skip', detail: `Exit code 1.\n${'x'.repeat(496)}tail` })
+})
+
+test('a missing cwd fails without throwing', async () => {
+  const result = await runPrecheck({ command: 'exit 0', timeoutSec: 5 }, path.join(cwd, 'missing'))
+  assert.equal(result.verdict, 'error')
+  assert.match(result.detail, /^Couldn't run the precheck: .*ENOENT/)
+})
+
+test('missing and non-executable commands are errors, not empty-work skips', async () => {
+  fs.writeFileSync(path.join(cwd, 'not-executable'), 'exit 0\n', { mode: 0o600 })
+  for (const [command, code] of [['./not-executable', 126], ['./missing-command', 127]]) {
+    const result = await check(command)
+    assert.equal(result.verdict, 'error')
+    assert.ok(result.detail.startsWith(`Exit code ${code}.\n`))
+  }
+})
+
+test('shell exit passes without waiting for a background process holding the pipes', { timeout: 1000 }, async () => {
+  const started = Date.now()
+  assert.deepEqual(await check('sleep 3 & exit 0'), { verdict: 'pass', detail: null })
+  assert.ok(Date.now() - started < 750)
+})
+
+test('shell exit retains failure output without waiting for inherited pipes', { timeout: 1000 }, async () => {
+  const result = await check('sleep 3 & printf reason >&2; exit 1')
+  assert.deepEqual(result, { verdict: 'skip', detail: 'Exit code 1.\nreason' })
+})
+
+test('timeout resolves even when a child escapes the group with an open pipe', { timeout: 1500 }, async () => {
+  const command = "perl -MPOSIX -e 'POSIX::setsid(); $| = 1; print qq(escaped\\n); sleep 6' & wait"
+  const started = Date.now()
+  const result = await check(command, { timeoutMs: 500 })
+  assert.deepEqual(result, { verdict: 'error', detail: 'Timed out after 5s.\nescaped' })
+  assert.ok(Date.now() - started < 750)
+})

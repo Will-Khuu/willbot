@@ -26,18 +26,30 @@ export const SCHEDULE_EXAMPLES = [
   { kind: 'every', hours: 2 },
 ] as const satisfies readonly Schedule[]
 
+export const PrecheckSchema = z.object({
+  command: z.string().trim().min(1, 'Enter a command.').max(500, 'Keep the command under 500 characters.'),
+  timeoutSec: z.number().int().min(5).max(120).default(30),
+})
+export type Precheck = z.infer<typeof PrecheckSchema>
+
 // What the user sets; the rest of a Routine is bookkeeping.
 export const RoutineInputSchema = z.object({
   name: z.string().trim().min(1, 'Name is required.').max(60, 'Keep the name under 60 characters.'),
   prompt: z.string().trim().min(1, 'Say what it should do.').max(4000, 'Keep it under 4,000 characters.'),
   schedule: ScheduleSchema,
+  precheck: PrecheckSchema.nullable().default(null),
 })
 export type RoutineInput = z.infer<typeof RoutineInputSchema>
 
-export const RoutinePatchSchema = RoutineInputSchema.partial().extend({ enabled: z.boolean().optional() })
+export const RoutinePatchSchema = RoutineInputSchema.partial().extend({
+  enabled: z.boolean().optional(),
+  precheck: PrecheckSchema.nullable().optional(),
+})
 export type RoutinePatch = z.infer<typeof RoutinePatchSchema>
 
-export const OUTCOMES = ['ran', 'skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing', 'missed'] as const
+export const OUTCOMES = [
+  'ran', 'skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing', 'skipped_precheck', 'precheck_failed', 'missed',
+] as const
 export type Outcome = (typeof OUTCOMES)[number]
 
 export const RoutineRunSchema = z.object({
@@ -60,6 +72,7 @@ export const RoutineSchema = z.object({
   name: z.string(),
   prompt: z.string(),
   schedule: ScheduleSchema,
+  precheck: PrecheckSchema.nullable().default(null),
   enabled: z.boolean(),
   createdAt: z.string(),
   lastRunAt: z.string().nullable(),
@@ -207,12 +220,16 @@ export function upcoming(routine: Routine, now: Date): string | null {
 
 // A manual run keeps nextRunAt as it was.
 export function record(routine: Routine, outcome: Outcome, now: Date, manual = false): Routine {
-  const next: Routine = {
+  const next = recordOutcome(routine, outcome, now)
+  return manual ? next : { ...next, nextRunAt: upcoming(next, now) }
+}
+
+export function recordOutcome(routine: Routine, outcome: Outcome, now: Date): Routine {
+  return {
     ...routine,
     lastOutcome: outcome,
     lastRunAt: outcome === 'ran' ? now.toISOString() : routine.lastRunAt,
   }
-  return manual ? next : { ...next, nextRunAt: upcoming(next, now) }
 }
 
 export const OUTCOME_TEXT: Record<Exclude<Outcome, 'ran'>, string> = {
@@ -220,6 +237,8 @@ export const OUTCOME_TEXT: Record<Exclude<Outcome, 'ran'>, string> = {
   skipped_limit: 'Skipped: plan limit reached',
   skipped_busy: 'Skipped: it was working for the Chief',
   skipped_billing: 'Skipped: an API key was set',
+  skipped_precheck: 'Skipped: precheck said nothing to do',
+  precheck_failed: "Skipped: the precheck couldn't run",
   // Kept for routines recorded before late runs started catching up.
   missed: 'Missed while will-bot was closed',
 }
@@ -231,6 +250,7 @@ export function newRoutine(id: string, botId: string, input: RoutineInput, now: 
     name: input.name,
     prompt: input.prompt,
     schedule: input.schedule,
+    precheck: input.precheck,
     enabled,
     createdAt: now.toISOString(),
     lastRunAt: null,
@@ -240,9 +260,24 @@ export function newRoutine(id: string, botId: string, input: RoutineInput, now: 
   return { ...base, nextRunAt: upcoming(base, now) }
 }
 
+function sameSchedule(a: Schedule, b: Schedule): boolean {
+  switch (a.kind) {
+    case 'every':
+      return b.kind === 'every' && a.hours === b.hours
+    case 'weekly': {
+      const matches = b.kind === 'weekly' && a.day === b.day && a.time === b.time
+      return matches
+    }
+    case 'daily':
+    case 'weekdays':
+      return b.kind === a.kind && a.time === b.time
+  }
+}
+
 export function patchRoutine(routine: Routine, patch: RoutinePatch, now: Date): Routine {
   const merged = { ...routine, ...patch }
-  return { ...merged, nextRunAt: upcoming(merged, now) }
+  const reschedule = merged.enabled !== routine.enabled || !sameSchedule(merged.schedule, routine.schedule)
+  return { ...merged, nextRunAt: reschedule ? upcoming(merged, now) : routine.nextRunAt }
 }
 
 // An employee manages its own routines; the Chief also manages its team's.

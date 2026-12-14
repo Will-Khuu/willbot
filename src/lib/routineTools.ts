@@ -1,7 +1,10 @@
 import { z } from 'zod'
-import { tool } from '@anthropic-ai/claude-agent-sdk'
+import { tool, type PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import { CREATE_ROUTINE, DELETE_ROUTINE, LIST_ROUTINES, UPDATE_ROUTINE } from './guard'
-import { EVERY_HOURS, mayManage, RoutineInputSchema, runWords, SCHEDULE_EXAMPLES, ScheduleSchema, scheduleWords, type Routine } from './routines'
+import {
+  EVERY_HOURS, mayManage, PrecheckSchema, RoutineInputSchema, runWords, SCHEDULE_EXAMPLES, ScheduleSchema,
+  scheduleWords, type Precheck, type Routine,
+} from './routines'
 import { publish } from './runtime'
 import { createRoutine, deleteRoutine, getBot, readRoutines, updateRoutine } from './store'
 import type { Bot, BotId } from './types'
@@ -14,6 +17,31 @@ const SCHEDULE_HELP = [
 
 const PROMPT_HELP =
   'The message you will receive on each run. Each run may start a fresh conversation, so write complete, standalone instructions: what to do, where, and the lessons and preferences learned in this conversation.'
+
+const PRECHECK_HELP = [
+  "Optional shell command will-bot runs in the employee's folder before each scheduled run. Exit 0 means run;",
+  'any other exit, or a timeout, skips that run without starting a conversation. Use it so a routine runs only',
+  'when there is something to do, for example `test -s "$HOME/inbox/new.txt"`.',
+  "If the check needs a program, fail loudly when it's missing, for example start with " +
+    "`command -v gh >/dev/null || exit 127;`, so a broken check shows as couldn't run.",
+  'The user must approve the command. Run now ignores it.',
+  "Write the whole check in the command itself; don't point it at a script file you could change later, " +
+    'since the user approves only the command text.',
+].join(' ')
+
+export type CardConfirm = (
+  card: { action: string; detail: string | null; body: string | null },
+  signal: AbortSignal,
+) => Promise<PermissionResult>
+
+export function abortSignalOf(extra: unknown): AbortSignal | undefined {
+  const hasSignal = typeof extra === 'object' && extra !== null && 'signal' in extra
+  return hasSignal && extra.signal instanceof AbortSignal ? extra.signal : undefined
+}
+
+export function needsPrecheckApproval(current: Precheck | null, next: Precheck | null | undefined): boolean {
+  return next != null && next.command !== current?.command
+}
 
 function text(t: string, isError = false) {
   return { content: [{ type: 'text' as const, text: t }], ...(isError ? { isError } : {}) }
@@ -28,6 +56,7 @@ function view(r: Routine, now: Date) {
     nextRun: r.nextRunAt ? runWords(new Date(r.nextRunAt), now) : null,
     enabled: r.enabled,
     prompt: r.prompt.length > 200 ? `${r.prompt.slice(0, 200)}…` : r.prompt,
+    precheck: r.precheck?.command ?? null,
   }
 }
 
@@ -39,20 +68,30 @@ function changed(ownerId: BotId, botId: BotId): void {
 }
 
 // team is the Chief's team; empty for everyone else, so they reach only their own.
-export function routineTools(bot: Bot, team: ReadonlySet<BotId>) {
+export function routineTools(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm) {
   const chief = team.size > 0
   const employee = z
     .string()
     .optional()
     .describe(chief ? "A teammate's employee id, to act for them. Omit it for your own routines." : 'Omit it; you manage only your own routines.')
 
-  const resolve = (id: string | undefined): { botId: BotId } | { error: string } => {
+  const resolve = (id: string | undefined): { botId: BotId; folder: string } | { error: string } => {
     const botId = id ?? bot.id
-    if (mayManage(bot.id, team, botId) && getBot(botId)) return { botId }
+    const owner = getBot(botId)
+    if (mayManage(bot.id, team, botId) && owner) return { botId, folder: owner.folder }
     return { error: chief ? `No teammate with id "${botId}". Teammates: ${[...team].join(', ')}.` : 'You can manage only your own routines.' }
   }
   const owned = (id: string): Routine | null => readRoutines().find((r) => r.id === id && mayManage(bot.id, team, r.botId)) ?? null
   const missing = (id: string) => text(`No routine with id "${id}" that you manage. Use list_routines to see the ids.`, true)
+  const approvePrecheck = async (name: string, folder: string, precheck: Precheck, extra: unknown) => {
+    const decision = await confirm({
+      action: `${bot.name} wants a routine to run this command on its own: ${precheck.command}`,
+      detail: `Routine "${name}". Runs in ${folder} before each scheduled run, without asking you. ` +
+        'If it succeeds, the routine runs; if not, that run is skipped.',
+      body: null,
+    }, abortSignalOf(extra) ?? new AbortController().signal)
+    return decision.behavior === 'allow'
+  }
 
   return [
     tool(
@@ -74,11 +113,19 @@ export function routineTools(bot: Bot, team: ReadonlySet<BotId>) {
         name: RoutineInputSchema.shape.name.describe('Short name the user sees, for example "Email-to-tracker sync".'),
         prompt: RoutineInputSchema.shape.prompt.describe(PROMPT_HELP),
         schedule: ScheduleSchema.describe(SCHEDULE_HELP),
+        precheck: PrecheckSchema.nullable().optional().describe(PRECHECK_HELP),
         employee,
       },
-      async ({ employee: id, ...input }) => {
+      async ({ employee: id, ...args }, extra) => {
         const who = resolve(id)
         if ('error' in who) return text(who.error, true)
+        const input = RoutineInputSchema.parse(args)
+        if (input.precheck) {
+          const approved = await approvePrecheck(input.name, who.folder, input.precheck, extra)
+          if (!approved) {
+            return text('The user did not approve the precheck command, so the routine was not created.', true)
+          }
+        }
         const now = new Date()
         const routine = createRoutine(who.botId, input, now)
         changed(bot.id, who.botId)
@@ -93,11 +140,21 @@ export function routineTools(bot: Bot, team: ReadonlySet<BotId>) {
         name: RoutineInputSchema.shape.name.optional(),
         prompt: RoutineInputSchema.shape.prompt.optional().describe(PROMPT_HELP),
         schedule: ScheduleSchema.optional().describe(SCHEDULE_HELP),
+        precheck: PrecheckSchema.nullable().optional().describe(PRECHECK_HELP),
         enabled: z.boolean().optional(),
       },
-      async ({ id, ...patch }) => {
+      async ({ id, ...patch }, extra) => {
         const routine = owned(id)
         if (!routine) return missing(id)
+        const owner = getBot(routine.botId)
+        if (!owner) return missing(id)
+        const needsApproval = needsPrecheckApproval(routine.precheck, patch.precheck)
+        if (needsApproval && patch.precheck) {
+          const approved = await approvePrecheck(patch.name ?? routine.name, owner.folder, patch.precheck, extra)
+          if (!approved) {
+            return text('The user did not approve the precheck command, so the routine was not changed.', true)
+          }
+        }
         const now = new Date()
         const updated = updateRoutine(id, patch, now)
         if (!updated) return missing(id)

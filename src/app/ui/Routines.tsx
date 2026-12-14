@@ -1,7 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { EVERY_HOURS, OUTCOME_TEXT, dayWord, runWords, scheduleWords, type Routine, type Schedule } from '@/lib/routines'
+import {
+  EVERY_HOURS, OUTCOME_TEXT, PrecheckSchema, dayWord, runWords, scheduleWords,
+  type Routine, type RoutineRun, type Schedule,
+} from '@/lib/routines'
 import type { BotView } from '@/lib/types'
 import { api, type RoutineInput, type RoutineWithRuns } from './api'
 import { Icon } from './icons'
@@ -17,6 +20,11 @@ const KIND_LABELS: Record<Schedule['kind'], string> = {
 
 function nextText(r: Routine): string | null {
   return r.nextRunAt && `Next ${dayWord(new Date(r.nextRunAt), new Date())} ${timeOf(r.nextRunAt)}`
+}
+
+function hasPrecheckDetail(run: RoutineRun): boolean {
+  const precheckOutcome = run.outcome === 'skipped_precheck' || run.outcome === 'precheck_failed'
+  return precheckOutcome && run.detail !== null
 }
 
 type MenuAction = { label: string; run: () => void; danger?: boolean }
@@ -70,14 +78,25 @@ function RowMenu({ name, actions }: { name: string; actions: MenuAction[] }) {
   )
 }
 
-type Draft = { name: string; prompt: string; kind: Schedule['kind']; time: string; day: number; hours: number }
-type DraftErrors = Partial<Record<'name' | 'prompt' | 'time' | 'form', string>>
+type Draft = {
+  name: string
+  prompt: string
+  precheck: string
+  timeoutSec: number
+  kind: Schedule['kind']
+  time: string
+  day: number
+  hours: number
+}
+type DraftErrors = Partial<Record<'name' | 'prompt' | 'precheck' | 'time' | 'form', string>>
 
 function draftOf(r: Routine | null): Draft {
   const s = r?.schedule
   return {
     name: r?.name ?? '',
     prompt: r?.prompt ?? '',
+    precheck: r?.precheck?.command ?? '',
+    timeoutSec: r?.precheck?.timeoutSec ?? 30,
     kind: s?.kind ?? 'daily',
     time: s && s.kind !== 'every' ? s.time : '18:00',
     day: s?.kind === 'weekly' ? s.day : 1,
@@ -89,6 +108,10 @@ function parseDraft(d: Draft): RoutineInput | DraftErrors {
   const errors: DraftErrors = {}
   if (!d.name.trim()) errors.name = 'Give the routine a name.'
   if (!d.prompt.trim()) errors.prompt = 'Say what it should do.'
+  const precheck = d.precheck.trim()
+    ? PrecheckSchema.safeParse({ command: d.precheck, timeoutSec: d.timeoutSec })
+    : null
+  if (precheck && !precheck.success) errors.precheck = precheck.error.issues[0]?.message
   if (d.kind !== 'every' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time)) errors.time = 'Pick a time.'
   if (Object.keys(errors).length) return errors
   const schedule = (
@@ -98,7 +121,12 @@ function parseDraft(d: Draft): RoutineInput | DraftErrors {
         ? { kind: 'weekly', day: d.day, time: d.time }
         : { kind: d.kind, time: d.time }
   ) as Schedule
-  return { name: d.name.trim(), prompt: d.prompt.trim(), schedule }
+  return {
+    name: d.name.trim(),
+    prompt: d.prompt.trim(),
+    schedule,
+    precheck: precheck?.success ? precheck.data : null,
+  }
 }
 
 function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineInput) => Promise<void>; onCancel: () => void }) {
@@ -162,6 +190,23 @@ function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineIn
         onChange={(e) => set('prompt', e.target.value)}
       />
       {fieldError('prompt')}
+      <label className="fieldLabel" htmlFor={`${id}-precheck`}>
+        Only run if this command succeeds (optional)
+      </label>
+      <input
+        id={`${id}-precheck`}
+        className="field routineCommand"
+        maxLength={500}
+        value={draft.precheck}
+        aria-invalid={!!errors.precheck}
+        aria-describedby={`${id}-precheck-help${errors.precheck ? ` ${id}-precheck-error` : ''}`}
+        onChange={(e) => set('precheck', e.target.value)}
+      />
+      <p id={`${id}-precheck-help`} className="mutedText">
+        Runs in the employee's folder first. If it fails, that run is skipped and no conversation starts.
+        {' '}Run now ignores it.
+      </p>
+      {fieldError('precheck')}
       <label className="fieldLabel" htmlFor={`${id}-kind`}>
         Repeats
       </label>
@@ -334,6 +379,11 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                   <span className="routineText">
                     <span className="routineName">{r.name}</span>
                     <span className="routineWhen">{r.enabled ? scheduleWords(r.schedule) : 'Paused'}</span>
+                    {r.precheck && (
+                      <span className="routineNext routineCommand routinePrecheck" title={r.precheck.command}>
+                        Only if: {r.precheck.command}
+                      </span>
+                    )}
                     {r.enabled && nextText(r) && <span className="routineNext">{nextText(r)}</span>}
                     {r.lastOutcome && r.lastOutcome !== 'ran' && <span className="routineOutcome">{OUTCOME_TEXT[r.lastOutcome]}</span>}
                   </span>
@@ -356,6 +406,9 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                     ]}
                   />
                 </div>
+                {r.runs[0] && hasPrecheckDetail(r.runs[0]) && (
+                  <div className="routineCommand routineDetail routineLatestDetail">{r.runs[0].detail}</div>
+                )}
                 <details className="routineHistory">
                   <summary>History</summary>
                   {r.runs.length ? (
@@ -368,6 +421,7 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                           <span className="routineWhen">
                             {run.outcome === 'ran' ? (run.manual ? 'Ran (Run now)' : 'Ran') : OUTCOME_TEXT[run.outcome]}
                           </span>
+                          {run.detail && <span className="routineCommand routineDetail">{run.detail}</span>}
                         </li>
                       ))}
                     </ul>

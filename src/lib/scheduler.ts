@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { save, sendMessage } from './agent'
 import { billingOverride } from './env'
-import { due, lateBy, outcomeFor, record, scheduledOutcome, type Blockers, type Routine, type RoutineRun } from './routines'
+import { runPrecheck, type PrecheckResult } from './precheck'
+import {
+  due, lateBy, outcomeFor, record, recordOutcome, scheduledOutcome, upcoming,
+  type Blockers, type Precheck, type Routine, type RoutineRun,
+} from './routines'
 import { currentUsage, delegatedBy, rt } from './runtime'
-import { getBot, holdSchedulerLock, listBots, readRoutines, recordRuns, saveRoutines } from './store'
+import { ensureFolder, getBot, holdSchedulerLock, listBots, readRoutines, recordRuns, saveRoutines } from './store'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
 
@@ -38,23 +42,31 @@ export async function tick(now: Date = new Date()): Promise<void> {
   if (!holdSchedulerLock()) return
   const owners = new Set(due(readRoutines(), now).map((r) => r.botId))
   if (owners.size === 0) return
-  runDue(now, await billedBots(listBots().filter((b) => owners.has(b.id))))
+  await runDue(now, await billedBots(listBots().filter((b) => owners.has(b.id))))
 }
 
 // Synchronous from read to save, so no request or second tick interleaves, and
 // every due routine's next run is on disk before any message goes out.
-function runDue(now: Date, billed: ReadonlySet<BotId>): void {
+async function runDue(now: Date, billed: ReadonlySet<BotId>): Promise<void> {
   const routines = readRoutines()
   const todo = new Set(due(routines, now))
   if (todo.size === 0) return
   const bots = new Map(listBots().map((b) => [b.id, b]))
   const runs: [Bot, Routine, number | null][] = []
+  const prechecks: [Bot, Routine, Precheck, Routine['nextRunAt']][] = []
   const history: [string, RoutineRun][] = []
   const next = routines.flatMap((r) => {
     if (!todo.has(r)) return [r]
     const bot = bots.get(r.botId)
     if (!bot) return []
     const outcome = scheduledOutcome(r, now, blockersOf(bot, now, billed))
+    const precheck = r.precheck
+    const needsPrecheck = outcome === 'ran' && precheck !== null
+    if (needsPrecheck) {
+      const nextRunAt = upcoming(r, now)
+      prechecks.push([bot, r, precheck, nextRunAt])
+      return [{ ...r, nextRunAt }]
+    }
     history.push([r.id, { at: now.toISOString(), outcome, manual: false, detail: null }])
     if (outcome === 'ran') runs.push([bot, r, lateBy(r, now)])
     return [record(r, outcome, now)]
@@ -68,6 +80,36 @@ function runDue(now: Date, billed: ReadonlySet<BotId>): void {
       console.error(`will-bot: routine ${r.id} failed to send`, e)
     }
   }
+  await Promise.all(prechecks.map(async ([owner, original, precheck, nextRunAt]) => {
+    let result: PrecheckResult
+    try {
+      result = await runPrecheck(precheck, ensureFolder(owner))
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      result = { verdict: 'error', detail: `Couldn't run the precheck: ${message}` }
+    }
+    const freshBot = getBot(original.botId)
+    if (!freshBot) return
+    const freshBilled = result.verdict === 'pass' ? await billedBots([freshBot]) : billed
+    const routines = readRoutines()
+    const routine = routines.find((r) => r.id === original.id)
+    const bot = routine && getBot(routine.botId)
+    if (!routine || !bot) return
+    const current = routine.enabled && routine.nextRunAt === nextRunAt && routine.precheck?.command === precheck.command
+    if (!current) return
+    const outcome = result.verdict === 'pass'
+      ? outcomeFor(blockersOf(bot, now, freshBilled))
+      : result.verdict === 'skip' ? 'skipped_precheck' : 'precheck_failed'
+    const updated = outcome === 'ran' ? record(routine, outcome, now) : recordOutcome(routine, outcome, now)
+    saveRoutines(routines.map((r) => (r.id === routine.id ? updated : r)))
+    recordRuns([[routine.id, { at: now.toISOString(), outcome, manual: false, detail: result.detail }]])
+    if (outcome !== 'ran') return
+    try {
+      deliver(bot, { ...routine, nextRunAt: original.nextRunAt }, now, lateBy(original, now))
+    } catch (e) {
+      console.error(`will-bot: routine ${routine.id} failed to send`, e)
+    }
+  }))
 }
 
 // "Run now": the scheduled path's checks and message, leaving nextRunAt alone.
