@@ -1,6 +1,6 @@
 import type { FileHit, Upload } from '@/lib/context'
 import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, MemoryEntry, Model } from '@/lib/types'
-import type { Routine, Schedule } from '@/lib/routines'
+import type { Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
 
@@ -66,7 +66,7 @@ export const api = {
   memory: (id: string) => call<MemoryEntry[]>(`/api/memory/${id}`),
   saveMemory: (id: string, entries: MemoryEntry[]) =>
     call<MemoryEntry[]>(`/api/memory/${id}`, { method: 'PUT', json: { entries } }),
-  routines: (botId: string) => call<Routine[]>(`/api/routines?botId=${encodeURIComponent(botId)}`),
+  routines: (botId: string) => call<RoutineWithRuns[]>(`/api/routines?botId=${encodeURIComponent(botId)}`),
   createRoutine: (botId: string, input: RoutineInput) => call<Routine>('/api/routines', { method: 'POST', json: { botId, ...input } }),
   patchRoutine: (id: string, patch: Partial<RoutineInput> & { enabled?: boolean }) =>
     call<Routine>(`/api/routines/${id}`, { method: 'PATCH', json: patch }),
@@ -88,6 +88,7 @@ export function attachmentUrl(botId: string, path: string): string {
 }
 
 export type RoutineInput = { name: string; prompt: string; schedule: Schedule }
+export type RoutineWithRuns = Routine & { runs: RoutineRun[] }
 
 export function localError(text: string): ChatItem {
   return { kind: 'error', id: `local-${Date.now()}`, text, at: new Date().toISOString() }

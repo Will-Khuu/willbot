@@ -3,7 +3,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
-import { newRoutine, patchRoutine, RoutinesFileSchema, type Routine, type RoutineInput, type RoutinePatch } from './routines'
+import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
 import {
   BotsFileSchema,
   ChatSchema,
@@ -24,6 +24,7 @@ const dataPath = (...parts: string[]): string => [DATA_DIR, ...parts].join(path.
 const BOTS_FILE = dataPath('bots.json')
 const USAGE_FILE = dataPath('usage.json')
 const ROUTINES_FILE = dataPath('routines.json')
+const RUN_HISTORY_FILE = dataPath('routine-runs.json')
 const BOT_ID = /^[a-z0-9-]{1,40}$/
 export const MAX_BOTS = 20
 
@@ -146,7 +147,11 @@ export function deleteBot(id: BotId): void {
   fs.rmSync(chatFile(id), { force: true })
   fs.rmSync(memoryFile(id), { force: true })
   const routines = readRoutines()
-  if (routines.some((r) => r.botId === id)) saveRoutines(routines.filter((r) => r.botId !== id))
+  const removed = routines.filter((r) => r.botId === id)
+  if (removed.length) {
+    saveRoutines(routines.filter((r) => r.botId !== id))
+    deleteRunHistory(removed.map((r) => r.id))
+  }
 }
 
 function chatFile(id: BotId): string {
@@ -237,6 +242,51 @@ export function saveRoutines(routines: Routine[]): void {
   writeAtomic(ROUTINES_FILE, JSON.stringify(routines, null, 2) + '\n')
 }
 
+function readRunHistoryFile(): Record<string, RoutineRun[]> {
+  try {
+    const raw = readText(RUN_HISTORY_FILE)
+    if (raw === null) return {}
+    const parsed = RunHistoryFileSchema.safeParse(JSON.parse(raw))
+    if (!parsed.success) throw parsed.error
+    return parsed.data
+  } catch (e) {
+    console.error('will-bot: failed to read routine history', e)
+    return {}
+  }
+}
+
+export function readAllRunHistory(): Record<string, RoutineRun[]> {
+  return readRunHistoryFile()
+}
+
+export function readRunHistory(routineId: string): RoutineRun[] {
+  return readRunHistoryFile()[routineId] ?? []
+}
+
+export function recordRuns(entries: ReadonlyArray<readonly [routineId: string, run: RoutineRun]>): void {
+  if (entries.length === 0) return
+  try {
+    const history = readRunHistoryFile()
+    for (const [routineId, run] of entries) {
+      history[routineId] = appendRun(history[routineId] ?? [], run)
+    }
+    writeAtomic(RUN_HISTORY_FILE, JSON.stringify(history, null, 2) + '\n')
+  } catch (e) {
+    console.error('will-bot: failed to record routine history', e)
+  }
+}
+
+function deleteRunHistory(ids: string[]): void {
+  try {
+    const history = readRunHistoryFile()
+    if (!ids.some((id) => Object.hasOwn(history, id))) return
+    for (const id of ids) delete history[id]
+    writeAtomic(RUN_HISTORY_FILE, JSON.stringify(history, null, 2) + '\n')
+  } catch (e) {
+    console.error('will-bot: failed to delete routine history', e)
+  }
+}
+
 export function createRoutine(botId: BotId, input: RoutineInput, now: Date = new Date()): Routine {
   const routine = newRoutine(randomUUID(), botId, input, now)
   saveRoutines([...readRoutines(), routine])
@@ -257,6 +307,7 @@ export function deleteRoutine(id: string): Routine | null {
   const routine = routines.find((r) => r.id === id)
   if (!routine) return null
   saveRoutines(routines.filter((r) => r.id !== id))
+  deleteRunHistory([id])
   return routine
 }
 

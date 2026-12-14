@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { registerHooks } from 'node:module'
+import { after, test } from 'node:test'
 
 // Fixed zone with DST; node --test runs each file in its own process.
 process.env.TZ = 'America/New_York'
 
 const {
+  appendRun,
   dayWord,
   describe,
   scheduleWords,
@@ -25,6 +30,7 @@ const {
   RoutinePatchSchema,
   ScheduleSchema,
   SCHEDULE_EXAMPLES,
+  RUN_HISTORY_MAX,
 } = await import('./routines.ts')
 
 const HOUR = 3600_000
@@ -233,6 +239,13 @@ test('labels name the day only when it is not today', () => {
   assert.equal(nextLabel(routine({ nextRunAt: null }), now), null)
 })
 
+test('past runs on the previous calendar day say yesterday', () => {
+  const now = local(2026, 11, 18, 10)
+  const at = local(2026, 11, 17, 18)
+  assert.equal(dayWord(at, now), 'yesterday')
+  assert.equal(runWords(at, now), 'yesterday 6:00 PM')
+})
+
 test('soonest ignores routines that are off', () => {
   const a = routine({ id: 'a', nextRunAt: local(2026, 11, 19, 8).toISOString() })
   const b = routine({ id: 'b' })
@@ -290,4 +303,241 @@ test('an employee manages its own routines; the Chief also manages its team', ()
   assert.equal(mayManage('chief', team, 'chief'), true)
   assert.equal(mayManage('chief', team, 'job-hunt'), true)
   assert.equal(mayManage('chief', team, 'outsider'), false)
+})
+
+test('appendRun prepends, caps at twenty, and leaves its input alone', () => {
+  const history = Array.from({ length: RUN_HISTORY_MAX }, (_, i) => ({
+    at: new Date(i * HOUR).toISOString(), outcome: 'ran', manual: false, detail: null,
+  }))
+  const before = structuredClone(history)
+  const run = { at: new Date(30 * HOUR).toISOString(), outcome: 'skipped_busy', manual: true, detail: null }
+  const next = appendRun(history, run)
+  assert.equal(RUN_HISTORY_MAX, 20)
+  assert.deepEqual(next, [run, ...before.slice(0, 19)])
+  assert.deepEqual(history, before)
+  assert.deepEqual(appendRun([], run), [run])
+})
+
+const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-routine-history-'))
+const originalCwd = process.cwd()
+const delivered = []
+const billed = new Set()
+globalThis.__willbotRoutineHistoryTest = {
+  billed,
+  save: () => {},
+  sendMessage: (bot) => delivered.push({
+    botId: bot.id,
+    routines: store.readRoutines(),
+    history: JSON.parse(fs.readFileSync(path.join(dataRoot, 'data/routine-runs.json'), 'utf8')),
+  }),
+}
+const hooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (context.parentURL === new URL('./scheduler.ts', import.meta.url).href) {
+      const source = specifier === './agent'
+        ? 'export const save = (...args) => globalThis.__willbotRoutineHistoryTest.save(...args); export const sendMessage = (...args) => globalThis.__willbotRoutineHistoryTest.sendMessage(...args)'
+        : specifier === './env'
+          ? 'export const billingOverride = async (folder) => globalThis.__willbotRoutineHistoryTest.billed.has(folder)'
+          : null
+      if (source) return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true }
+    }
+    if (context.parentURL?.startsWith(new URL('./', import.meta.url).href) && /^\.\.?\/[^.]+$/.test(specifier)) {
+      return nextResolve(`${specifier}.ts`, context)
+    }
+    return nextResolve(specifier, context)
+  },
+})
+process.chdir(dataRoot)
+let store, scheduler, runtime, initialSession
+try {
+  store = await import('./store.ts')
+  scheduler = await import('./scheduler.ts')
+  runtime = (await import('./runtime.ts')).rt
+  initialSession = (await import('./session.ts')).initialSession
+} finally {
+  process.chdir(originalCwd)
+  hooks.deregister()
+}
+after(() => {
+  delete globalThis.__willbotRoutineHistoryTest
+  fs.rmSync(dataRoot, { recursive: true, force: true })
+})
+
+test('scheduler and store persist routine history separately and clean it up', async (t) => {
+  const now = local(2026, 11, 18, 18)
+  const input = { name: 'Summary', prompt: 'Summarize.', schedule: { kind: 'daily', time: '18:00' } }
+  const createDue = (botId = 'research') => store.createRoutine(botId, input, local(2026, 11, 18, 17))
+  const expected = (outcome, manual = false, at = now) => ({ at: at.toISOString(), outcome, manual, detail: null })
+
+  await t.test('a due tick records once before delivery and does not store runs on routines', async () => {
+    assert.deepEqual(store.readRunHistory('unknown'), [])
+    const r = createDue()
+    await scheduler.tick(now)
+    assert.deepEqual(store.readRunHistory(r.id), [expected('ran')])
+    assert.deepEqual(delivered[0].history[r.id], [expected('ran')])
+    const updated = delivered[0].routines.find((x) => x.id === r.id)
+    assert.equal(updated.lastOutcome, 'ran')
+    assert.ok(Date.parse(updated.nextRunAt) > now.getTime())
+    const persisted = JSON.parse(fs.readFileSync(path.join(dataRoot, 'data/routines.json'), 'utf8'))
+    assert.ok(persisted.every((r) => !('runs' in r)))
+    await scheduler.tick(now)
+    assert.equal(delivered.length, 1)
+    assert.deepEqual(store.readRunHistory(r.id), [expected('ran')])
+    store.deleteRoutine(r.id)
+  })
+
+  await t.test('Run now marks manual runs and preserves the next scheduled run', async () => {
+    const r = createDue()
+    const manualAt = local(2026, 11, 18, 17, 30)
+    const updated = await scheduler.runNow(r.id, manualAt)
+    assert.deepEqual(store.readRunHistory(r.id), [expected('ran', true, manualAt)])
+    assert.equal(updated.nextRunAt, r.nextRunAt)
+    await scheduler.tick(now)
+    assert.deepEqual(store.readRunHistory(r.id), [expected('ran'), expected('ran', true, manualAt)])
+    store.deleteRoutine(r.id)
+    assert.deepEqual(store.readRunHistory(r.id), [])
+    assert.equal(r.id in JSON.parse(fs.readFileSync(path.join(dataRoot, 'data/routine-runs.json'), 'utf8')), false)
+  })
+
+  for (const outcome of ['skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing']) {
+    await t.test(`${outcome} is recorded for scheduled and manual runs`, async () => {
+      const r = createDue()
+      const bot = store.getBot(r.botId)
+      if (outcome === 'skipped_paused') store.updateBot(bot.id, { paused: true })
+      if (outcome === 'skipped_limit') runtime.usage = {
+        windows: [{ kind: 'five_hour', status: 'rejected', utilization: 1, resetsAt: now.getTime() / 1000 + 3600 }],
+        seenAt: now.toISOString(),
+      }
+      if (outcome === 'skipped_busy') runtime.sessions.set('chief', {
+        state: { ...initialSession, delegated: new Map([['task', bot.id]]) },
+      })
+      if (outcome === 'skipped_billing') billed.add(bot.folder)
+      const before = delivered.length
+      try {
+        await scheduler.tick(now)
+        const updated = await scheduler.runNow(r.id, now)
+        assert.deepEqual(store.readRunHistory(r.id), [expected(outcome, true), expected(outcome)])
+        assert.equal(updated.lastOutcome, outcome)
+        assert.equal(updated.lastRunAt, null)
+        assert.equal(delivered.length, before)
+        assert.ok(Date.parse(updated.nextRunAt) > now.getTime())
+      } finally {
+        store.updateBot(bot.id, { paused: false })
+        runtime.usage = null
+        runtime.sessions.clear()
+        billed.clear()
+        store.deleteRoutine(r.id)
+      }
+    })
+  }
+
+  for (const [label, contents] of [['bad JSON', '{'], ['wrong shape', '{"r1":[{"outcome":"ran"}]}']]) {
+    await t.test(`${label} does not block reads, Run now, a due tick, or deletion`, async (t) => {
+      const errors = t.mock.method(console, 'error', () => {})
+      const r = createDue()
+      const file = path.join(dataRoot, 'data/routine-runs.json')
+      fs.writeFileSync(file, contents)
+      const history = store.readAllRunHistory()
+      const response = store.readRoutines().map((r) => ({ ...r, runs: history[r.id] ?? [] }))
+      assert.deepEqual(response.find((x) => x.id === r.id).runs, [])
+      assert.equal(errors.mock.callCount(), 1)
+      assert.deepEqual(store.readRunHistory(r.id), [])
+      assert.equal(errors.mock.callCount(), 2)
+
+      const manualAt = local(2026, 11, 18, 17, 30)
+      const before = delivered.length
+      const manual = await scheduler.runNow(r.id, manualAt)
+      assert.equal(manual.lastRunAt, manualAt.toISOString())
+      assert.equal(manual.nextRunAt, r.nextRunAt)
+      assert.deepEqual(store.readRunHistory(r.id), [expected('ran', true, manualAt)])
+      assert.equal(delivered.length, before + 1)
+      assert.equal(errors.mock.callCount(), 3)
+
+      fs.writeFileSync(file, contents)
+      await scheduler.tick(now)
+      const updated = store.readRoutines().find((x) => x.id === r.id)
+      assert.equal(updated.lastRunAt, now.toISOString())
+      assert.ok(Date.parse(updated.nextRunAt) > now.getTime())
+      assert.deepEqual(store.readRunHistory(r.id), [expected('ran')])
+      assert.equal(delivered.length, before + 2)
+      assert.equal(errors.mock.callCount(), 4)
+
+      fs.writeFileSync(file, contents)
+      assert.equal(store.deleteRoutine(r.id).id, r.id)
+      assert.equal(store.readRoutines().some((x) => x.id === r.id), false)
+      assert.equal(errors.mock.callCount(), 5)
+    })
+  }
+
+  await t.test('two due routines write history once, after saving routines and before delivery', async (t) => {
+    const first = createDue()
+    const second = createDue('builder')
+    fs.writeFileSync(path.join(dataRoot, 'data/routine-runs.json'), '{}')
+    const before = delivered.length
+    const writes = []
+    const rename = fs.renameSync
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      writes.push(path.basename(to))
+      assert.equal(delivered.length, before)
+      return rename(from, to)
+    })
+    await scheduler.tick(now)
+    assert.deepEqual(writes, ['routines.json', 'routine-runs.json'])
+    assert.equal(delivered.length, before + 2)
+    for (const delivery of delivered.slice(before)) {
+      for (const r of [first, second]) {
+        assert.deepEqual(delivery.history[r.id], [expected('ran')])
+        const updated = delivery.routines.find((x) => x.id === r.id)
+        assert.ok(Date.parse(updated.nextRunAt) > now.getTime())
+      }
+    }
+    t.mock.restoreAll()
+    store.deleteRoutine(first.id)
+    store.deleteRoutine(second.id)
+  })
+
+  await t.test('deleting a routine without history does not write history', (t) => {
+    const r = createDue()
+    const writes = t.mock.method(fs, 'renameSync')
+    store.deleteRoutine(r.id)
+    assert.deepEqual(writes.mock.calls.map(({ arguments: [, to] }) => path.basename(to)), ['routines.json'])
+  })
+
+  await t.test('history write failures do not block scheduling, Run now, or deletion', async (t) => {
+    const r = createDue()
+    store.recordRuns([[r.id, expected('ran')]])
+    const errors = t.mock.method(console, 'error', () => {})
+    const rename = fs.renameSync
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      if (path.basename(to) === 'routine-runs.json') throw new Error('History write failed')
+      return rename(from, to)
+    })
+    const before = delivered.length
+    await scheduler.tick(now)
+    assert.ok(Date.parse(store.readRoutines().find((x) => x.id === r.id).nextRunAt) > now.getTime())
+    const manualAt = new Date(now.getTime() + HOUR)
+    const updated = await scheduler.runNow(r.id, manualAt)
+    assert.equal(updated.lastRunAt, manualAt.toISOString())
+    assert.equal(delivered.length, before + 2)
+    assert.equal(store.deleteRoutine(r.id).id, r.id)
+    assert.equal(store.readRoutines().some((x) => x.id === r.id), false)
+    assert.equal(errors.mock.callCount(), 3)
+  })
+
+  await t.test('recordRuns caps persisted history and bot deletion removes only its routines and history', () => {
+    const first = createDue('research')
+    const second = createDue('research')
+    const other = createDue('builder')
+    const entries = Array.from({ length: 25 }, (_, i) => [
+      first.id, expected('ran', false, new Date(now.getTime() + i * HOUR)),
+    ])
+    store.recordRuns([...entries, [second.id, expected('ran')], [other.id, expected('ran')]])
+    assert.equal(store.readRunHistory(first.id).length, 20)
+    assert.equal(store.readRunHistory(first.id)[0].at, new Date(now.getTime() + 24 * HOUR).toISOString())
+    store.deleteBot('research')
+    assert.deepEqual(store.readRunHistory(first.id), [])
+    assert.deepEqual(store.readRunHistory(second.id), [])
+    assert.deepEqual(store.readRunHistory(other.id), [expected('ran')])
+    assert.deepEqual(store.readRoutines().map((r) => r.id), [other.id])
+  })
 })
