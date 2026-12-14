@@ -19,6 +19,8 @@ export const StoredBotSchema = z.object({
   id: z.string(),
   name: z.string(),
   job: z.string(),
+  // The starter template this employee was hired from, if any. Kept through renames.
+  template: z.string().nullable().default(null),
   folder: z.string().optional(),
   // Absolute folders the session may also use, beside the working folder.
   extraFolders: z.array(z.string()).default([]),

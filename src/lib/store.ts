@@ -37,6 +37,7 @@ const EGG_JOB = [
   'Asks me two or three quick preference questions first (what the employee is for, model, browser), then hires it with the hire tool.',
   'Writes each job as one or two plain sentences.',
   'Coding employees get the router on and work to the poteto-mode bar.',
+  'For a job search, offers the job-search starter pack with the job-scout, application-tracker, interview-coach, and followup-drafter templates.',
   'Talks casually, a little mad-scientist, in short lowercase messages.',
 ].join(' ')
 
@@ -59,6 +60,7 @@ function defaultFolder(id: BotId): string {
 function newBot(seed: Seed, createdAt: string): Bot {
   return {
     ...seed,
+    template: null,
     folder: defaultFolder(seed.id),
     extraFolders: [],
     model: null,
@@ -116,7 +118,7 @@ export function getBot(id: BotId): Bot | null {
   return listBots().find((b) => b.id === id) ?? null
 }
 
-export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'hire'>>
+export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'hire' | 'template'>>
 
 // Returns null when the team is full.
 export function createBot(name: string, job: string, settings: BotSettings = {}): Bot | null {
@@ -139,6 +141,13 @@ export function updateBot(id: BotId, patch: BotPatch): Bot | null {
   bots[i] = next
   saveBots(bots)
   return next
+}
+
+export function addExtraFolder(botId: BotId, folder: string): Bot | null {
+  const bot = getBot(botId)
+  if (!bot) return null
+  if (bot.extraFolders.includes(folder)) return bot
+  return updateBot(botId, { extraFolders: [...bot.extraFolders, folder] })
 }
 
 // The working folder is left on disk: it may hold files the user still wants.
@@ -287,8 +296,8 @@ function deleteRunHistory(ids: string[]): void {
   }
 }
 
-export function createRoutine(botId: BotId, input: RoutineInput, now: Date = new Date()): Routine {
-  const routine = newRoutine(randomUUID(), botId, input, now)
+export function createRoutine(botId: BotId, input: RoutineInput, now: Date = new Date(), enabled = true): Routine {
+  const routine = newRoutine(randomUUID(), botId, input, now, enabled)
   saveRoutines([...readRoutines(), routine])
   return routine
 }

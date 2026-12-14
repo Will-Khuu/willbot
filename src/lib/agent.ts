@@ -30,6 +30,7 @@ import { notifyMac } from './macNotify'
 import { BotNameSchema } from './names'
 import { parseQuestions } from './questions'
 import { ROUTINE_ACTIVITY, routineTools } from './routineTools'
+import { scheduleWords } from './routines'
 import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, type Alias, type Route } from './router'
 import {
   AsyncQueue,
@@ -46,7 +47,11 @@ import {
 import { HOP_LIMIT_REASON, nextHops, teammatePrompt } from './teammates'
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
-import { appendMemory, createBot, ensureFolder, getBot, listBots, MAX_BOTS, readChat, readMemory, setSessionId, upsertChatItem } from './store'
+import {
+  addExtraFolder, appendMemory, createBot, createRoutine, ensureFolder, getBot, listBots,
+  MAX_BOTS, readChat, readMemory, setSessionId, upsertChatItem,
+} from './store'
+import { pickNewest, READS_FOLDER_OF, TEMPLATE_IDS, TEMPLATES, templateById, type Template } from './templates'
 import { botFolders } from './workspace'
 import { MODELS, type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
 
@@ -128,7 +133,27 @@ function text(t: string) {
   return { content: [{ type: 'text' as const, text: t }] }
 }
 
-type Hire = { name: string; job: string; model: Model; browser: boolean; router: boolean }
+type Hire = { name: string; job: string; model: Model; browser: boolean; router: boolean; template: Template | null }
+
+function linkTemplateFolders(created: Bot, template: Template): void {
+  const existing = listBots().filter((bot) => bot.id !== created.id)
+  const sourceId = READS_FOLDER_OF[template.id]
+  if (sourceId) {
+    const newest = pickNewest(existing, sourceId)
+    if (newest) {
+      const folder = ensureFolder(newest)
+      addExtraFolder(created.id, folder)
+    }
+  }
+  for (const dependent of TEMPLATES) {
+    if (READS_FOLDER_OF[dependent.id] !== template.id) continue
+    for (const drafter of existing.filter((bot) => bot.template === dependent.id)) {
+      const folder = ensureFolder(created)
+      addExtraFolder(drafter.id, folder)
+      markStale(drafter.id)
+    }
+  }
+}
 
 function hireCard(h: Hire) {
   const onOff = (v: boolean) => (v ? 'on' : 'off')
@@ -138,6 +163,10 @@ function hireCard(h: Hire) {
     `Model: ${h.model ?? 'your Claude Code default'}`,
     `Browser: ${onOff(h.browser)}`,
     `Router: ${onOff(h.router)}`,
+    ...(h.template ? [
+      `Template: ${h.template.name} (${h.template.id})`,
+      ...h.template.routines.map((routine) => `Routine: ${routine.name} · ${scheduleWords(routine.schedule)} · off`),
+    ] : []),
   ].join('\n')
 }
 
@@ -154,20 +183,64 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: (h: Hire, si
     'hire',
     'Add a new employee to will-bot. The user confirms it first; then it appears in the roster with its own session, memory and working folder.',
     {
-      name: BotNameSchema.describe('Short display name, for example "Inbox Bot".'),
-      job: z.string().trim().min(1).max(500).describe('One or two plain sentences: what the employee does and how.'),
+      template: z.enum(TEMPLATE_IDS).optional().describe(`Starter template supplying name, job, browser, router, and routines, which start off: ${TEMPLATES.map((template) => `${template.id} (${template.name})`).join(', ')}.`),
+      name: BotNameSchema.optional().describe('Short display name, for example "Inbox Bot". Required unless a template supplies it.'),
+      job: z.string().trim().min(1).max(500).optional().describe('One or two plain sentences: what the employee does and how. Required unless a template supplies it.'),
       model: z.enum(MODELS).nullable().default(null).describe('null uses the user\'s Claude Code model.'),
-      browser: z.boolean().default(false).describe('Give it a headless Playwright browser.'),
-      router: z.boolean().default(false).describe('Pick its model per task from the pstack table. Good for coding employees.'),
+      browser: z.boolean().optional().describe('Give it a headless Playwright browser. Defaults to the template setting, or false.'),
+      router: z.boolean().optional().describe('Pick its model per task from the pstack table. Good for coding employees. Defaults to the template setting, or false.'),
     },
-    async (h, extra) => {
+    async (input, extra) => {
+      const template = input.template ? templateById(input.template) : null
+      const name = input.name ?? template?.name
+      const job = input.job ?? template?.job
+      if (!name || !job) return { ...text('Provide a name and job, or choose a template to supply them.'), isError: true }
+      const h: Hire = {
+        name,
+        job,
+        model: input.model,
+        browser: input.browser ?? template?.settings.browser ?? false,
+        router: input.router ?? template?.settings.router ?? false,
+        template,
+      }
       const decision = await confirm(h, abortSignalOf(extra) ?? new AbortController().signal)
       if (decision.behavior !== 'allow') return { ...text(decision.message), isError: true }
-      const { name, job, ...settings } = h
-      const created = createBot(name, job, settings)
+      const created = createBot(h.name, h.job, {
+        model: h.model,
+        browser: h.browser,
+        router: h.router,
+        template: template?.id ?? null,
+      })
       if (!created) return { ...text(`The team is full (${MAX_BOTS} employees). Ask the user to delete one first.`), isError: true }
       markChiefStale()
-      return text(`Hired ${created.name} (id ${created.id}).`)
+      let linkingError: string | null = null
+      try {
+        if (template) linkTemplateFolders(created, template)
+      } catch (e) {
+        linkingError = e instanceof Error ? e.message : String(e)
+      }
+      const routines = template?.routines ?? []
+      let routineError: string | null = null
+      try {
+        for (const input of routines) {
+          createRoutine(created.id, input, undefined, false)
+        }
+      } catch (e) {
+        routineError = e instanceof Error ? e.message : String(e)
+      }
+      if (routines.length) {
+        for (const id of new Set([bot.id, created.id])) publish(id, { type: 'routines' })
+      }
+      const result = [`Hired ${created.name} (id ${created.id}).`]
+      if (linkingError !== null) {
+        result.push(`Could not share the Application Tracker's folder: ${linkingError}.`)
+      }
+      if (routineError !== null) {
+        result.push(`Could not add its routines: ${routineError}.`)
+      } else if (routines.length) {
+        result.push(`Routines added (off): ${routines.map((routine) => routine.name).join(', ')}.`)
+      }
+      return text(result.join('\n'))
     },
   )
   return createSdkMcpServer({

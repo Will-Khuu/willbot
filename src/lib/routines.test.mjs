@@ -279,6 +279,17 @@ test('newRoutine is enabled with its first run after now', () => {
   assert.equal(runWords(new Date(r.nextRunAt), now), 'tomorrow 12:00 AM')
 })
 
+test('newRoutine can start off without a scheduled run', () => {
+  const now = local(2026, 11, 18, 10)
+  const input = { name: 'Nightly', prompt: 'Go.', schedule: { kind: 'daily', time: '00:00' } }
+  const r = newRoutine('r9', 'research', input, now, false)
+  assert.equal(r.enabled, false)
+  assert.equal(r.nextRunAt, null)
+  assert.equal(r.lastRunAt, null)
+  assert.equal(r.createdAt, now.toISOString())
+  assert.deepEqual(due([r], local(2026, 11, 20, 10)), [])
+})
+
 test('newRoutine keeps only the routine fields of its input', () => {
   const input = { botId: 'other', name: 'N', prompt: 'P', schedule: { kind: 'every', hours: 2 } }
   assert.equal(newRoutine('r9', 'research', input, local(2026, 11, 18, 10)).botId, 'research')
