@@ -1155,6 +1155,7 @@ button.footRow:hover {
 .approvalAction {
   font-size: var(--text-msg);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .approvalDetail {
@@ -2025,10 +2026,32 @@ button.footRow:hover {
   color: var(--attention);
 }
 
+.routineCommand {
+  font-family: var(--font-mono);
+}
+
+.routinePrecheck {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routineDetail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 10em;
+  overflow: auto;
+}
+
+.routineLatestDetail,
 .routineHistory {
   margin: 0 0 var(--space-2) calc(28px + var(--space-3));
   font-size: var(--text-sm);
   color: var(--muted);
+}
+
+.routineLatestDetail {
+  max-height: 6em;
 }
 
 .routineHistory summary {

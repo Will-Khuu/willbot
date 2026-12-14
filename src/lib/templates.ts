@@ -21,6 +21,7 @@ export const TEMPLATES: readonly [Template, ...Template[]] = [
         name: 'Check for new postings',
         prompt: "Check for new job postings since the last run on the job boards and searches the user has named, matching their target roles and preferences. Read saved preferences and keep a list of already-reported posting links in your working folder to avoid repeats. If the boards, searches, or target roles are missing, ask the user for them. Report new matches with company, role, a short reason they fit, and a link; say when there are no new matches.",
         schedule: { kind: 'weekdays', time: '08:00' },
+        precheck: null,
       },
     ],
   },
@@ -34,6 +35,7 @@ export const TEMPLATES: readonly [Template, ...Template[]] = [
         name: 'Review applications',
         prompt: "Review applications.md in your working folder, the application tracker with columns for company, role, date applied, status, next step, and link. Update it only with facts the user has supplied. Summarize what is waiting on the user, what is waiting on employers, and which applications need a follow-up, including links and due dates when known. If the file or needed details are missing, ask the user for them rather than inventing application history.",
         schedule: { kind: 'weekly', day: 1, time: '09:00' },
+        precheck: null,
       },
     ],
   },
@@ -60,6 +62,7 @@ export const TEMPLATES: readonly [Template, ...Template[]] = [
           "drafts to avoid duplicates. Never send email or messages yourself and never mark an application as " +
           "contacted merely because you drafted an email.",
         schedule: { kind: 'weekdays', time: '17:00' },
+        precheck: null,
       },
     ],
   },

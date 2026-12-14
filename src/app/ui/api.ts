@@ -1,6 +1,6 @@
 import type { FileHit, Upload } from '@/lib/context'
 import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, MemoryEntry, Model } from '@/lib/types'
-import type { Routine, RoutineRun, Schedule } from '@/lib/routines'
+import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
 import type { TelegramAction, TelegramSettings } from '@/lib/telegramCore'
@@ -91,7 +91,7 @@ export function attachmentUrl(botId: string, path: string): string {
   return `/api/attachments/file?botId=${encodeURIComponent(botId)}&path=${encodeURIComponent(path)}`
 }
 
-export type RoutineInput = { name: string; prompt: string; schedule: Schedule }
+export type RoutineInput = { name: string; prompt: string; schedule: Schedule; precheck: Precheck | null }
 export type RoutineWithRuns = Routine & { runs: RoutineRun[] }
 
 export function localError(text: string): ChatItem {

@@ -30,7 +30,7 @@ import { notifyMac } from './macNotify'
 import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
 import { BotNameSchema } from './names'
 import { parseQuestions } from './questions'
-import { ROUTINE_ACTIVITY, routineTools } from './routineTools'
+import { abortSignalOf, ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools'
 import { scheduleWords } from './routines'
 import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, type Alias, type Route } from './router'
 import {
@@ -172,15 +172,8 @@ function hireCard(h: Hire) {
   ].join('\n')
 }
 
-function abortSignalOf(extra: unknown): AbortSignal | undefined {
-  return typeof extra === 'object' && extra !== null && 'signal' in extra && extra.signal instanceof AbortSignal
-    ? extra.signal
-    : undefined
-}
-
-// confirm shows the hire as an approval card. The handler asks, not the
-// permission layer, because auto mode's classifier may answer an 'ask' itself.
-function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: (h: Hire, signal: AbortSignal) => Promise<PermissionResult>) {
+// Handlers ask directly because auto mode's classifier may answer a permission-layer 'ask' itself.
+function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm) {
   const hire = tool(
     'hire',
     'Add a new employee to will-bot. The user confirms it first; then it appears in the roster with its own session, memory and working folder.',
@@ -205,7 +198,11 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: (h: Hire, si
         router: input.router ?? template?.settings.router ?? false,
         template,
       }
-      const decision = await confirm(h, abortSignalOf(extra) ?? new AbortController().signal)
+      const decision = await confirm({
+        action: `${bot.name} wants to hire ${h.name}`,
+        detail: null,
+        body: hireCard(h),
+      }, abortSignalOf(extra) ?? new AbortController().signal)
       if (decision.behavior !== 'allow') return { ...text(decision.message), isError: true }
       const created = createBot(h.name, h.job, {
         model: h.model,
@@ -274,7 +271,7 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: (h: Hire, si
       ),
       ...(bot.hire ? [hire] : []),
       ...teammateTools(bot),
-      ...routineTools(bot, team),
+      ...routineTools(bot, team, confirm),
     ],
   })
 }
@@ -627,8 +624,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     return { behavior: 'allow', updatedInput: { ...input, answers: result.answers } }
   }
 
-  const confirmHire = (h: Hire, signal: AbortSignal) =>
-    approve(bot.id, { action: `${bot.name} wants to hire ${h.name}`, detail: null, body: hireCard(h), plan: false }, {}, signal)
+  const confirm: CardConfirm = (card, signal) => approve(bot.id, { ...card, plan: false }, {}, signal)
 
   const canUseTool: CanUseTool = async (toolName, input, opts) => {
     const actor = caller.get(opts.toolUseID) ?? bot.id
@@ -661,7 +657,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     additionalDirectories,
     resume: (start === 'resume' && chat.sessionId) || undefined,
     model: model ?? bot.model ?? undefined,
-    mcpServers: { willbot: willbotServer(bot, team, confirmHire), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
+    mcpServers: { willbot: willbotServer(bot, team, confirm), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
     agents: teamBots.length ? agentDefinitions(teamBots) : undefined,
     hooks: { PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }] },
     canUseTool,
