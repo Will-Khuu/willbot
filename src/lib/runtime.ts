@@ -4,6 +4,7 @@ import type { Alias } from './router'
 import { delegatedBots, isWorking, type SessionState } from './session'
 import { readUsage, writeUsage } from './store'
 import { markRejected, mergeUsage, parseLimitError, parseRateLimit, type Usage } from './usage'
+import type { PartialAnswers } from './telegramCore'
 import type { Answers, Bot, BotId, BotStatus, BotView, Capabilities, Effort, Question, StreamEvent } from './types'
 
 export class AsyncQueue<T> implements AsyncIterable<T> {
@@ -73,6 +74,17 @@ type PendingDecision = { botId: BotId; ownerId: BotId } & (
 type DecisionKind = PendingDecision['kind']
 type OutcomeOf<K extends DecisionKind> = Parameters<Extract<PendingDecision, { kind: K }>['resolve']>[0]
 
+export type TelegramCard = {
+  token: string
+  chatId: number
+  messages: { id: number; text: string; questionIndex: number | null }[]
+  closed: string | null
+  inFlight: number
+} & (
+  | { kind: 'approval' }
+  | { kind: 'question'; questions: Question[]; partial: PartialAnswers; selected: Record<number, number[]> }
+)
+
 type Runtime = {
   sessions: Map<BotId, LiveSession>
   decisions: Map<string, PendingDecision>
@@ -88,6 +100,14 @@ type Runtime = {
   usage?: Usage | null
   // The routine scheduler's one interval. It calls `tick`, which each HMR'd module replaces.
   scheduler?: { timer: NodeJS.Timeout; tick: () => Promise<void> }
+  telegram?: {
+    timer: NodeJS.Timeout | null
+    running: boolean
+    tick: () => Promise<number>
+    failures: number
+    generation: number
+    cards: Map<string, TelegramCard>
+  }
 }
 
 export const DECISION_TIMEOUT_MS = 10 * 60 * 1000

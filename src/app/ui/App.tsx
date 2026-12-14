@@ -9,6 +9,7 @@ import { Roster } from './Roster'
 import { ChatPane } from './ChatPane'
 import { Details, type PanelTarget } from './Details'
 import { Plugins } from './Plugins'
+import { Phone } from './Phone'
 import { useUnread } from './seen'
 import { limitNotice } from './UsageMeter'
 
@@ -35,7 +36,9 @@ export function App() {
   const [billingVar, setBillingVar] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelFocus, setPanelFocus] = useState<{ target: PanelTarget; n: number }>({ target: 'top', n: 0 })
-  const [pluginsOpen, setPluginsOpen] = useState(false)
+  const [settingsView, setSettingsView] = useState<'plugins' | 'phone' | null>(null)
+  const pluginsOpen = settingsView === 'plugins'
+  const phoneOpen = settingsView === 'phone'
   const [caps, setCaps] = useState<Capabilities | null>(null)
   const [user, setUser] = useState<string | null>(null)
   const [usage, setUsage] = useState<Usage | null>(null)
@@ -51,7 +54,7 @@ export function App() {
   const bot = bots.find((b) => b.id === selectedId) ?? null
   const busy = bots.some((b) => b.status !== 'idle')
   const limit = limitNotice(usage, now)
-  const isUnread = useUnread(bots, pluginsOpen ? null : selectedId)
+  const isUnread = useUnread(bots, pluginsOpen || phoneOpen ? null : selectedId)
   const activity = `${items?.length ?? 0}:${items?.at(-1)?.id ?? ''}:${bot?.status ?? ''}`
 
   const refreshBots = useCallback(async () => {
@@ -225,30 +228,34 @@ export function App() {
           Claude plan. Bots will not run until then.
         </div>
       )}
-      <div className={`columns${panelOpen && bot && !pluginsOpen ? ' withPanel' : ''}`}>
+      <div className={`columns${panelOpen && bot && !pluginsOpen && !phoneOpen ? ' withPanel' : ''}`}>
         <Roster
           bots={bots}
           selectedId={selectedId}
           pluginsOpen={pluginsOpen}
+          phoneOpen={phoneOpen}
           usage={usage}
           now={now}
           user={user}
           isUnread={isUnread}
           onSelect={(id) => {
             setSelectedId(id)
-            setPluginsOpen(false)
+            setSettingsView(null)
             if (!isWide()) setPanelOpen(false)
           }}
           onCreate={async (name, job) => {
             const created = await api.createBot(name, job)
             await refreshBots()
             setSelectedId(created.id)
-            setPluginsOpen(false)
+            setSettingsView(null)
           }}
-          onPlugins={() => setPluginsOpen(true)}
+          onPlugins={() => setSettingsView('plugins')}
+          onPhone={() => setSettingsView('phone')}
         />
-        {pluginsOpen ? (
-          <Plugins caps={caps} nameOf={(id) => bots.find((b) => b.id === id)?.name ?? id} onBack={() => setPluginsOpen(false)} />
+        {phoneOpen ? (
+          <Phone onBack={() => setSettingsView(null)} />
+        ) : pluginsOpen ? (
+          <Plugins caps={caps} nameOf={(id) => bots.find((b) => b.id === id)?.name ?? id} onBack={() => setSettingsView(null)} />
         ) : bot ? (
           <ChatPane
             bot={bot}
@@ -273,7 +280,7 @@ export function App() {
         ) : (
           <main className="chat" aria-busy="true" />
         )}
-        {bot && !pluginsOpen && (
+        {bot && !pluginsOpen && !phoneOpen && (
           <Details
             bot={bot}
             memory={memory}

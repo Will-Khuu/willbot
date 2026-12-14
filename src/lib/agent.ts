@@ -27,6 +27,7 @@ import { billingOverride, sdkEnv } from './env'
 import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { plansDir, readFileInside } from './folders'
 import { notifyMac } from './macNotify'
+import { closeCard, sendApprovalCard, sendQuestionCard } from './telegram'
 import { BotNameSchema } from './names'
 import { parseQuestions } from './questions'
 import { ROUTINE_ACTIVITY, routineTools } from './routineTools'
@@ -576,7 +577,9 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     const item: ApprovalItem = { kind: 'approval', id, botId: actor, ...card, body, state: 'pending', at: now() }
     save(bot.id, item)
     void notifyMac(nameOf(actor), `Needs your approval: ${card.action}`)
+    void sendApprovalCard(id, nameOf(actor), card).catch(() => {})
     const state = await outcome
+    void closeCard(id, state === 'allowed' ? 'Approved' : state === 'denied' ? 'Denied' : 'Expired').catch(() => {})
     save(bot.id, { ...item, state }, true)
     if (state === 'allowed') return { behavior: 'allow', updatedInput: input }
     if (state === 'expired') return { behavior: 'deny', message: 'The user did not answer in time.' }
@@ -596,7 +599,9 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     const item: QuestionItem = { kind: 'question', id, botId: actor, questions, answers: null, state: 'pending', at: now() }
     save(bot.id, item)
     void notifyMac(nameOf(actor), questions[0]?.question ?? 'Has a question for you')
+    void sendQuestionCard(id, nameOf(actor), questions).catch(() => {})
     const result = await outcome
+    void closeCard(id, result === 'expired' ? 'Expired' : 'Answered').catch(() => {})
     if (result === 'expired') {
       save(bot.id, { ...item, state: 'expired' }, true)
       return { behavior: 'deny', message: 'The user did not answer in time.' }

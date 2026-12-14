@@ -3,6 +3,7 @@ import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, MemoryEntr
 import type { Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
+import type { TelegramAction, TelegramSettings } from '@/lib/telegramCore'
 
 async function call<T>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const res = await fetch(url, {
@@ -24,6 +25,9 @@ async function errorText(res: Response): Promise<string> {
 }
 
 export const api = {
+  telegram: () => call<TelegramSettings & { unreadable: boolean }>('/api/telegram'),
+  configureTelegram: (action: TelegramAction) =>
+    call<TelegramSettings & { unreadable: boolean }>('/api/telegram', { method: 'POST', json: action }),
   health: () => call<{ apiKeySet: boolean; billingVar: string | null; user: string }>('/api/health'),
   workspace: (botId: string) =>
     call<{ name: string; folder: string; files: RecentFile[] }>(`/api/workspace?botId=${encodeURIComponent(botId)}`),
