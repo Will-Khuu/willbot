@@ -252,18 +252,19 @@ async function send(
 export const presence = { isAway: userIsAway, recheckMs: 30_000 }
 
 // Holds a card back while the user is at the Mac, where the web card already shows.
-// True once it should go to the phone; false if the decision ended first.
-async function waitUntilAway(id: string): Promise<boolean> {
+// Returns the pairing to send to once the card should go to the phone, or null if the
+// decision ended or the pairing changed while it waited.
+async function waitUntilAway(id: string): Promise<Snapshot | null> {
+  const s = snapshot(readConfig().config)
+  if (!s || s.chatId === null) return null
   while (isDecisionPending(id)) {
-    const { config } = readConfig()
-    const unpaired = !config.token || config.chatId === null
     // Only the lock holder can send the card, so another copy of will-bot stops waiting.
-    if (unpaired || !holdSchedulerLock()) return false
-    const sendNow = config.cards === 'always' || await presence.isAway()
-    if (sendNow) return isDecisionPending(id)
+    if (isStale(s) || !holdSchedulerLock()) return null
+    const sendNow = readConfig().config.cards === 'always' || await presence.isAway()
+    if (sendNow) return isDecisionPending(id) && !isStale(s) ? s : null
     await new Promise((resolve) => setTimeout(resolve, presence.recheckMs))
   }
-  return false
+  return null
 }
 
 // A message an employee sends because the user asked for one. Throws when no phone is paired.
@@ -279,10 +280,9 @@ export async function sendApprovalCard(
   actorName: string,
   action: { action: string; detail: string | null; body: string | null },
 ): Promise<void> {
-  if (!(await waitUntilAway(id))) return
+  const s = await waitUntilAway(id)
+  if (!s || s.chatId === null) return
   const { config } = readConfig()
-  const s = snapshot(config)
-  if (!s || config.chatId === null) return
   // Decisions live in this process's memory, and only the lock holder polls, so only it can answer taps.
   if (!holdSchedulerLock()) return
   const unavailable = !isDecisionPending(id) || state().cards.has(id)
@@ -290,7 +290,7 @@ export async function sendApprovalCard(
   const card: TelegramCard = {
     kind: 'approval',
     token: s.token,
-    chatId: config.chatId,
+    chatId: s.chatId,
     messages: [],
     closed: null,
     inFlight: 1,
@@ -300,10 +300,9 @@ export async function sendApprovalCard(
 }
 
 export async function sendQuestionCard(id: string, actorName: string, questions: Question[]): Promise<void> {
-  if (!(await waitUntilAway(id))) return
+  const s = await waitUntilAway(id)
+  if (!s || s.chatId === null) return
   const { config } = readConfig()
-  const s = snapshot(config)
-  if (!s || config.chatId === null) return
   // Decisions live in this process's memory, and only the lock holder polls, so only it can answer taps.
   if (!holdSchedulerLock()) return
   const unavailable = !isDecisionPending(id) || state().cards.has(id)
@@ -311,7 +310,7 @@ export async function sendQuestionCard(id: string, actorName: string, questions:
   const card: QuestionCard = {
     kind: 'question',
     token: s.token,
-    chatId: config.chatId,
+    chatId: s.chatId,
     messages: [],
     closed: null,
     inFlight: questions.length,

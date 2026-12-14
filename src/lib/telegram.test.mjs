@@ -475,3 +475,19 @@ test('a card stops waiting when the phone is unpaired', async (t) => {
   assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
   assert.equal(isDecisionPending(approval.id), true)
 })
+
+test('a waiting card is dropped when the phone is paired again to another chat', async (t) => {
+  const calls = network(t)
+  writeConfig(config())
+  let away = false
+  presence.isAway = async () => away
+  const approval = decision('approval')
+  const sending = sendApprovalCard(approval.id, 'Ada', action)
+  await pause(5)
+  await configureTelegram({ action: 'unpair' })
+  writeConfig({ ...config(), chatId: 99 })
+  away = true
+  await sending
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
+  assert.equal(isDecisionPending(approval.id), true)
+})
