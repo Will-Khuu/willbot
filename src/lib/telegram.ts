@@ -14,6 +14,9 @@ import {
   recordAnswer,
   TelegramConfigSchema,
   telegramText,
+  TELEGRAM_BAD_TOKEN,
+  TELEGRAM_FAILED,
+  TELEGRAM_UNREACHABLE,
   tryPair,
   type Callback,
   type TelegramAction,
@@ -82,19 +85,27 @@ function writeConfig(config: TelegramConfig): void {
 }
 
 async function request<T>(token: string, method: string, body: object, schema: z.ZodType<T>): Promise<T> {
+  let response: Response
   try {
-    const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(method === 'getUpdates' ? 35000 : 10000),
     })
-    const envelope = z.object({ ok: z.boolean(), result: z.unknown().optional() }).parse(await response.json())
-    if (!response.ok || !envelope.ok) throw new Error()
-    return schema.parse(envelope.result)
   } catch {
-    throw new Error('Telegram request failed. Check your token and connection.')
+    throw new Error(TELEGRAM_UNREACHABLE)
   }
+
+  if (response.status === 401 || response.status === 404) throw new Error(TELEGRAM_BAD_TOKEN)
+
+  const envelope = z.object({ ok: z.boolean(), result: z.unknown().optional() })
+    .safeParse(await response.json().catch(() => null))
+  if (!response.ok || !envelope.success || !envelope.data.ok) throw new Error(TELEGRAM_FAILED)
+
+  const result = schema.safeParse(envelope.data.result)
+  if (!result.success) throw new Error(TELEGRAM_FAILED)
+  return result.data
 }
 
 function snapshot(config: TelegramConfig): Snapshot | null {

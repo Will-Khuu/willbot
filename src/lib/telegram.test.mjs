@@ -5,7 +5,13 @@ import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { setTimeout as pause } from 'node:timers/promises'
 import { after, afterEach, beforeEach, test } from 'node:test'
-import { emptyTelegramConfig, encodeCallback } from './telegramCore.ts'
+import {
+  emptyTelegramConfig,
+  encodeCallback,
+  TELEGRAM_BAD_TOKEN,
+  TELEGRAM_FAILED,
+  TELEGRAM_UNREACHABLE,
+} from './telegramCore.ts'
 
 const originalCwd = process.cwd()
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-telegram-'))
@@ -174,6 +180,43 @@ test('a detail change leaves unreadable settings untouched', async (t) => {
   assert.equal(calls.length, 0)
 })
 
+test('token validation reports whether Telegram was reachable and accepted the token', async (t) => {
+  const failures = [
+    {
+      name: 'network failure',
+      expected: TELEGRAM_UNREACHABLE,
+      fetch: async () => { throw new Error('offline') },
+    },
+    {
+      name: '401 response',
+      expected: TELEGRAM_BAD_TOKEN,
+      fetch: async () => Response.json({ ok: false }, { status: 401 }),
+    },
+    {
+      name: '404 response',
+      expected: TELEGRAM_BAD_TOKEN,
+      fetch: async () => Response.json({ ok: false }, { status: 404 }),
+    },
+    {
+      name: 'unsuccessful Telegram envelope',
+      expected: TELEGRAM_FAILED,
+      fetch: async () => Response.json({ ok: false, result: {} }),
+    },
+    {
+      name: 'invalid result schema',
+      expected: TELEGRAM_FAILED,
+      fetch: async () => Response.json({ ok: true, result: { id: 'not a number', is_bot: true } }),
+    },
+  ]
+
+  for (const failure of failures) {
+    await t.test(failure.name, async (t) => {
+      t.mock.method(globalThis, 'fetch', failure.fetch)
+      await assert.rejects(configureTelegram({ action: 'token', token }), { message: failure.expected })
+    })
+  }
+})
+
 test('a failed token change leaves generation unchanged and a pending card open', async (t) => {
   let finishSend
   const calls = network(t, (method) => {
@@ -185,7 +228,7 @@ test('a failed token change leaves generation unchanged and a pending card open'
   const sending = sendApprovalCard(approval.id, 'Ada', action)
   const before = rt.telegram.generation
   await assert.rejects(configureTelegram({ action: 'token', token: '654321:replacement-test-token' }), {
-    message: 'Telegram request failed. Check your token and connection.',
+    message: TELEGRAM_UNREACHABLE,
   })
   assert.equal(rt.telegram.generation, before)
   assert.deepEqual(readConfig(), config())

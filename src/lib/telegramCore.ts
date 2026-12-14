@@ -2,6 +2,10 @@ import { randomInt } from 'node:crypto'
 import { z } from 'zod'
 import type { Answers, Question } from './questions'
 
+export const TELEGRAM_UNREACHABLE = "Couldn't reach Telegram. Check your internet connection and try again."
+export const TELEGRAM_BAD_TOKEN = "Telegram didn't accept this bot token. Copy it again from BotFather."
+export const TELEGRAM_FAILED = 'Telegram request failed. Try again.'
+
 export const TelegramConfigSchema = z.object({
   token: z.string().nullable(),
   chatId: z.number().int().safe().nullable(),
