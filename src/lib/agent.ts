@@ -24,10 +24,10 @@ import { classify } from './classify'
 import { isImageMime, promptText, type Attachment } from './context'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
-import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
+import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { plansDir, readFileInside } from './folders'
 import { notifyMac } from './macNotify'
-import { closeCard, sendApprovalCard, sendQuestionCard } from './telegram'
+import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
 import { BotNameSchema } from './names'
 import { parseQuestions } from './questions'
 import { ROUTINE_ACTIVITY, routineTools } from './routineTools'
@@ -102,6 +102,7 @@ function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): 
       `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       `You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
+      `When the user asks you to text them or message their phone (for example "text me when you're done"), or a routine says to, use the ${MESSAGE_PHONE} tool. Anything else, including "message me the summary", is a reply in this chat.`,
     )
   }
   if (opts.canRemember && bot.hire) {
@@ -311,6 +312,20 @@ function teammateTools(bot: Bot) {
         return text(`Delivered to ${mate.name}'s chat. Their reply will arrive as a new message later; don't wait for it.`)
       },
     ),
+    tool(
+      'message_phone',
+      "Send the user a short message on their phone through Telegram. Use it only when the user asked you to (for example \"text me when you're done\") or a routine's instructions say to. Never for progress updates nobody asked for.",
+      { text: z.string().trim().min(1).max(1000).describe('The message, written for someone reading it on a phone.') },
+      async ({ text: message }) => {
+        try {
+          await sendPhoneMessage(bot.name, message)
+        } catch (e) {
+          const reason = e instanceof Error ? e.message : String(e)
+          return fail(`Couldn't message the user's phone: ${reason} Tell the user in chat instead.`)
+        }
+        return text('Sent to the user\'s phone.')
+      },
+    ),
   ]
 }
 
@@ -381,6 +396,7 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   [HIRE]: (i) => `Asked to hire ${short(str(i, 'name'), 40)}`,
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,
   [LIST_TEAMMATES]: () => 'Listed teammates',
+  [MESSAGE_PHONE]: (i) => `Messaged your phone: ${short(str(i, 'text'), 60)}`,
   ...ROUTINE_ACTIVITY,
 }
 
@@ -537,8 +553,9 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     }
     // The hire tool shows its own card; a second one from Claude Code would ask
     // twice. Routines need no card: the user asks employees to automate things.
-    // Teammate messages need none either; the hop limit bounds them.
-    if (call.toolName === HIRE || ROUTINE_TOOLS.has(call.toolName) || call.toolName === MESSAGE_TEAMMATE || call.toolName === LIST_TEAMMATES) {
+    // Teammate messages need none either; the hop limit bounds them. Nor does a
+    // message to the user's own phone, which they asked for.
+    if (call.toolName === HIRE || ROUTINE_TOOLS.has(call.toolName) || call.toolName === MESSAGE_TEAMMATE || call.toolName === MESSAGE_PHONE || call.toolName === LIST_TEAMMATES) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
     }
     return {}

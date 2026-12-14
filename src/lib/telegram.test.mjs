@@ -31,7 +31,9 @@ const {
   closeCard,
   configureTelegram,
   ensureTelegram,
+  presence,
   sendApprovalCard,
+  sendPhoneMessage,
   sendQuestionCard,
   telegramSettings,
 } = await import('./telegram.ts')
@@ -118,6 +120,9 @@ async function deliver(updates) {
 
 beforeEach(() => {
   fs.mkdirSync(dataDir, { recursive: true })
+  // Most tests are about what happens once a card goes out, so the user starts away.
+  presence.isAway = async () => true
+  presence.recheckMs = 1
 })
 
 afterEach(async () => {
@@ -138,6 +143,7 @@ test('missing settings are empty and corrupt settings can be forgotten without n
     tokenSet: false,
     paired: false,
     detail: false,
+    cards: 'away',
     pairing: null,
     locked: false,
     unreadable: false,
@@ -226,6 +232,7 @@ test('a failed token change leaves generation unchanged and a pending card open'
   writeConfig(config())
   const approval = decision('approval')
   const sending = sendApprovalCard(approval.id, 'Ada', action)
+  await waitFor(() => finishSend)
   const before = rt.telegram.generation
   await assert.rejects(configureTelegram({ action: 'token', token: '654321:replacement-test-token' }), {
     message: TELEGRAM_UNREACHABLE,
@@ -363,6 +370,7 @@ test('an in-flight send loses its buttons when pairing changes', async (t) => {
   writeConfig(config())
   const approval = decision('approval')
   const sending = sendApprovalCard(approval.id, 'Ada', action)
+  await waitFor(() => finishSend)
   await configureTelegram({ action: 'unpair' })
   finishSend({ message_id: 1 })
   await sending
@@ -387,4 +395,99 @@ test('failed updates are logged without the token and their offsets advance', as
   assert.equal(JSON.stringify(log.mock.calls[0].arguments).includes(token), false)
   assert.equal(readConfig().offset, 11)
   assert.equal(pendingPolls[0].body.offset, 11)
+})
+
+test('a card waits while the user is at the Mac and goes out once they leave', async (t) => {
+  const calls = network(t)
+  writeConfig(config())
+  let away = false
+  presence.isAway = async () => away
+  const approval = decision('approval')
+  const sending = sendApprovalCard(approval.id, 'Ada', action)
+  await pause(20)
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
+  away = true
+  await sending
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
+})
+
+test('a card answered at the Mac never goes to the phone', async (t) => {
+  const calls = network(t)
+  writeConfig(config())
+  presence.isAway = async () => false
+  const approval = decision('approval')
+  const sending = sendQuestionCard(approval.id, 'Ada', questions)
+  await pause(5)
+  for (const controller of controllers.splice(0)) controller.abort()
+  await sending
+  assert.equal(calls.length, 0)
+})
+
+test('with "always" a card goes out while the user is at the Mac', async (t) => {
+  const calls = network(t)
+  writeConfig({ ...config(), cards: 'always' })
+  presence.isAway = async () => false
+  const approval = decision('approval')
+  await sendApprovalCard(approval.id, 'Ada', action)
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
+})
+
+test('the card setting is saved, and refused on unreadable settings', async (t) => {
+  network(t)
+  writeConfig(config())
+  assert.equal((await configureTelegram({ action: 'cards', mode: 'always' })).cards, 'always')
+  assert.equal(readConfig().cards, 'always')
+  fs.writeFileSync(configFile, '{broken')
+  await assert.rejects(configureTelegram({ action: 'cards', mode: 'away' }), {
+    message: 'Telegram settings are unreadable. Press Forget to reset.',
+  })
+  assert.equal(fs.readFileSync(configFile, 'utf8'), '{broken')
+})
+
+test('an employee message goes to the paired chat with its name, and fails when unpaired', async (t) => {
+  const calls = network(t)
+  await assert.rejects(sendPhoneMessage('Ada', 'Report is ready.'), { message: 'No phone is connected to will-bot.' })
+  writeConfig(config())
+  presence.isAway = async () => false
+  await sendPhoneMessage('Ada', 'Report is ready.')
+  assert.deepEqual(calls.map((c) => [c.method, c.body.chat_id, c.body.text]), [['sendMessage', 42, 'Ada: Report is ready.']])
+})
+
+test('a new bot token keeps the card and detail settings', async (t) => {
+  network(t)
+  writeConfig({ ...config(), cards: 'always', detail: true })
+  await configureTelegram({ action: 'token', token: '654321:replacement-test-token' })
+  const saved = readConfig()
+  assert.equal(saved.token, '654321:replacement-test-token')
+  assert.equal(saved.cards, 'always')
+  assert.equal(saved.detail, true)
+})
+
+test('a card stops waiting when the phone is unpaired', async (t) => {
+  const calls = network(t)
+  writeConfig(config())
+  presence.isAway = async () => false
+  const approval = decision('approval')
+  const sending = sendApprovalCard(approval.id, 'Ada', action)
+  await pause(5)
+  await configureTelegram({ action: 'unpair' })
+  await sending
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
+  assert.equal(isDecisionPending(approval.id), true)
+})
+
+test('a waiting card is dropped when the phone is paired again to another chat', async (t) => {
+  const calls = network(t)
+  writeConfig(config())
+  let away = false
+  presence.isAway = async () => away
+  const approval = decision('approval')
+  const sending = sendApprovalCard(approval.id, 'Ada', action)
+  await pause(5)
+  await configureTelegram({ action: 'unpair' })
+  writeConfig({ ...config(), chatId: 99 })
+  away = true
+  await sending
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
+  assert.equal(isDecisionPending(approval.id), true)
 })
