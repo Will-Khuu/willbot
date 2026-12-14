@@ -12,6 +12,7 @@ type Props = {
   bots: BotView[]
   selectedId: string | null
   pluginsOpen: boolean
+  phoneOpen: boolean
   usage: Usage | null
   now: number
   user: string | null
@@ -19,6 +20,7 @@ type Props = {
   onSelect: (id: string) => void
   onCreate: (name: string, job: string) => Promise<void>
   onPlugins: () => void
+  onPhone: () => void
 }
 
 function matches(b: BotView, q: string): boolean {
@@ -130,7 +132,7 @@ export function Roster(props: Props) {
         {shown.map((b) => {
           const line = preview(b, nameOf)
           const unread = isUnread(b)
-          const current = b.id === selectedId && !props.pluginsOpen
+          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen
           return (
             <li key={b.id}>
               <button
@@ -159,6 +161,10 @@ export function Roster(props: Props) {
       </ul>
 
       <div className="sidebarFoot">
+        <button className={`footRow${props.phoneOpen ? ' selected' : ''}`} aria-current={props.phoneOpen ? 'page' : undefined} title="Phone (Telegram)" onClick={props.onPhone}>
+          <span className="footIcon"><Icon name="phone" size={18} /></span>
+          <span className="footLabel">Phone (Telegram)</span>
+        </button>
         <button
           className={`footRow${props.pluginsOpen ? ' selected' : ''}`}
           aria-current={props.pluginsOpen ? 'page' : undefined}

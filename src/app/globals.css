@@ -2267,6 +2267,30 @@ button.footRow:hover {
   gap: var(--space-2);
 }
 
+.phoneSettings p {
+  margin: 0;
+}
+
+.phoneSettings .pluginsNote {
+  margin-top: var(--space-4);
+}
+
+.phoneTokenForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.phonePairing {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.phonePairing > code {
+  font-size: var(--text-lg);
+}
+
 .groupCount {
   margin-left: 4px;
   font-weight: 500;
