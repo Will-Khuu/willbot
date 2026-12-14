@@ -224,14 +224,14 @@ export const OUTCOME_TEXT: Record<Exclude<Outcome, 'ran'>, string> = {
   missed: 'Missed while will-bot was closed',
 }
 
-export function newRoutine(id: string, botId: string, input: RoutineInput, now: Date): Routine {
+export function newRoutine(id: string, botId: string, input: RoutineInput, now: Date, enabled = true): Routine {
   const base: Routine = {
     id,
     botId,
     name: input.name,
     prompt: input.prompt,
     schedule: input.schedule,
-    enabled: true,
+    enabled,
     createdAt: now.toISOString(),
     lastRunAt: null,
     nextRunAt: null,
