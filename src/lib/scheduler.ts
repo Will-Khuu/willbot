@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { save, sendMessage } from './agent'
 import { billingOverride } from './env'
-import { due, lateBy, outcomeFor, record, scheduledOutcome, type Blockers, type Routine } from './routines'
+import { due, lateBy, outcomeFor, record, scheduledOutcome, type Blockers, type Routine, type RoutineRun } from './routines'
 import { currentUsage, delegatedBy, rt } from './runtime'
-import { getBot, holdSchedulerLock, listBots, readRoutines, saveRoutines } from './store'
+import { getBot, holdSchedulerLock, listBots, readRoutines, recordRuns, saveRoutines } from './store'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
 
@@ -49,15 +49,18 @@ function runDue(now: Date, billed: ReadonlySet<BotId>): void {
   if (todo.size === 0) return
   const bots = new Map(listBots().map((b) => [b.id, b]))
   const runs: [Bot, Routine, number | null][] = []
+  const history: [string, RoutineRun][] = []
   const next = routines.flatMap((r) => {
     if (!todo.has(r)) return [r]
     const bot = bots.get(r.botId)
     if (!bot) return []
     const outcome = scheduledOutcome(r, now, blockersOf(bot, now, billed))
+    history.push([r.id, { at: now.toISOString(), outcome, manual: false, detail: null }])
     if (outcome === 'ran') runs.push([bot, r, lateBy(r, now)])
     return [record(r, outcome, now)]
   })
   saveRoutines(next)
+  recordRuns(history)
   for (const [bot, r, late] of runs) {
     try {
       deliver(bot, r, now, late)
@@ -80,6 +83,7 @@ export async function runNow(id: string, now: Date = new Date()): Promise<Routin
   const outcome = outcomeFor(blockersOf(bot, now, billed))
   const updated = record(routine, outcome, now, true)
   saveRoutines(routines.map((r) => (r.id === id ? updated : r)))
+  recordRuns([[id, { at: now.toISOString(), outcome, manual: true, detail: null }]])
   if (outcome === 'ran') deliver(bot, routine, now)
   return updated
 }

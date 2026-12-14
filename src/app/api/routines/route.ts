@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { error, findBot, parseBody } from '@/lib/http'
 import { RoutineInputSchema } from '@/lib/routines'
 import { ensureScheduler } from '@/lib/scheduler'
-import { createRoutine, readRoutines } from '@/lib/store'
+import { createRoutine, readAllRunHistory, readRoutines } from '@/lib/store'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,7 +14,10 @@ export function GET(req: Request) {
   if (!botId) return error(400, 'botId is required.')
   const bot = findBot(botId)
   if (bot instanceof Response) return bot
-  return Response.json(readRoutines().filter((r) => r.botId === bot.id))
+  const history = readAllRunHistory()
+  return Response.json(
+    readRoutines().filter((r) => r.botId === bot.id).map((r) => ({ ...r, runs: history[r.id] ?? [] })),
+  )
 }
 
 export async function POST(req: Request) {

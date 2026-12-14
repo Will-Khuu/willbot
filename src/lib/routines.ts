@@ -40,6 +40,20 @@ export type RoutinePatch = z.infer<typeof RoutinePatchSchema>
 export const OUTCOMES = ['ran', 'skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing', 'missed'] as const
 export type Outcome = (typeof OUTCOMES)[number]
 
+export const RoutineRunSchema = z.object({
+  at: z.string(),
+  outcome: z.enum(OUTCOMES),
+  manual: z.boolean(),
+  detail: z.string().nullable(),
+})
+export type RoutineRun = z.infer<typeof RoutineRunSchema>
+export const RUN_HISTORY_MAX = 20
+export const RunHistoryFileSchema = z.record(z.string(), z.array(RoutineRunSchema))
+
+export function appendRun(history: RoutineRun[], run: RoutineRun): RoutineRun[] {
+  return [run, ...history].slice(0, RUN_HISTORY_MAX)
+}
+
 export const RoutineSchema = z.object({
   id: z.string(),
   botId: z.string(),
@@ -124,6 +138,7 @@ export function dayWord(at: Date, now: Date): string {
       DAY_MS,
   )
   if (days === 0) return 'today'
+  if (days === -1) return 'yesterday'
   if (days === 1) return 'tomorrow'
   if (days > 1 && days < 7) return DAY_NAMES[at.getDay()]!
   return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })

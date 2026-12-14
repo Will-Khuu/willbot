@@ -1,9 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { EVERY_HOURS, OUTCOME_TEXT, dayWord, scheduleWords, type Routine, type Schedule } from '@/lib/routines'
+import { EVERY_HOURS, OUTCOME_TEXT, dayWord, runWords, scheduleWords, type Routine, type Schedule } from '@/lib/routines'
 import type { BotView } from '@/lib/types'
-import { api, type RoutineInput } from './api'
+import { api, type RoutineInput, type RoutineWithRuns } from './api'
 import { Icon } from './icons'
 import { timeOf } from './look'
 
@@ -244,7 +244,7 @@ function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineIn
 }
 
 export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
-  const [routines, setRoutines] = useState<Routine[] | null>(null)
+  const [routines, setRoutines] = useState<RoutineWithRuns[] | null>(null)
   // 'new' for the add form, a routine id while editing it.
   const [editing, setEditing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -326,35 +326,56 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                 }}
               />
             ) : (
-              <div className={`routineRow${r.enabled ? '' : ' paused'}`}>
-                <span className="routineIcon">
-                  <Icon name={r.enabled ? 'clock' : 'pause'} size={16} />
-                </span>
-                <span className="routineText">
-                  <span className="routineName">{r.name}</span>
-                  <span className="routineWhen">{r.enabled ? scheduleWords(r.schedule) : 'Paused'}</span>
-                  {r.enabled && nextText(r) && <span className="routineNext">{nextText(r)}</span>}
-                  {r.lastOutcome && r.lastOutcome !== 'ran' && <span className="routineOutcome">{OUTCOME_TEXT[r.lastOutcome]}</span>}
-                </span>
-                <RowMenu
-                  name={r.name}
-                  actions={[
-                    { label: 'Run now', run: () => void act(() => api.runRoutine(r.id)) },
-                    { label: 'Edit', run: () => setEditing(r.id) },
-                    {
-                      label: r.enabled ? 'Pause' : 'Resume',
-                      run: () => void act(() => api.patchRoutine(r.id, { enabled: !r.enabled })),
-                    },
-                    {
-                      label: 'Delete',
-                      danger: true,
-                      run: () => {
-                        if (window.confirm(`Delete the routine "${r.name}"?`)) void act(() => api.deleteRoutine(r.id))
+              <>
+                <div className={`routineRow${r.enabled ? '' : ' paused'}`}>
+                  <span className="routineIcon">
+                    <Icon name={r.enabled ? 'clock' : 'pause'} size={16} />
+                  </span>
+                  <span className="routineText">
+                    <span className="routineName">{r.name}</span>
+                    <span className="routineWhen">{r.enabled ? scheduleWords(r.schedule) : 'Paused'}</span>
+                    {r.enabled && nextText(r) && <span className="routineNext">{nextText(r)}</span>}
+                    {r.lastOutcome && r.lastOutcome !== 'ran' && <span className="routineOutcome">{OUTCOME_TEXT[r.lastOutcome]}</span>}
+                  </span>
+                  <RowMenu
+                    name={r.name}
+                    actions={[
+                      { label: 'Run now', run: () => void act(() => api.runRoutine(r.id)) },
+                      { label: 'Edit', run: () => setEditing(r.id) },
+                      {
+                        label: r.enabled ? 'Pause' : 'Resume',
+                        run: () => void act(() => api.patchRoutine(r.id, { enabled: !r.enabled })),
                       },
-                    },
-                  ]}
-                />
-              </div>
+                      {
+                        label: 'Delete',
+                        danger: true,
+                        run: () => {
+                          if (window.confirm(`Delete the routine "${r.name}"?`)) void act(() => api.deleteRoutine(r.id))
+                        },
+                      },
+                    ]}
+                  />
+                </div>
+                <details className="routineHistory">
+                  <summary>History</summary>
+                  {r.runs.length ? (
+                    <ul className="routineRuns">
+                      {r.runs.map((run) => (
+                        <li key={`${run.at}-${run.manual}`}>
+                          <time className="routineNext" dateTime={run.at} title={new Date(run.at).toLocaleString()}>
+                            {runWords(new Date(run.at), new Date())}
+                          </time>
+                          <span className="routineWhen">
+                            {run.outcome === 'ran' ? (run.manual ? 'Ran (Run now)' : 'Ran') : OUTCOME_TEXT[run.outcome]}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="routineNext">No runs yet.</p>
+                  )}
+                </details>
+              </>
             )}
           </li>
         ))}
