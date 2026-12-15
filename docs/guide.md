@@ -122,6 +122,7 @@ A routine is a saved message that will-bot sends to an employee on a schedule. A
 - **Run now** sends it at once through the same checks and leaves the schedule as it was. The switch turns a routine off without deleting it.
 - **History.** Each routine keeps its last 20 runs: when it ran, and whether it ran or why it was skipped.
 - **Prechecks.** A routine can have a shell command that runs in the employee's folder before each scheduled run. If it succeeds, the routine runs. If it fails, that run is skipped and no conversation starts, so a routine with nothing to do costs nothing. A command that can't run at all (not found, timed out) shows as "Skipped: the precheck couldn't run" with its output. Run now ignores the precheck.
+- **Watch mode.** Tick "Watch" under a precheck and the routine runs only when the command's output changed since the last check, for example a feed, a file listing or `gh pr checks`. The first check saves the output as a starting point. The employee gets only the new lines, marked as information rather than instructions. Changes to blank lines alone don't count. A watch turns itself off after 5 runs in a row with no reply from you, and only you can turn it back on. will-bot keeps the last 16 KB of output in `data/routine-watch.json`.
 - **Roster.** An idle employee with a routine on shows the next one, for example "Idle · next: Evening summary 6 PM".
 - **Employees make their own.** Ask an employee to automate something and it creates the routine itself with its `list_routines`, `create_routine`, `update_routine` and `delete_routine` tools, without an approval card. The one exception: setting or changing a precheck command shows a card with the exact command, since it will later run without asking you. The chat logs each change, for example "Scheduled 'Email-to-tracker sync' · Every day at 12:00 AM", and the panel and roster update. An employee manages only its own routines; the Chief can also manage its teammates'. Subagents cannot use these tools.
 - **Session schedules are redirected.** Claude Code's own `CronCreate`, `CronDelete`, `CronList` and `ScheduleWakeup` live inside one session, and will-bot closes idle sessions, so those jobs would be lost. will-bot denies them and points the employee to its routine tools instead.
@@ -167,6 +168,7 @@ Everything is plain files under `./data`:
 - `data/workspaces/<id>/` is each employee's default working folder.
 - `data/usage.json` holds the last plan usage, so a restart still shows it.
 - `data/routines.json` holds every routine with its schedule, precheck, next run and last outcome.
+- `data/routine-watch.json` holds each watch routine's last output.
 - `data/routine-runs.json` holds each routine's last 20 runs.
 - `data/telegram.json` holds the Telegram bot token, the paired chat and the card settings.
 - `<working folder>/.will-bot/attachments/` holds the files you attach. will-bot never deletes them.

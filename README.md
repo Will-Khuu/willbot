@@ -198,7 +198,7 @@ The full reference, covering settings, sessions, routines, safety and where data
 - ✅ Routine prechecks
 - ✅ Telegram approvals and questions, only when you're away
 - ✅ Job-search starter pack
-- 🟡 Watch routines that run only when a command's output changes
+- ✅ Watch routines that run only when a command's output changes
 - ⚪ A "needs you" inbox for everything waiting on you
 - ⚪ Nightly memory tidy-up
 - ⚪ Read-only look-around suggestions
