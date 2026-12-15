@@ -135,8 +135,9 @@ export function matchPhoneTarget<T extends { name: string }>(
   employees: readonly T[],
 ): { kind: 'found'; target: T } | { kind: 'ambiguous'; names: string[] } | { kind: 'none' } {
   const query = name.toLowerCase()
-  const exact = employees.find((bot) => bot.name.toLowerCase() === query)
-  if (exact) return { kind: 'found', target: exact }
+  const exact = employees.filter((bot) => bot.name.toLowerCase() === query)
+  if (exact.length === 1) return { kind: 'found', target: exact[0]! }
+  if (exact.length > 1) return { kind: 'ambiguous', names: exact.map((bot) => bot.name) }
   const matches = employees.filter((bot) => bot.name.toLowerCase().startsWith(query))
   if (matches.length === 1) return { kind: 'found', target: matches[0]! }
   if (matches.length > 1) return { kind: 'ambiguous', names: matches.map((bot) => bot.name) }

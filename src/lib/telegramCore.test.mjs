@@ -166,3 +166,8 @@ test('phone employee names match exact before prefix, with ambiguity and missing
   assert.deepEqual(matchPhoneTarget('a', employees), { kind: 'ambiguous', names: ['Al', 'Alice'] })
   assert.deepEqual(matchPhoneTarget('nobody', employees), { kind: 'none' })
 })
+
+test('duplicate exact employee names are ambiguous even with a longer prefix match', () => {
+  const employees = [{ name: 'Alice' }, { name: 'ALICE' }, { name: 'Alice Smith' }]
+  assert.deepEqual(matchPhoneTarget('alice', employees), { kind: 'ambiguous', names: ['Alice', 'ALICE'] })
+})

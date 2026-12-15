@@ -153,6 +153,7 @@ function network(t, handle = () => undefined) {
         else result = {}
       }
     }
+    if (result instanceof Response) return result
     return Response.json({ ok: true, result })
   })
   return calls
@@ -573,7 +574,8 @@ test('phone text keeps raw chat text, marks its prompt, and only the tool sends 
   await waitFor(() => sdkSessions[0]?.messages.length === 1)
   assert.equal(rt.sessions.has(employee.id), true)
   const note = '[The user sent this from their phone. They may not be at the Mac. '
-    + 'Answer them by calling message_phone with your full reply; a chat reply alone won\'t reach them.]'
+    + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
+    + "Don't include other work in progress unless they ask.]"
   assert.equal(sdkSessions[0].messages[0].message.content, `${note}\n\n${raw}`)
   const item = store.readChat(employee.id).items.findLast((item) => item.kind === 'user')
   assert.equal(item.text, raw)
@@ -661,4 +663,74 @@ test('a deleted target falls back to the Chief', async (t) => {
   await waitFor(() => sdkSessions[0]?.messages.length === 1)
   assert.equal(rt.sessions.has('chief'), true)
   assert.ok(sdkSessions[0].messages[0].message.content.endsWith('\n\nhello Chief'))
+})
+
+for (const intervening of [null, { fresh: true }, { from: 'builder' }]) {
+  test(`only the first Mac message after phone gets the return note (${JSON.stringify(intervening)})`, async (t) => {
+    const { session } = await startPhone(t)
+    const bot = store.getBot('chief')
+    if (intervening) {
+      agent.sendMessage(bot, 'Background work', [], null, intervening)
+      await waitFor(() => session.messages.length === 2)
+      assert.ok(!session.messages[1].message.content.includes('The user is at the Mac now'))
+    }
+    const count = session.messages.length
+    await agent.sendUserMessage(bot, 'Mac question', [], null)
+    await waitFor(() => session.messages.length === count + 1)
+    assert.equal(session.messages[count].message.content,
+      '[The user is at the Mac now. Reply in this chat, not by phone, unless they ask.]\n\nMac question')
+    await agent.sendUserMessage(bot, 'Second Mac question', [], null)
+    await waitFor(() => session.messages.length === count + 2)
+    assert.equal(session.messages[count + 1].message.content, 'Second Mac question')
+  })
+}
+
+test('message_phone reports the first of three parts delivered when chunk two fails', async (t) => {
+  let sends = 0
+  const calls = network(t, (method) => {
+    if (method !== 'sendMessage') return
+    sends++
+    if (sends === 2) throw new Error('network unavailable')
+  })
+  writeConfig(config())
+  await deliver([phoneText('long answer')])
+  await waitFor(() => sdkSessions[0]?.messages.length === 1)
+  const result = await sdkSessions[0].messagePhone('x'.repeat(10000))
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /Sent part 1 of 3 to the user's phone, then failed:/)
+  assert.ok(result.content[0].text.includes(TELEGRAM_UNREACHABLE))
+  assert.match(result.content[0].text, /Don't resend part 1/)
+  assert.equal(sentTexts(calls).length, 2)
+})
+
+for (const retryAfter of [0, 1, 30, 31, -1, undefined]) {
+  test(`Telegram retries HTTP 429 only once with an allowed delay (${retryAfter})`, async (t) => {
+    const waits = []
+    t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
+      waits.push(ms)
+      queueMicrotask(callback)
+    })
+    const calls = network(t, () => Response.json({
+      ok: false, parameters: { retry_after: retryAfter },
+    }, { status: 429 }))
+    writeConfig(config())
+    await assert.rejects(sendPhoneMessage('Ada', 'Hello'), { message: TELEGRAM_FAILED })
+    const shouldRetry = retryAfter >= 0 && retryAfter <= 30
+    assert.equal(calls.length, shouldRetry ? 2 : 1)
+    assert.deepEqual(waits, shouldRetry ? [retryAfter * 1000] : [])
+  })
+}
+
+test('a successful 429 retry continues with the remaining chunks without repeating part one', async (t) => {
+  let sends = 0
+  const calls = network(t, () => {
+    sends++
+    if (sends === 2) return Response.json({ ok: false, parameters: { retry_after: 0 } }, { status: 429 })
+  })
+  writeConfig(config())
+  assert.deepEqual(await sendPhoneMessage('Ada', 'x'.repeat(10000)), { sent: 3, total: 3 })
+  const texts = sentTexts(calls)
+  assert.equal(texts.length, 4)
+  assert.equal(texts[1], texts[2])
+  assert.equal(texts.filter((text) => text.startsWith('Ada:')).length, 1)
 })

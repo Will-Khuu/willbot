@@ -21,8 +21,8 @@ async function billedBots(bots: Bot[]): Promise<Set<BotId>> {
   return new Set(billed.flat())
 }
 
-function blockersOf(bot: Bot, now: Date, billed: ReadonlySet<BotId>): Blockers {
-  const pendingCard = pendingDecisions().some((decision) => decision.botId === bot.id)
+function blockersOf(bot: Bot, now: Date, billed: ReadonlySet<BotId>, manual = false): Blockers {
+  const pendingCard = !manual && pendingDecisions().some((decision) => decision.botId === bot.id)
   const busy = delegatedBy(bot.id) !== null || pendingCard
   return {
     billing: billed.has(bot.id),
@@ -196,7 +196,7 @@ export async function runNow(id: string, now: Date = new Date()): Promise<Routin
   const routine = routines.find((r) => r.id === id)
   const bot = routine && getBot(routine.botId)
   if (!routine || !bot) return null
-  const outcome = outcomeFor(blockersOf(bot, now, billed))
+  const outcome = outcomeFor(blockersOf(bot, now, billed, true))
   const updated = record(routine, outcome, now, true)
   saveRoutines(routines.map((r) => (r.id === id ? updated : r)))
   recordRuns([[id, { at: now.toISOString(), outcome, manual: true, detail: null }]])

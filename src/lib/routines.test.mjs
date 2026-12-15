@@ -1604,6 +1604,10 @@ for (const ownCard of [true, false]) {
       if (ownCard) assert.equal(OUTCOME_TEXT[outcome], 'Skipped: waiting for your answer on a card')
       const sent = delivered.filter((entry) => entry.botId === bot.id).length
       assert.equal(sent, before + (ownCard ? 0 : 1))
+      const manual = await scheduler.runNow(routine.id, now)
+      assert.equal(manual.lastOutcome, 'ran')
+      assert.equal(delivered.filter((entry) => entry.botId === bot.id).length, sent + 1)
+      assert.equal(store.readRunHistory(routine.id)[0].manual, true)
     } finally {
       runtime.decisions.delete('card-test')
       store.deleteRoutine(routine.id)

@@ -318,7 +318,12 @@ function teammateTools(bot: Bot) {
       { text: z.string().trim().min(1).max(12000).describe('The message, written for someone reading it on a phone.') },
       async ({ text: message }) => {
         try {
-          await sendPhoneMessage(bot.name, message)
+          const result = await sendPhoneMessage(bot.name, message)
+          if (result.error) {
+            const parts = result.sent === 1 ? 'part 1' : `parts 1–${result.sent}`
+            return fail(`Sent ${parts} of ${result.total} to the user's phone, then failed: ${result.error} `
+              + `Don't resend ${parts}.`)
+          }
         } catch (e) {
           const reason = e instanceof Error ? e.message : String(e)
           return fail(`Couldn't message the user's phone: ${reason} Tell the user in chat instead.`)
@@ -673,6 +678,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     query: q,
     inbox,
     state: initialSession,
+    phoneMode: false,
     team,
     idleTimer: null,
     model,
@@ -1085,14 +1091,20 @@ async function deliver(
     if (!usable(live) || signal.aborted) return
   }
   const phoneNote = '[The user sent this from their phone. They may not be at the Mac. '
-    + "Answer them by calling message_phone with your full reply; a chat reply alone won't reach them.]"
+    + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
+    + "Don't include other work in progress unless they ask.]"
+  const backAtMac = live.phoneMode && !phone && !from && !fresh
+  const macNote = '[The user is at the Mac now. Reply in this chat, not by phone, unless they ask.]'
   const prompt = phone ? `${phoneNote}\n\n${text}`
     : from ? teammatePrompt(getBot(from)?.name ?? from, from, text)
+    : backAtMac ? `${macNote}\n\n${text}`
     : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
   if (!live.push(userMessage(prompt, attachments))) {
     save(botId, { kind: 'error', id: newId(), text: "Couldn't deliver that message; please resend.", at: now() })
     return
   }
+  if (phone) live.phoneMode = true
+  else if (backAtMac) live.phoneMode = false
   dispatch(live, { type: 'pushed' })
 }
 

@@ -89,7 +89,9 @@ function writeConfig(config: TelegramConfig): void {
   }
 }
 
-async function request<T>(token: string, method: string, body: object, schema: z.ZodType<T>): Promise<T> {
+async function request<T>(
+  token: string, method: string, body: object, schema: z.ZodType<T>, retried = false,
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
@@ -104,8 +106,18 @@ async function request<T>(token: string, method: string, body: object, schema: z
 
   if (response.status === 401 || response.status === 404) throw new Error(TELEGRAM_BAD_TOKEN)
 
-  const envelope = z.object({ ok: z.boolean(), result: z.unknown().optional() })
+  const envelope = z.object({
+    ok: z.boolean(),
+    result: z.unknown().optional(),
+    parameters: z.object({ retry_after: z.number().int().nonnegative().optional() }).optional(),
+  })
     .safeParse(await response.json().catch(() => null))
+  const retryAfter = envelope.success ? envelope.data.parameters?.retry_after : undefined
+  const canRetry = response.status === 429 && !retried && retryAfter !== undefined && retryAfter <= 30
+  if (canRetry) {
+    await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000))
+    return request(token, method, body, schema, true)
+  }
   if (!response.ok || !envelope.success || !envelope.data.ok) throw new Error(TELEGRAM_FAILED)
 
   const result = schema.safeParse(envelope.data.result)
@@ -271,13 +283,24 @@ async function waitUntilAway(id: string): Promise<Snapshot | null> {
   return null
 }
 
-// Throws when no phone is paired or Telegram cannot deliver the message.
-export async function sendPhoneMessage(actorName: string, message: string): Promise<void> {
+// A partial delivery must identify the chunks already received so callers avoid duplicates.
+export async function sendPhoneMessage(
+  actorName: string, message: string,
+): Promise<{ sent: number; total: number; error?: string }> {
   const { token, chatId } = readConfig().config
   if (!token || chatId === null) throw new Error('No phone is connected to will-bot.')
-  for (const text of splitPhoneReply(`${actorName}: ${message}`)) {
-    await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
+  const chunks = splitPhoneReply(`${actorName}: ${message}`)
+  let sent = 0
+  for (const text of chunks) {
+    try {
+      await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
+      sent++
+    } catch (error) {
+      if (sent === 0) throw error
+      return { sent, total: chunks.length, error: error instanceof Error ? error.message : String(error) }
+    }
   }
+  return { sent, total: chunks.length }
 }
 
 export async function sendApprovalCard(
