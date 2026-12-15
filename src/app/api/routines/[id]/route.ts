@@ -10,7 +10,7 @@ export async function PATCH(req: Request, { params }: IdParams) {
   const { id } = await params
   const body = await parseBody(req, PatchRoutine)
   if (body instanceof Response) return body
-  const updated = updateRoutine(id, body)
+  const updated = updateRoutine(id, body, new Date(), true)
   return updated ? Response.json(updated) : error(404, 'No such routine.')
 }
 

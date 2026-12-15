@@ -4,7 +4,7 @@ import { MAX_ATTACHMENTS } from '@/lib/context'
 import { billingOverride } from '@/lib/env'
 import { error, findBot, parseBody } from '@/lib/http'
 import { delegatedBy } from '@/lib/runtime'
-import { getBot } from '@/lib/store'
+import { getBot, resetWatchFires } from '@/lib/store'
 import { EFFORTS, MODELS } from '@/lib/types'
 import { findAttachments } from '@/lib/workspace'
 
@@ -46,6 +46,7 @@ export async function POST(req: Request) {
     return error(409, e instanceof Error ? e.message : String(e))
   }
   if (typeof attachments === 'string') return error(409, attachments)
+  resetWatchFires(bot.id)
   sendMessage(bot, body.message, attachments, body.model ?? null, { effort: body.effort })
   return Response.json({ ok: true }, { status: 202 })
 }

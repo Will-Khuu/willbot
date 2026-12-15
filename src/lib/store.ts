@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
 import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
@@ -25,6 +26,10 @@ const BOTS_FILE = dataPath('bots.json')
 const USAGE_FILE = dataPath('usage.json')
 const ROUTINES_FILE = dataPath('routines.json')
 const RUN_HISTORY_FILE = dataPath('routine-runs.json')
+const WATCH_FILE = dataPath('routine-watch.json')
+const WatchEntrySchema = z.object({ output: z.string(), hash: z.string().regex(/^[a-f0-9]{64}$/), at: z.string() })
+const WatchFileSchema = z.record(z.string(), WatchEntrySchema)
+type WatchEntry = z.infer<typeof WatchEntrySchema>
 const BOT_ID = /^[a-z0-9-]{1,40}$/
 export const MAX_BOTS = 20
 
@@ -160,6 +165,7 @@ export function deleteBot(id: BotId): void {
   if (removed.length) {
     saveRoutines(routines.filter((r) => r.botId !== id))
     deleteRunHistory(removed.map((r) => r.id))
+    deleteWatch(removed.map((r) => r.id))
   }
 }
 
@@ -296,18 +302,58 @@ function deleteRunHistory(ids: string[]): void {
   }
 }
 
+function readWatchFile(): Record<string, WatchEntry> {
+  try {
+    const raw = readText(WATCH_FILE)
+    return raw === null ? {} : WatchFileSchema.parse(JSON.parse(raw))
+  } catch (e) {
+    console.error('will-bot: failed to read routine watch output', e)
+    return {}
+  }
+}
+
+export function readWatch(id: string): WatchEntry | null {
+  return readWatchFile()[id] ?? null
+}
+
+export function saveWatch(id: string, entry: WatchEntry): void {
+  const entries = readWatchFile()
+  entries[id] = entry
+  writeAtomic(WATCH_FILE, JSON.stringify(entries, null, 2) + '\n')
+}
+
+function deleteWatch(ids: string[]): void {
+  try {
+    const entries = readWatchFile()
+    if (!ids.some((id) => Object.hasOwn(entries, id))) return
+    for (const id of ids) delete entries[id]
+    writeAtomic(WATCH_FILE, JSON.stringify(entries, null, 2) + '\n')
+  } catch (e) {
+    console.error('will-bot: failed to delete routine watch output', e)
+  }
+}
+
+export function resetWatchFires(botId: BotId): void {
+  const routines = readRoutines()
+  const needsReset = routines.some((r) => r.botId === botId && r.watchFires !== 0)
+  if (!needsReset) return
+  saveRoutines(routines.map((r) => (r.botId === botId ? { ...r, watchFires: 0 } : r)))
+}
+
 export function createRoutine(botId: BotId, input: RoutineInput, now: Date = new Date(), enabled = true): Routine {
   const routine = newRoutine(randomUUID(), botId, input, now, enabled)
   saveRoutines([...readRoutines(), routine])
   return routine
 }
 
-export function updateRoutine(id: string, patch: RoutinePatch, now: Date = new Date()): Routine | null {
+export function updateRoutine(id: string, patch: RoutinePatch, now: Date = new Date(), byUser = false): Routine | null {
   const routines = readRoutines()
   const routine = routines.find((r) => r.id === id)
   if (!routine) return null
-  const updated = patchRoutine(routine, patch, now)
+  const updated = patchRoutine(routine, patch, now, byUser)
   saveRoutines(routines.map((r) => (r.id === id ? updated : r)))
+  const resetWatch = updated.precheck?.command !== routine.precheck?.command || updated.precheck?.mode !== 'watch'
+  if (resetWatch) deleteWatch([id])
   return updated
 }
 
@@ -317,6 +363,7 @@ export function deleteRoutine(id: string): Routine | null {
   if (!routine) return null
   saveRoutines(routines.filter((r) => r.id !== id))
   deleteRunHistory([id])
+  deleteWatch([id])
   return routine
 }
 
