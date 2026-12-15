@@ -29,6 +29,11 @@ export const SCHEDULE_EXAMPLES = [
 export const PrecheckSchema = z.object({
   command: z.string().trim().min(1, 'Enter a command.').max(500, 'Keep the command under 500 characters.'),
   timeoutSec: z.number().int().min(5).max(120).default(30),
+  mode: z.enum(['gate', 'watch']).default('gate').describe(
+    'gate runs whenever the command exits 0; watch runs only when the command\'s standard output changed since ' +
+    'the last check, and you get just the new lines. A watch turns itself off after 5 runs in a row without ' +
+    "the user replying. In watch mode the exit code doesn't matter; only the output is compared.",
+  ),
 })
 export type Precheck = z.infer<typeof PrecheckSchema>
 
@@ -48,7 +53,8 @@ export const RoutinePatchSchema = RoutineInputSchema.partial().extend({
 export type RoutinePatch = z.infer<typeof RoutinePatchSchema>
 
 export const OUTCOMES = [
-  'ran', 'skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing', 'skipped_precheck', 'precheck_failed', 'missed',
+  'ran', 'skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing', 'skipped_precheck',
+  'precheck_failed', 'skipped_unchanged', 'missed',
 ] as const
 export type Outcome = (typeof OUTCOMES)[number]
 
@@ -73,6 +79,7 @@ export const RoutineSchema = z.object({
   prompt: z.string(),
   schedule: ScheduleSchema,
   precheck: PrecheckSchema.nullable().default(null),
+  watchFires: z.number().int().min(0).default(0),
   enabled: z.boolean(),
   createdAt: z.string(),
   lastRunAt: z.string().nullable(),
@@ -82,6 +89,29 @@ export const RoutineSchema = z.object({
 })
 export type Routine = z.infer<typeof RoutineSchema>
 export const RoutinesFileSchema = z.array(RoutineSchema)
+
+export const WATCH_CAP_REASON =
+  'Turned off after 5 runs in a row with no reply from you. Turn it back on to keep watching.'
+
+export type WatchChange = { text: string; kind: 'added' | 'full' | 'hidden' }
+
+export function newSinceLastCheck(previous: string, next: string): WatchChange {
+  if (!next.includes('\n')) return { text: next, kind: 'full' }
+  const lines = (text: string) => {
+    const result = text.split('\n')
+    if (result.at(-1) === '') result.pop()
+    return result
+  }
+  const counts = new Map<string, number>()
+  for (const line of lines(previous)) counts.set(line, (counts.get(line) ?? 0) + 1)
+  const added = lines(next).filter((line) => {
+    const count = counts.get(line) ?? 0
+    if (count === 0) return true
+    counts.set(line, count - 1)
+    return false
+  })
+  return added.length ? { text: added.join('\n'), kind: 'added' } : { text: next, kind: 'full' }
+}
 
 function clock(time: string): [hour: number, minute: number] {
   if (!TIME.test(time)) throw new RangeError(`Invalid time "${time}"; expected HH:MM from 00:00 to 23:59.`)
@@ -239,6 +269,7 @@ export const OUTCOME_TEXT: Record<Exclude<Outcome, 'ran'>, string> = {
   skipped_billing: 'Skipped: an API key was set',
   skipped_precheck: 'Skipped: precheck said nothing to do',
   precheck_failed: "Skipped: the precheck couldn't run",
+  skipped_unchanged: 'Skipped: nothing new since the last check',
   // Kept for routines recorded before late runs started catching up.
   missed: 'Missed while will-bot was closed',
 }
@@ -251,6 +282,7 @@ export function newRoutine(id: string, botId: string, input: RoutineInput, now: 
     prompt: input.prompt,
     schedule: input.schedule,
     precheck: input.precheck,
+    watchFires: 0,
     enabled,
     createdAt: now.toISOString(),
     lastRunAt: null,
@@ -274,8 +306,10 @@ function sameSchedule(a: Schedule, b: Schedule): boolean {
   }
 }
 
-export function patchRoutine(routine: Routine, patch: RoutinePatch, now: Date): Routine {
-  const merged = { ...routine, ...patch }
+// Only the user's own turn-on resets the watch cap, so an employee can't reset it by pausing and resuming.
+export function patchRoutine(routine: Routine, patch: RoutinePatch, now: Date, byUser = false): Routine {
+  const turningOn = patch.enabled === true && !routine.enabled
+  const merged = { ...routine, ...patch, watchFires: turningOn && byUser ? 0 : routine.watchFires }
   const reschedule = merged.enabled !== routine.enabled || !sameSchedule(merged.schedule, routine.schedule)
   return { ...merged, nextRunAt: reschedule ? upcoming(merged, now) : routine.nextRunAt }
 }

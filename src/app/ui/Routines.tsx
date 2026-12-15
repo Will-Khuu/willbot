@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
-  EVERY_HOURS, OUTCOME_TEXT, PrecheckSchema, dayWord, runWords, scheduleWords,
-  type Routine, type RoutineRun, type Schedule,
+  EVERY_HOURS, OUTCOME_TEXT, PrecheckSchema, WATCH_CAP_REASON, dayWord, runWords, scheduleWords,
+  type Precheck, type Routine, type RoutineRun, type Schedule,
 } from '@/lib/routines'
 import type { BotView } from '@/lib/types'
 import { api, type RoutineInput, type RoutineWithRuns } from './api'
@@ -82,6 +82,7 @@ type Draft = {
   name: string
   prompt: string
   precheck: string
+  mode: Precheck['mode']
   timeoutSec: number
   kind: Schedule['kind']
   time: string
@@ -96,6 +97,7 @@ function draftOf(r: Routine | null): Draft {
     name: r?.name ?? '',
     prompt: r?.prompt ?? '',
     precheck: r?.precheck?.command ?? '',
+    mode: r?.precheck?.mode ?? 'gate',
     timeoutSec: r?.precheck?.timeoutSec ?? 30,
     kind: s?.kind ?? 'daily',
     time: s && s.kind !== 'every' ? s.time : '18:00',
@@ -109,7 +111,7 @@ function parseDraft(d: Draft): RoutineInput | DraftErrors {
   if (!d.name.trim()) errors.name = 'Give the routine a name.'
   if (!d.prompt.trim()) errors.prompt = 'Say what it should do.'
   const precheck = d.precheck.trim()
-    ? PrecheckSchema.safeParse({ command: d.precheck, timeoutSec: d.timeoutSec })
+    ? PrecheckSchema.safeParse({ command: d.precheck, timeoutSec: d.timeoutSec, mode: d.mode })
     : null
   if (precheck && !precheck.success) errors.precheck = precheck.error.issues[0]?.message
   if (d.kind !== 'every' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time)) errors.time = 'Pick a time.'
@@ -200,13 +202,26 @@ function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineIn
         value={draft.precheck}
         aria-invalid={!!errors.precheck}
         aria-describedby={`${id}-precheck-help${errors.precheck ? ` ${id}-precheck-error` : ''}`}
-        onChange={(e) => set('precheck', e.target.value)}
+        onChange={(e) => {
+          const precheck = e.target.value
+          setDraft((d) => ({ ...d, precheck, mode: precheck.trim() ? d.mode : 'gate' }))
+        }}
       />
       <p id={`${id}-precheck-help`} className="mutedText">
-        Runs in the employee's folder first. If it fails, that run is skipped and no conversation starts.
-        {' '}Run now ignores it.
+        Runs in the employee's folder first. In gate mode, a failed command skips the run.
+        {' '}In watch mode the exit code doesn't matter; only the output is compared. Run now ignores it.
       </p>
       {fieldError('precheck')}
+      <label className="toggle">
+        <span>Only run when its output changes (watch)</span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={draft.mode === 'watch'}
+          disabled={!draft.precheck.trim()}
+          onChange={(e) => set('mode', e.target.checked ? 'watch' : 'gate')}
+        />
+      </label>
       <label className="fieldLabel" htmlFor={`${id}-kind`}>
         Repeats
       </label>
@@ -381,7 +396,7 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                     <span className="routineWhen">{r.enabled ? scheduleWords(r.schedule) : 'Paused'}</span>
                     {r.precheck && (
                       <span className="routineNext routineCommand routinePrecheck" title={r.precheck.command}>
-                        Only if: {r.precheck.command}
+                        {r.precheck.mode === 'watch' ? 'Watching: ' : 'Only if: '}{r.precheck.command}
                       </span>
                     )}
                     {r.enabled && nextText(r) && <span className="routineNext">{nextText(r)}</span>}
@@ -406,6 +421,9 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                     ]}
                   />
                 </div>
+                {!r.enabled && r.watchFires >= 5 && (
+                  <p className="mutedText">{WATCH_CAP_REASON}</p>
+                )}
                 {r.runs[0] && hasPrecheckDetail(r.runs[0]) && (
                   <div className="routineCommand routineDetail routineLatestDetail">{r.runs[0].detail}</div>
                 )}

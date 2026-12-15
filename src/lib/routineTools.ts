@@ -19,12 +19,13 @@ const PROMPT_HELP =
   'The message you will receive on each run. Each run may start a fresh conversation, so write complete, standalone instructions: what to do, where, and the lessons and preferences learned in this conversation.'
 
 const PRECHECK_HELP = [
-  "Optional shell command will-bot runs in the employee's folder before each scheduled run. Exit 0 means run;",
+  "Optional shell command will-bot runs in the employee's folder before each scheduled run. In gate mode, exit 0 means run;",
   'any other exit, or a timeout, skips that run without starting a conversation. Use it so a routine runs only',
   'when there is something to do, for example `test -s "$HOME/inbox/new.txt"`.',
   "If the check needs a program, fail loudly when it's missing, for example start with " +
     "`command -v gh >/dev/null || exit 127;`, so a broken check shows as couldn't run.",
   'The user must approve the command. Run now ignores it.',
+  "In watch mode the exit code doesn't matter; only the output is compared.",
   "Write the whole check in the command itself; don't point it at a script file you could change later, " +
     'since the user approves only the command text.',
 ].join(' ')
@@ -57,6 +58,7 @@ function view(r: Routine, now: Date) {
     enabled: r.enabled,
     prompt: r.prompt.length > 200 ? `${r.prompt.slice(0, 200)}…` : r.prompt,
     precheck: r.precheck?.command ?? null,
+    mode: r.precheck?.mode ?? null,
   }
 }
 
@@ -84,10 +86,13 @@ export function routineTools(bot: Bot, team: ReadonlySet<BotId>, confirm: CardCo
   const owned = (id: string): Routine | null => readRoutines().find((r) => r.id === id && mayManage(bot.id, team, r.botId)) ?? null
   const missing = (id: string) => text(`No routine with id "${id}" that you manage. Use list_routines to see the ids.`, true)
   const approvePrecheck = async (name: string, folder: string, precheck: Precheck, extra: unknown) => {
+    const behavior = precheck.mode === 'watch'
+      ? 'If its output changed, the routine runs; otherwise that run is skipped.'
+      : 'If it succeeds, the routine runs; if not, that run is skipped.'
     const decision = await confirm({
       action: `${bot.name} wants a routine to run this command on its own: ${precheck.command}`,
       detail: `Routine "${name}". Runs in ${folder} before each scheduled run, without asking you. ` +
-        'If it succeeds, the routine runs; if not, that run is skipped.',
+        behavior,
       body: null,
     }, abortSignalOf(extra) ?? new AbortController().signal)
     return decision.behavior === 'allow'
@@ -146,6 +151,11 @@ export function routineTools(bot: Bot, team: ReadonlySet<BotId>, confirm: CardCo
       async ({ id, ...patch }, extra) => {
         const routine = owned(id)
         if (!routine) return missing(id)
+        const capped = !routine.enabled && routine.watchFires >= 5
+        if (patch.enabled === true && capped) {
+          return text('This watch turned itself off after 5 runs without a reply from the user. ' +
+            'Only the user can turn it back on.', true)
+        }
         const owner = getBot(routine.botId)
         if (!owner) return missing(id)
         const needsApproval = needsPrecheckApproval(routine.precheck, patch.precheck)
