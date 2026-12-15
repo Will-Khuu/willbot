@@ -27,7 +27,7 @@ import { billingOverride, sdkEnv } from './env'
 import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { plansDir, readFileInside } from './folders'
 import { notifyMac } from './macNotify'
-import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
+import { closeCard, sendApprovalCard, sendPhoneMessage, sendPhoneReply, sendQuestionCard } from './telegram'
 import { BotNameSchema } from './names'
 import { parseQuestions } from './questions'
 import { abortSignalOf, ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools'
@@ -44,16 +44,17 @@ import {
   publish,
   rt,
   type LiveSession,
+  type PhoneReply,
 } from './runtime'
 import { HOP_LIMIT_REASON, nextHops, teammatePrompt } from './teammates'
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
   addExtraFolder, appendMemory, createBot, createRoutine, ensureFolder, getBot, listBots,
-  MAX_BOTS, readChat, readMemory, setSessionId, upsertChatItem,
+  MAX_BOTS, resetWatchFires, readChat, readMemory, setSessionId, upsertChatItem,
 } from './store'
 import { pickNewest, READS_FOLDER_OF, TEMPLATE_IDS, TEMPLATES, templateById, type Template } from './templates'
-import { botFolders } from './workspace'
+import { botFolders, findAttachments } from './workspace'
 import { MODELS, type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
 
 const CONNECT_WAIT_MS = 12_000
@@ -809,6 +810,18 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       if (!stopped) {
         const last = lastLine(readChat(bot.id).items)
         void notifyMac(bot.name, failed ? 'Stopped with an error' : last?.who === 'assistant' ? last.text : 'Finished')
+        const entry = rt.sessions.get(bot.id) === live ? takePhoneReply(bot.id) : null
+        if (entry) {
+          const items = readChat(bot.id).items
+          const index = items.findIndex((item) => item.id === entry.itemId)
+          const reply = index < 0 ? null : items.slice(index + 1).findLast((item) => item.kind === 'assistant')
+          const message = msg.subtype === 'success'
+            ? msg.result || 'The turn failed.'
+            : msg.errors.join('\n') || `The turn ended early (${msg.subtype}).`
+          const text = failed ? `${bot.name} stopped with an error: ${message}`
+            : reply?.kind === 'assistant' ? reply.text : `${bot.name} finished without a written reply.`
+          void sendPhoneReply(bot.name, text, entry)
+        }
       }
       return
     }
@@ -865,7 +878,11 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     try {
       for await (const msg of q) handle(msg)
     } catch (e) {
-      if (live.state.phase !== 'closing' && !resumeFailed) fail(e instanceof Error ? e.message : String(e))
+      if (live.state.phase !== 'closing' && !resumeFailed) {
+        const message = e instanceof Error ? e.message : String(e)
+        fail(message)
+        if (rt.sessions.get(bot.id) === live) phoneError(bot, message)
+      }
     } finally {
       closeLive(live)
       if (resumeFailed) startOver(bot.id, model, unanswered)
@@ -881,19 +898,26 @@ function startOver(botId: BotId, model: Alias | null, messages: SDKUserMessage[]
   setSessionId(botId, null)
   save(botId, { kind: 'activity', id: newId(), botId, label: "Started a new conversation; the previous one couldn't be resumed.", at: now() })
   const bot = getBot(botId)
-  if (!bot || bot.paused || messages.length === 0) return
+  if (!bot || bot.paused || messages.length === 0) {
+    if (bot) phoneError(bot, "Couldn't resume the conversation; please resend.")
+    else rt.phoneReplies.delete(botId)
+    return
+  }
   let live = rt.sessions.get(botId)
   if (!usable(live)) {
     try {
       live = open(bot, model, 'new')
     } catch (e) {
-      save(botId, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() })
+      const message = e instanceof Error ? e.message : String(e)
+      phoneError(bot, message)
+      save(botId, { kind: 'error', id: newId(), text: message, at: now() })
       return
     }
     rt.sessions.set(botId, live)
   }
   for (const message of messages) {
     if (!live.push(message)) {
+      phoneError(bot, "Couldn't deliver that message; please resend.")
       save(botId, { kind: 'error', id: newId(), text: "Couldn't deliver that message; please resend.", at: now() })
       return
     }
@@ -1003,6 +1027,50 @@ async function switchModel(live: LiveSession, model: string | undefined, signal:
 
 const usable = (live: LiveSession | undefined): live is LiveSession => live !== undefined && live.state.phase !== 'closing'
 
+function takePhoneReply(botId: BotId): PhoneReply | null {
+  const entry = rt.phoneReplies.get(botId)
+  if (!entry) return null
+  rt.phoneReplies.delete(botId)
+  return Date.now() - entry.at < 4 * 60 * 60 * 1000 ? entry : null
+}
+
+function phoneError(bot: Bot, message: string): void {
+  const entry = takePhoneReply(bot.id)
+  if (entry) void sendPhoneReply(bot.name, `${bot.name} stopped with an error: ${message}`, entry)
+}
+
+export async function sendUserMessage(
+  bot: Bot,
+  message: string,
+  attachmentIds: string[],
+  model: Alias | null,
+  effort: Effort | null | undefined,
+  opts: Pick<SendOptions, 'phone'> = {},
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  if (!opts.phone) rt.phoneReplies.delete(bot.id)
+  const billingVar = await billingOverride(bot.folder)
+  if (billingVar) {
+    return {
+      ok: false,
+      status: 412,
+      error: `${billingVar} is set in your environment or Claude Code settings, so usage would be billed to the API, not your plan. Remove it and try again.`,
+    }
+  }
+  if (bot.paused) return { ok: false, status: 409, error: `${bot.name} is paused. Hand control back first.` }
+  const owner = delegatedBy(bot.id)
+  if (owner) return { ok: false, status: 409, error: `${bot.name} is working for ${getBot(owner)?.name ?? owner}.` }
+  let attachments
+  try {
+    attachments = findAttachments(bot, attachmentIds)
+  } catch (error) {
+    return { ok: false, status: 409, error: error instanceof Error ? error.message : String(error) }
+  }
+  if (typeof attachments === 'string') return { ok: false, status: 409, error: attachments }
+  resetWatchFires(bot.id)
+  sendMessage(bot, message, attachments, model, { ...opts, effort })
+  return { ok: true }
+}
+
 async function deliver(
   botId: BotId,
   text: string,
@@ -1010,13 +1078,48 @@ async function deliver(
   pick: Alias | null,
   prior: Prior,
   signal: AbortSignal,
-  { effort, from, fresh }: SendOptions,
+  { effort, from, fresh, phone }: SendOptions,
+  itemId: string,
 ): Promise<void> {
   let bot = getBot(botId)
-  if (!bot || bot.paused || signal.aborted) return
+  if (!bot || signal.aborted) return
+  if (bot.paused && !phone) return
+  if (phone) {
+    let notified = false
+    for (;;) {
+      bot = getBot(botId)
+      if (!bot || signal.aborted) return
+      if (bot.paused) {
+        await sendPhoneReply(bot.name, `${bot.name} is paused. Hand control back first.`, phone)
+        return
+      }
+      const current = rt.sessions.get(botId)
+      const working = usable(current) && isWorking(current.state)
+      if (!working) break
+      if (!notified) {
+        notified = true
+        await sendPhoneReply(bot.name, `${bot.name} is busy. Your message goes in when it finishes.`, phone)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+  }
+  // Earlier turns must precede the phone's user item so their answers cannot become its reply.
+  if (phone) {
+    save(botId, {
+      kind: 'user',
+      id: itemId,
+      text,
+      ...(attachments.length ? { attachments: [...attachments] } : {}),
+      at: now(),
+    })
+  }
   let route = await chooseRoute(bot, promptText(text, attachments), pick, prior, signal)
   bot = getBot(botId)
-  if (!bot || bot.paused || signal.aborted) return
+  if (!bot || signal.aborted) return
+  if (bot.paused) {
+    if (phone) await sendPhoneReply(bot.name, `${bot.name} is paused. Hand control back first.`, phone)
+    return
+  }
   let model = route?.model ?? null
   const current = rt.sessions.get(botId)
   if (route && usable(current) && current.model !== model) {
@@ -1028,7 +1131,11 @@ async function deliver(
       route = { ...route, model: kept ?? route.model, changed: false, reason: `Couldn't switch to ${label(route.model)}, kept ${label(kept)}` }
     }
     bot = getBot(botId)
-    if (!bot || bot.paused || signal.aborted) return
+    if (!bot || signal.aborted) return
+    if (bot.paused) {
+      if (phone) await sendPhoneReply(bot.name, `${bot.name} is paused. Hand control back first.`, phone)
+      return
+    }
   }
   if (route) save(botId, { kind: 'route', id: newId(), botId, ...route, at: now() })
   // The session may have closed during the awaits above (recycled, idle, or a Stop).
@@ -1038,7 +1145,9 @@ async function deliver(
     try {
       live = open(bot, model, routineSession ? 'routine' : 'resume')
     } catch (e) {
-      save(botId, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() })
+      const message = e instanceof Error ? e.message : String(e)
+      save(botId, { kind: 'error', id: newId(), text: message, at: now() })
+      if (phone) await sendPhoneReply(bot.name, `${bot.name} stopped with an error: ${message}`, phone)
       return
     }
     rt.sessions.set(botId, live)
@@ -1050,8 +1159,16 @@ async function deliver(
     )
     if (!usable(live) || signal.aborted) return
   }
+  bot = getBot(botId)
+  if (!bot || signal.aborted) return
+  if (bot.paused) {
+    if (phone) await sendPhoneReply(bot.name, `${bot.name} is paused. Hand control back first.`, phone)
+    return
+  }
   const prompt = from ? teammatePrompt(getBot(from)?.name ?? from, from, text) : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
+  if (phone) rt.phoneReplies.set(botId, { itemId, ...phone, at: Date.now() })
   if (!live.push(userMessage(prompt, attachments))) {
+    phoneError(bot, "Couldn't deliver that message; please resend.")
     save(botId, { kind: 'error', id: newId(), text: "Couldn't deliver that message; please resend.", at: now() })
     return
   }
@@ -1060,7 +1177,12 @@ async function deliver(
 
 // from is the teammate who sent the message, if not the user. fresh opens a
 // routine session when none is live; a live session takes the message as is.
-export type SendOptions = { effort?: Effort | null; from?: BotId; fresh?: boolean }
+export type SendOptions = {
+  effort?: Effort | null
+  from?: BotId
+  fresh?: boolean
+  phone?: { token: string; chatId: number }
+}
 
 // Opens the employee's session on first use; later messages join it, even
 // mid-turn. Routing happens before the message reaches the session, one
@@ -1081,9 +1203,10 @@ export function sendMessage(
   }
   const hops = nextHops(from ? (rt.hops.get(from) ?? 0) : null)
   if (hops !== null) rt.hops.set(bot.id, hops)
-  save(bot.id, {
+  const itemId = newId()
+  if (!opts.phone) save(bot.id, {
     kind: 'user',
-    id: newId(),
+    id: itemId,
     text,
     ...(attachments.length ? { attachments: [...attachments] } : {}),
     ...(from ? { from } : {}),
@@ -1095,8 +1218,16 @@ export function sendMessage(
   sending.add(ctrl)
   publish(bot.id, { type: 'status' })
   const tail = (rt.sendTail.get(bot.id) ?? Promise.resolve())
-    .then(() => deliver(bot.id, text, attachments, pick, prior, ctrl.signal, opts))
-    .catch((e: unknown) => save(bot.id, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() }))
+    .then(() => deliver(bot.id, text, attachments, pick, prior, ctrl.signal, opts, itemId))
+    .catch((e: unknown) => {
+      const message = e instanceof Error ? e.message : String(e)
+      save(bot.id, { kind: 'error', id: newId(), text: message, at: now() })
+      const entry = rt.phoneReplies.get(bot.id)
+      if (entry?.itemId === itemId) phoneError(bot, message)
+      else if (opts.phone && !ctrl.signal.aborted) {
+        void sendPhoneReply(bot.name, `${bot.name} stopped with an error: ${message}`, opts.phone)
+      }
+    })
     .finally(() => {
       sending.delete(ctrl)
       if (sending.size === 0 && rt.sending.get(bot.id) === sending) rt.sending.delete(bot.id)
@@ -1112,6 +1243,7 @@ export function sendMessage(
 // behind the turn. A delegated employee lives inside its delegator's session,
 // so that turn stops too. "Stopped." is said once per chat that had work.
 export async function stopBot(botId: BotId): Promise<boolean> {
+  rt.phoneReplies.delete(botId)
   const sending = [...(rt.sending.get(botId) ?? [])]
   for (const ctrl of sending) ctrl.abort()
   const targets = [rt.sessions.get(botId), rt.sessions.get(delegatedBy(botId) ?? '')].filter(usable)

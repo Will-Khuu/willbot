@@ -1585,3 +1585,23 @@ test('scheduler and store persist routine history separately and clean it up', a
     assert.deepEqual(store.readRoutines().map((r) => r.id), [other.id])
   })
 })
+
+for (const blocker of ['phone', 'decision']) {
+  test(`a due routine records skipped_busy while waiting on a ${blocker}`, async () => {
+    const bot = store.getBot('chief')
+    const now = local(2026, 11, 18, 18)
+    const routine = store.createRoutine(bot.id, {
+      name: 'Phone blocker', prompt: 'Summarize.', schedule: { kind: 'daily', time: '18:00' },
+    }, local(2026, 11, 18, 17))
+    if (blocker === 'phone') runtime.phoneReplies.set(bot.id, { itemId: 'phone', token: 'test', chatId: 42, at: Date.now() })
+    else runtime.decisions.set('phone-test', { kind: 'approval', botId: 'other', ownerId: bot.id, resolve: () => {} })
+    try {
+      await scheduler.tick(now)
+      assert.equal(store.readRunHistory(routine.id)[0].outcome, 'skipped_busy')
+    } finally {
+      runtime.phoneReplies.delete(bot.id)
+      runtime.decisions.delete('phone-test')
+      store.deleteRoutine(routine.id)
+    }
+  })
+}

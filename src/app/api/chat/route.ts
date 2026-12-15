@@ -1,12 +1,8 @@
 import { z } from 'zod'
-import { sendMessage } from '@/lib/agent'
+import { sendUserMessage } from '@/lib/agent'
 import { MAX_ATTACHMENTS } from '@/lib/context'
-import { billingOverride } from '@/lib/env'
 import { error, findBot, parseBody } from '@/lib/http'
-import { delegatedBy } from '@/lib/runtime'
-import { getBot, resetWatchFires } from '@/lib/store'
 import { EFFORTS, MODELS } from '@/lib/types'
-import { findAttachments } from '@/lib/workspace'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,24 +25,7 @@ export async function POST(req: Request) {
   if (body instanceof Response) return body
   const bot = findBot(body.botId)
   if (bot instanceof Response) return bot
-  const billingVar = await billingOverride(bot.folder)
-  if (billingVar) {
-    return error(
-      412,
-      `${billingVar} is set in your environment or Claude Code settings, so usage would be billed to the API, not your plan. Remove it and try again.`,
-    )
-  }
-  if (bot.paused) return error(409, `${bot.name} is paused. Hand control back first.`)
-  const owner = delegatedBy(bot.id)
-  if (owner) return error(409, `${bot.name} is working for ${getBot(owner)?.name ?? owner}.`)
-  let attachments
-  try {
-    attachments = findAttachments(bot, body.attachments)
-  } catch (e) {
-    return error(409, e instanceof Error ? e.message : String(e))
-  }
-  if (typeof attachments === 'string') return error(409, attachments)
-  resetWatchFires(bot.id)
-  sendMessage(bot, body.message, attachments, body.model ?? null, { effort: body.effort })
+  const result = await sendUserMessage(bot, body.message, body.attachments, body.model ?? null, body.effort)
+  if (!result.ok) return error(result.status, result.error)
   return Response.json({ ok: true }, { status: 202 })
 }

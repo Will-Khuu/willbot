@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import { sendUserMessage } from './agent'
+import { getBot, listBots } from './store'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -10,6 +12,8 @@ import {
   emptyTelegramConfig,
   encodeCallback,
   newPairing,
+  matchPhoneTarget,
+  splitPhoneReply,
   parseCallback,
   questionText,
   recordAnswer,
@@ -275,6 +279,23 @@ export async function sendPhoneMessage(actorName: string, message: string): Prom
   await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
 }
 
+export async function sendPhoneReply(
+  botName: string,
+  text: string,
+  pairing: { token: string; chatId: number },
+): Promise<void> {
+  try {
+    for (const chunk of splitPhoneReply(`${botName}: ${text}`)) {
+      const { config } = readConfig()
+      const paired = config.token === pairing.token && config.chatId === pairing.chatId
+      if (!paired) return
+      await request(pairing.token, 'sendMessage', { chat_id: pairing.chatId, text: chunk }, z.unknown())
+    }
+  } catch (error) {
+    console.error('will-bot: phone reply failed', error instanceof Error ? error.message : String(error))
+  }
+}
+
 export async function sendApprovalCard(
   id: string,
   actorName: string,
@@ -502,10 +523,50 @@ async function handleUpdate(token: string, update: Update): Promise<void> {
   const { config } = readConfig()
   const canPair = message && message.chat.type === 'private' && config.token === token
     && config.chatId === null && /^pair(?:\s|$)/i.test(message.text?.trim() ?? '')
-  if (!canPair) return
-  const result = tryPair(config, message.chat.id, message.text ?? '', new Date())
-  writeConfig(result.config)
-  await request(token, 'sendMessage', { chat_id: message.chat.id, text: result.reply }, z.unknown())
+  if (canPair) {
+    const result = tryPair(config, message.chat.id, message.text ?? '', new Date())
+    writeConfig(result.config)
+    await request(token, 'sendMessage', { chat_id: message.chat.id, text: result.reply }, z.unknown())
+    return
+  }
+  const paired = message && message.chat.type === 'private' && config.token === token
+    && config.chatId !== null && message.chat.id === config.chatId
+  if (!paired) return
+  const reply = (text: string) => request(token, 'sendMessage', { chat_id: message.chat.id, text }, z.unknown())
+  if (message.text === undefined) {
+    await reply('Only text messages work from the phone for now.')
+    return
+  }
+  const text = message.text.trim()
+  if (!text) return
+  const employees = listBots()
+  const target = (config.target ? getBot(config.target) : null) ?? employees.find((bot) => bot.builtin === 'chief')
+  if (!target) throw new Error('Chief of Staff is missing.')
+  if (text === '/who' || text === '/to') {
+    const names = employees.map((bot) => `${bot.name}${bot.paused ? ' (paused)' : ''}`)
+    await reply(`Now talking to ${target.name}.\n${names.join('\n')}`)
+    return
+  }
+  const to = /^\/to\s+(.+)$/i.exec(text)
+  if (to) {
+    const name = to[1]!.trim()
+    const match = matchPhoneTarget(name, employees)
+    if (match.kind === 'found') {
+      writeConfig({ ...readConfig().config, target: match.target.id })
+      await reply(`Now talking to ${match.target.name}.`)
+    } else if (match.kind === 'ambiguous') {
+      await reply(`${name} matches more than one employee: ${match.names.join(', ')}.`)
+    } else {
+      await reply(`No employee called ${name}.`)
+    }
+    return
+  }
+  if (text === '/start' || text === '/help') {
+    await reply(`Text me to talk to ${target.name}. /to <name> switches employee. /who shows who you're talking to.`)
+    return
+  }
+  const result = await sendUserMessage(target, text, [], null, undefined, { phone: { token, chatId: message.chat.id } })
+  if (!result.ok) await reply(result.error)
 }
 
 function saveOffset(s: Snapshot, offset: number): void {
@@ -533,7 +594,10 @@ async function pollOnce(): Promise<number> {
     const parsed = Update.safeParse(raw)
     if (!parsed.success) {
       const id = z.object({ update_id: z.number().int().nonnegative().safe() }).safeParse(raw)
-      if (id.success) offset = Math.max(offset, id.data.update_id + 1)
+      if (id.success) {
+        offset = Math.max(offset, id.data.update_id + 1)
+        saveOffset(s, offset)
+      }
       continue
     }
     try {
@@ -543,6 +607,7 @@ async function pollOnce(): Promise<number> {
       console.error('will-bot: telegram update failed', message)
     }
     offset = Math.max(offset, parsed.data.update_id + 1)
+    saveOffset(s, offset)
   }
   saveOffset(s, offset)
   return 0

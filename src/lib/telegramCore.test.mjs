@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { approvalText, emptyTelegramConfig, encodeCallback, newPairing, parseCallback, questionText, recordAnswer, TelegramConfigSchema, tryPair } from './telegramCore.ts'
+import { approvalText, splitPhoneReply, matchPhoneTarget, emptyTelegramConfig, encodeCallback, newPairing, parseCallback, questionText, recordAnswer, TelegramConfigSchema, tryPair } from './telegramCore.ts'
 
 const now = new Date('2026-12-14T12:00:00Z')
 const id = '33c3c3b4-15a9-437e-a6a9-f1d2b3a4c5d6'
@@ -134,4 +134,35 @@ test('over-long question text reserves room for the full-question notice', () =>
 test('settings saved before the card setting existed read as "away"', () => {
   const { cards, ...older } = emptyTelegramConfig()
   assert.equal(TelegramConfigSchema.parse(older).cards, 'away')
+})
+
+test('older config without target defaults to the Chief', () => {
+  const { target, ...older } = emptyTelegramConfig()
+  assert.equal(TelegramConfigSchema.parse(older).target, null)
+})
+
+test('phone replies split at the Telegram limit and cap at four messages', () => {
+  for (const size of [5, 4096, 10000]) {
+    const text = 'a'.repeat(size)
+    const chunks = splitPhoneReply(text)
+    assert.equal(chunks.join(''), text)
+    assert.equal(chunks.length, Math.ceil(size / 4096))
+    assert.ok(chunks.every((chunk) => chunk.length <= 4096))
+  }
+  const capped = splitPhoneReply('a'.repeat(30000))
+  assert.equal(capped.length, 4)
+  assert.ok(capped.every((chunk) => chunk.length <= 4096))
+  assert.ok(capped[3].endsWith('… (open will-bot for the rest)'))
+  const emoji = 'a'.repeat(4095) + '😀' + 'z'
+  const chunks = splitPhoneReply(emoji)
+  assert.equal(chunks[0].length, 4095)
+  assert.equal(chunks.join(''), emoji)
+})
+
+test('phone employee names match exact before prefix, with ambiguity and missing results', () => {
+  const employees = [{ name: 'Al' }, { name: 'Alice' }, { name: 'Bob' }]
+  assert.deepEqual(matchPhoneTarget('AL', employees), { kind: 'found', target: employees[0] })
+  assert.deepEqual(matchPhoneTarget('bo', employees), { kind: 'found', target: employees[2] })
+  assert.deepEqual(matchPhoneTarget('a', employees), { kind: 'ambiguous', names: ['Al', 'Alice'] })
+  assert.deepEqual(matchPhoneTarget('nobody', employees), { kind: 'none' })
 })

@@ -1,10 +1,12 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Alias } from './router'
 import { delegatedBots, isWorking, type SessionState } from './session'
 import { readUsage, writeUsage } from './store'
 import { markRejected, mergeUsage, parseLimitError, parseRateLimit, type Usage } from './usage'
-import type { PartialAnswers } from './telegramCore'
+import { TelegramConfigSchema, type PartialAnswers } from './telegramCore'
 import type { Answers, Bot, BotId, BotStatus, BotView, Capabilities, Effort, Question, StreamEvent } from './types'
 
 export class AsyncQueue<T> implements AsyncIterable<T> {
@@ -85,7 +87,10 @@ export type TelegramCard = {
   | { kind: 'question'; questions: Question[]; partial: PartialAnswers; selected: Record<number, number[]> }
 )
 
+export type PhoneReply = { itemId: string; token: string; chatId: number; at: number }
+
 type Runtime = {
+  phoneReplies: Map<BotId, PhoneReply>
   sessions: Map<BotId, LiveSession>
   decisions: Map<string, PendingDecision>
   subscribers: Map<BotId, Set<(e: StreamEvent) => void>>
@@ -110,11 +115,23 @@ type Runtime = {
   }
 }
 
-export const DECISION_TIMEOUT_MS = 10 * 60 * 1000
+const TELEGRAM_CONFIG_FILE = path.join(process.cwd(), 'data', 'telegram.json')
+
+export function decisionTimeoutMs(): number {
+  try {
+    const config = TelegramConfigSchema.parse(JSON.parse(fs.readFileSync(TELEGRAM_CONFIG_FILE, 'utf8')))
+    return config.token && config.chatId !== null ? 4 * 60 * 60 * 1000 : 10 * 60 * 1000
+  } catch (error) {
+    const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT'
+    if (!missing) console.error('will-bot: could not read Telegram decision timeout', error)
+    return 10 * 60 * 1000
+  }
+}
 
 // Next dev re-evaluates modules on HMR; live sessions and decisions must survive it.
 const g = globalThis as typeof globalThis & { __willbotSessions?: Runtime }
 export const rt: Runtime = (g.__willbotSessions ??= {
+  phoneReplies: new Map(),
   sessions: new Map(),
   decisions: new Map(),
   subscribers: new Map(),
@@ -123,6 +140,7 @@ export const rt: Runtime = (g.__willbotSessions ??= {
   hops: new Map(),
 })
 // A runtime kept across an HMR from before these fields existed.
+rt.phoneReplies ??= new Map()
 rt.sending ??= new Map()
 rt.sendTail ??= new Map()
 rt.hops ??= new Map()
@@ -179,7 +197,7 @@ export function awaitDecision<K extends DecisionKind>(
       signal.removeEventListener('abort', onAbort)
       resolve(o)
     }
-    const timer = setTimeout(() => finish(expired), DECISION_TIMEOUT_MS)
+    const timer = setTimeout(() => finish(expired), decisionTimeoutMs())
     const onAbort = () => finish(expired)
     signal.addEventListener('abort', onAbort, { once: true })
     rt.decisions.set(id, { ...init, resolve: finish } as PendingDecision)

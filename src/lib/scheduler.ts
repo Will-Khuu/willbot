@@ -6,7 +6,7 @@ import {
   due, lateBy, newSinceLastCheck, outcomeFor, type WatchChange, record, recordOutcome, scheduledOutcome, upcoming, WATCH_CAP_REASON,
   type Blockers, type Outcome, type Precheck, type Routine, type RoutineRun,
 } from './routines'
-import { currentUsage, delegatedBy, rt } from './runtime'
+import { currentUsage, delegatedBy, pendingDecisions, rt } from './runtime'
 import {
   ensureFolder, getBot, holdSchedulerLock, listBots, readRoutines, readWatch, recordRuns, saveRoutines, saveWatch,
 } from './store'
@@ -22,11 +22,16 @@ async function billedBots(bots: Bot[]): Promise<Set<BotId>> {
 }
 
 function blockersOf(bot: Bot, now: Date, billed: ReadonlySet<BotId>): Blockers {
+  const phone = rt.phoneReplies.get(bot.id)
+  const expiredPhone = phone && Date.now() - phone.at >= 4 * 60 * 60 * 1000
+  if (expiredPhone) rt.phoneReplies.delete(bot.id)
+  const pending = pendingDecisions().some((decision) => decision.botId === bot.id || decision.ownerId === bot.id)
+  const busy = delegatedBy(bot.id) !== null || rt.phoneReplies.has(bot.id) || pending
   return {
     billing: billed.has(bot.id),
     paused: bot.paused,
     limited: limitBlocks(currentUsage(), now.getTime() / 1000),
-    busy: delegatedBy(bot.id) !== null,
+    busy,
   }
 }
 

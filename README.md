@@ -197,6 +197,7 @@ The full reference, covering settings, sessions, routines, safety and where data
 - ✅ Routines with run history
 - ✅ Routine prechecks
 - ✅ Telegram approvals and questions, only when you're away
+- ✅ Chat with the Chief and employees from Telegram
 - ✅ Job-search starter pack
 - ✅ Watch routines that run only when a command's output changes
 - ⚪ A "needs you" inbox for everything waiting on you
