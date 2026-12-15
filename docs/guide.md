@@ -147,10 +147,10 @@ Answer approval cards and questions from your phone through a Telegram bot you c
 - **Cards.** Approvals arrive with Approve and Deny buttons, and questions with one button per option. A tap does exactly what the web card does, and the message updates to show the result.
 - **Only when you're away.** Cards wait while you use the Mac and go to the phone after 3 minutes with no keyboard or mouse input. A card answered at the Mac never goes out. **Send right away, even when I'm at the Mac** turns this off.
 - **Privacy.** By default a card sends only its one-line action. **Include approval details and body** adds the rest. Questions, and messages you ask employees to send, always go in full.
-- **Texts on request.** Ask an employee to "text me when you're done" and it uses its `message_phone` tool. Replies also come back for messages you send from the phone.
+- **Texts on request.** Ask an employee to "text me when you're done" and it uses its `message_phone` tool. The same tool carries full replies to phone texts, up to 12,000 characters, split across Telegram messages.
 
-- **Chat.** Text the paired bot to talk to the Chief. `/to <name>` switches employee (a unique name prefix works too). `/who` lists employees and your current target; `/help` shows the commands. Replies come back only for messages sent from the phone. Mac conversations and routine reports stay on the Mac.
-- **Busy employees.** If an employee is working, your text goes in when it finishes. Routines are skipped while an employee answers a phone message or waits on an approval or question card.
+- **Chat.** Text the paired bot to talk to the Chief. `/to <name>` switches employee (a unique name prefix works too). `/who` lists employees and your current target; `/help` shows the commands. The employee answers phone texts with its `message_phone` tool; chat replies are never forwarded automatically. Mac conversations and routine reports stay on the Mac unless you ask for a text or a routine instructs the employee to send one.
+- **Busy employees.** Your text joins the employee's conversation even while it is working, with a note to answer through `message_phone`. Phone messages show “From your phone” in chat. Routines are skipped while their employee waits on an approval or question card.
 - **Time to answer.** Cards wait 4 hours when a phone is paired, or 10 minutes otherwise.
 
 ## Usage meter

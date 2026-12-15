@@ -404,6 +404,7 @@ export function ChatPane(props: Props) {
                 }
                 return (
                   <div key={item.id} className="userRow">
+                    {item.phone && <div className="botWho">From your phone</div>}
                     {item.attachments && <Attachments botId={bot.id} attachments={item.attachments} />}
                     {item.text && (
                       <div className="bubble userBubble" title={new Date(item.at).toLocaleString()}>

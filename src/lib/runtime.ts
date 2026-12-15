@@ -87,10 +87,7 @@ export type TelegramCard = {
   | { kind: 'question'; questions: Question[]; partial: PartialAnswers; selected: Record<number, number[]> }
 )
 
-export type PhoneReply = { itemId: string; token: string; chatId: number; at: number }
-
 type Runtime = {
-  phoneReplies: Map<BotId, PhoneReply>
   sessions: Map<BotId, LiveSession>
   decisions: Map<string, PendingDecision>
   subscribers: Map<BotId, Set<(e: StreamEvent) => void>>
@@ -131,7 +128,6 @@ export function decisionTimeoutMs(): number {
 // Next dev re-evaluates modules on HMR; live sessions and decisions must survive it.
 const g = globalThis as typeof globalThis & { __willbotSessions?: Runtime }
 export const rt: Runtime = (g.__willbotSessions ??= {
-  phoneReplies: new Map(),
   sessions: new Map(),
   decisions: new Map(),
   subscribers: new Map(),
@@ -140,7 +136,6 @@ export const rt: Runtime = (g.__willbotSessions ??= {
   hops: new Map(),
 })
 // A runtime kept across an HMR from before these fields existed.
-rt.phoneReplies ??= new Map()
 rt.sending ??= new Map()
 rt.sendTail ??= new Map()
 rt.hops ??= new Map()

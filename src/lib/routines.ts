@@ -54,7 +54,7 @@ export type RoutinePatch = z.infer<typeof RoutinePatchSchema>
 
 export const OUTCOMES = [
   'ran', 'skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing', 'skipped_precheck',
-  'precheck_failed', 'skipped_unchanged', 'missed',
+  'precheck_failed', 'skipped_unchanged', 'skipped_decision', 'missed',
 ] as const
 export type Outcome = (typeof OUTCOMES)[number]
 
@@ -214,12 +214,19 @@ export function due(routines: Routine[], now: Date): Routine[] {
 
 const LATE_NOTICE_MS = 10 * 60 * 1000
 
-export type Blockers = { billing: boolean; paused: boolean; limited: boolean; busy: boolean }
+export type Blockers = {
+  billing: boolean
+  paused: boolean
+  limited: boolean
+  busy: boolean
+  pendingCard?: boolean
+}
 
 export function outcomeFor(b: Blockers): Outcome {
   if (b.billing) return 'skipped_billing'
   if (b.paused) return 'skipped_paused'
   if (b.limited) return 'skipped_limit'
+  if (b.pendingCard) return 'skipped_decision'
   if (b.busy) return 'skipped_busy'
   return 'ran'
 }
@@ -266,6 +273,7 @@ export const OUTCOME_TEXT: Record<Exclude<Outcome, 'ran'>, string> = {
   skipped_paused: 'Skipped: you had taken over',
   skipped_limit: 'Skipped: plan limit reached',
   skipped_busy: 'Skipped: it was working for the Chief',
+  skipped_decision: 'Skipped: waiting for your answer on a card',
   skipped_billing: 'Skipped: an API key was set',
   skipped_precheck: 'Skipped: precheck said nothing to do',
   precheck_failed: "Skipped: the precheck couldn't run",

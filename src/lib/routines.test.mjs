@@ -1586,21 +1586,26 @@ test('scheduler and store persist routine history separately and clean it up', a
   })
 })
 
-for (const blocker of ['phone', 'decision']) {
-  test(`a due routine records skipped_busy while waiting on a ${blocker}`, async () => {
+for (const ownCard of [true, false]) {
+  test(`a Chief routine ${ownCard ? 'skips for its own card' : 'runs with a background teammate card'}`, async () => {
     const bot = store.getBot('chief')
     const now = local(2026, 11, 18, 18)
     const routine = store.createRoutine(bot.id, {
-      name: 'Phone blocker', prompt: 'Summarize.', schedule: { kind: 'daily', time: '18:00' },
+      name: 'Card blocker', prompt: 'Summarize.', schedule: { kind: 'daily', time: '18:00' },
     }, local(2026, 11, 18, 17))
-    if (blocker === 'phone') runtime.phoneReplies.set(bot.id, { itemId: 'phone', token: 'test', chatId: 42, at: Date.now() })
-    else runtime.decisions.set('phone-test', { kind: 'approval', botId: 'other', ownerId: bot.id, resolve: () => {} })
+    runtime.decisions.set('card-test', {
+      kind: 'approval', botId: ownCard ? bot.id : 'other', ownerId: bot.id, resolve: () => {},
+    })
+    const before = delivered.filter((entry) => entry.botId === bot.id).length
     try {
       await scheduler.tick(now)
-      assert.equal(store.readRunHistory(routine.id)[0].outcome, 'skipped_busy')
+      const outcome = store.readRunHistory(routine.id)[0].outcome
+      assert.equal(outcome, ownCard ? 'skipped_decision' : 'ran')
+      if (ownCard) assert.equal(OUTCOME_TEXT[outcome], 'Skipped: waiting for your answer on a card')
+      const sent = delivered.filter((entry) => entry.botId === bot.id).length
+      assert.equal(sent, before + (ownCard ? 0 : 1))
     } finally {
-      runtime.phoneReplies.delete(bot.id)
-      runtime.decisions.delete('phone-test')
+      runtime.decisions.delete('card-test')
       store.deleteRoutine(routine.id)
     }
   })

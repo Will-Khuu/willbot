@@ -271,28 +271,12 @@ async function waitUntilAway(id: string): Promise<Snapshot | null> {
   return null
 }
 
-// A message an employee sends because the user asked for one. Throws when no phone is paired.
+// Throws when no phone is paired or Telegram cannot deliver the message.
 export async function sendPhoneMessage(actorName: string, message: string): Promise<void> {
   const { token, chatId } = readConfig().config
   if (!token || chatId === null) throw new Error('No phone is connected to will-bot.')
-  const text = telegramText(`${actorName}: ${message}`)
-  await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
-}
-
-export async function sendPhoneReply(
-  botName: string,
-  text: string,
-  pairing: { token: string; chatId: number },
-): Promise<void> {
-  try {
-    for (const chunk of splitPhoneReply(`${botName}: ${text}`)) {
-      const { config } = readConfig()
-      const paired = config.token === pairing.token && config.chatId === pairing.chatId
-      if (!paired) return
-      await request(pairing.token, 'sendMessage', { chat_id: pairing.chatId, text: chunk }, z.unknown())
-    }
-  } catch (error) {
-    console.error('will-bot: phone reply failed', error instanceof Error ? error.message : String(error))
+  for (const text of splitPhoneReply(`${actorName}: ${message}`)) {
+    await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
   }
 }
 
@@ -565,7 +549,7 @@ async function handleUpdate(token: string, update: Update): Promise<void> {
     await reply(`Text me to talk to ${target.name}. /to <name> switches employee. /who shows who you're talking to.`)
     return
   }
-  const result = await sendUserMessage(target, text, [], null, undefined, { phone: { token, chatId: message.chat.id } })
+  const result = await sendUserMessage(target, message.text, [], null, undefined, { phone: true })
   if (!result.ok) await reply(result.error)
 }
 

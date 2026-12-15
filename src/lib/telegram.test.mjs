@@ -72,10 +72,14 @@ const controllers = []
 const pendingPolls = []
 const sdkSessions = []
 globalThis.__phoneSdk = {
-  query({ prompt }) {
+  query({ prompt, options }) {
     const events = new AsyncQueue()
     const session = {
       messages: [],
+      messagePhone: async (text) => {
+        const tool = options.mcpServers.willbot.tools.find(([name]) => name === 'message_phone')
+        return tool[3]({ text: tool[2].text.parse(text) })
+      },
       emit: (event) => events.push({ session_id: 'test-session', parent_tool_use_id: null, ...event }),
       end: () => events.close(),
       initializationResult: async () => ({}),
@@ -172,7 +176,6 @@ afterEach(async () => {
   for (const botId of rt.sessions.keys()) await agent.closeSession(botId)
   for (const session of sdkSessions.splice(0)) session.end()
   await Promise.all(rt.sendTail.values())
-  rt.phoneReplies.clear()
   fs.rmSync(configFile, { force: true })
   for (const controller of controllers.splice(0)) controller.abort()
   for (const poll of pendingPolls.splice(0)) poll.resolve([])
@@ -561,18 +564,38 @@ async function startPhone(t) {
   return { calls, session: sdkSessions[0] }
 }
 
-test('phone text reaches its selected employee and returns raw markdown and code', async (t) => {
+test('phone text keeps raw chat text, marks its prompt, and only the tool sends a full reply', async (t) => {
   const calls = network(t)
   const employee = store.listBots().find((bot) => bot.builtin !== 'chief')
   writeConfig({ ...config(), target: employee.id })
-  await deliver([phoneText('hello')])
+  const raw = '  hello\n '
+  await deliver([phoneText(raw)])
   await waitFor(() => sdkSessions[0]?.messages.length === 1)
   assert.equal(rt.sessions.has(employee.id), true)
-  assert.equal(sdkSessions[0].messages[0].message.content, 'hello')
+  const note = '[The user sent this from their phone. They may not be at the Mac. '
+    + 'Answer them by calling message_phone with your full reply; a chat reply alone won\'t reach them.]'
+  assert.equal(sdkSessions[0].messages[0].message.content, `${note}\n\n${raw}`)
+  const item = store.readChat(employee.id).items.findLast((item) => item.kind === 'user')
+  assert.equal(item.text, raw)
+  assert.equal(item.phone, true)
   const reply = '[link](https://example.com)\n\n```js\nconst x = 1\nconsole.log(x)\n```'
   finish(sdkSessions[0], reply)
-  await waitFor(() => sentTexts(calls).length === 1)
+  await waitFor(() => store.readChat(employee.id).items.some((item) => item.text === reply))
+  assert.deepEqual(sentTexts(calls), [])
+  await sdkSessions[0].messagePhone(reply)
   assert.deepEqual(sentTexts(calls), [`${employee.name}: ${reply}`])
+})
+
+test('message_phone accepts 10,000 characters and sends three chunks with the name prefix', async (t) => {
+  const { calls, session } = await startPhone(t)
+  const reply = 'x'.repeat(10000)
+  const result = await session.messagePhone(reply)
+  assert.equal(result.isError, undefined)
+  const messages = calls.filter((call) => call.method === 'sendMessage')
+  assert.equal(messages.length, 3)
+  assert.ok(messages.every((call) => call.body.chat_id === 42 && call.body.text.length <= 4096))
+  assert.equal(messages.map((call) => call.body.text).join(''), `Chief of Staff: ${reply}`)
+  await assert.rejects(session.messagePhone('x'.repeat(12001)))
 })
 
 test('phone commands save the target, ignore other chats and blanks, and refuse photos and paused employees', async (t) => {
@@ -593,58 +616,35 @@ test('phone commands save the target, ignore other chats and blanks, and refuse 
 })
 
 for (const routine of [false, true]) {
-  test(`phone text waits behind a ${routine ? 'routine' : 'Mac'} turn and never sends its answer`, async (t) => {
+  test(`a ${routine ? 'routine' : 'Mac'} turn followed by a phone text never forwards output`, async (t) => {
     const calls = network(t)
     writeConfig(config())
     const bot = store.getBot('chief')
     if (routine) agent.sendMessage(bot, 'routine', [], null, { fresh: true })
     else await agent.sendUserMessage(bot, 'Mac', [], null, undefined)
     await waitFor(() => sdkSessions[0]?.messages.length === 1)
-    const first = sdkSessions[0]
+    const session = sdkSessions[0]
+    assert.equal(store.readChat(bot.id).items.findLast((item) => item.kind === 'user').phone, undefined)
+    finish(session, 'PRIVATE MAC OR ROUTINE ANSWER')
+    await waitFor(() => store.readChat(bot.id).items.some((item) => item.text === 'PRIVATE MAC OR ROUTINE ANSWER'))
+    assert.deepEqual(sentTexts(calls), [])
     await deliver([phoneText('phone')])
-    await waitFor(() => sentTexts(calls).length === 1)
-    assert.match(sentTexts(calls)[0], /is busy/)
-    assert.equal(rt.phoneReplies.size, 0)
-    finish(first, 'PRIVATE MAC OR ROUTINE ANSWER')
-    await waitFor(() => routine ? sdkSessions.length === 2 : first.messages.length === 2)
-    const phoneSession = routine ? sdkSessions[1] : first
-    await waitFor(() => phoneSession.messages.length > 0)
-    assert.equal(sentTexts(calls).length, 1)
+    const phoneSession = sdkSessions.at(-1)
+    await waitFor(() => phoneSession.messages.some((item) => item.message.content.endsWith('\n\nphone')))
     finish(phoneSession, 'phone answer')
-    await waitFor(() => sentTexts(calls).length === 2)
-    assert.deepEqual(sentTexts(calls).slice(1), ['Chief of Staff: phone answer'])
+    await waitFor(() => store.readChat(bot.id).items.some((item) => item.text === 'phone answer'))
+    assert.deepEqual(sentTexts(calls), [])
   })
 }
 
-test('a Mac message before the phone result suppresses the phone reply', async (t) => {
+test('a phone text joins a working session immediately without sending a busy notice', async (t) => {
   const { calls, session } = await startPhone(t)
-  await agent.sendUserMessage(store.getBot('chief'), 'back on Mac', [], null, undefined)
+  await deliver([phoneText('another phone text', 42, 101)])
   await waitFor(() => session.messages.length === 2)
-  finish(session, 'answer stays here')
-  await pause(5)
+  assert.ok(session.messages[1].message.content.endsWith('\n\nanother phone text'))
+  finish(session, 'combined answer')
+  await waitFor(() => store.readChat('chief').items.some((item) => item.text === 'combined answer'))
   assert.deepEqual(sentTexts(calls), [])
-})
-
-test('re-pairing another chat during a phone turn sends to neither chat', async (t) => {
-  const { calls, session } = await startPhone(t)
-  await configureTelegram({ action: 'unpair' })
-  writeConfig({ ...config(), chatId: 99 })
-  finish(session, 'private answer')
-  await pause(5)
-  assert.deepEqual(sentTexts(calls), [])
-  assert.equal(rt.phoneReplies.size, 0)
-})
-
-test('an old session ending leaves the new session phone entry intact', async (t) => {
-  const { session } = await startPhone(t)
-  await agent.closeSession('chief')
-  await agent.sendUserMessage(store.getBot('chief'), 'new phone text', [], null, undefined,
-    { phone: { token, chatId: 42 } })
-  await waitFor(() => sdkSessions[1]?.messages.length === 1)
-  const entry = rt.phoneReplies.get('chief')
-  session.end()
-  await pause(5)
-  assert.equal(rt.phoneReplies.get('chief'), entry)
 })
 
 test('decision timeout is four hours paired and ten minutes unpaired', () => {
@@ -654,59 +654,11 @@ test('decision timeout is four hours paired and ten minutes unpaired', () => {
   assert.equal(decisionTimeoutMs(), 10 * 60 * 1000)
 })
 
-test('a phone turn with no written reply does not repeat the preceding Mac answer', async (t) => {
-  const calls = network(t)
-  writeConfig(config())
-  await agent.sendUserMessage(store.getBot('chief'), 'Mac question', [], null, undefined)
-  await waitFor(() => sdkSessions[0]?.messages.length === 1)
-  await deliver([phoneText('phone question')])
-  await waitFor(() => sentTexts(calls).length === 1)
-  finish(sdkSessions[0], 'Mac answer')
-  await waitFor(() => sdkSessions[0].messages.length === 2)
-  finish(sdkSessions[0], null)
-  await waitFor(() => sentTexts(calls).length === 2)
-  assert.equal(sentTexts(calls)[1], 'Chief of Staff: Chief of Staff finished without a written reply.')
-})
-
-test('a failed phone turn reports the error and clears its entry', async (t) => {
-  const { calls, session } = await startPhone(t)
-  session.emit({ type: 'result', subtype: 'error_during_execution', is_error: true,
-    num_turns: 1, errors: ['The process failed.'] })
-  await waitFor(() => sentTexts(calls).length === 1)
-  assert.equal(sentTexts(calls)[0], 'Chief of Staff: Chief of Staff stopped with an error: The process failed.')
-  assert.equal(rt.phoneReplies.size, 0)
-})
-
-for (const action of ['stop', 'expire']) {
-  test(`${action} drops a pending phone reply without sending`, async (t) => {
-    const { calls, session } = await startPhone(t)
-    if (action === 'stop') await agent.stopBot('chief')
-    else rt.phoneReplies.get('chief').at -= 4 * 60 * 60 * 1000
-    finish(session, 'old or stopped reply')
-    await pause(5)
-    assert.deepEqual(sentTexts(calls), [])
-    assert.equal(rt.phoneReplies.size, 0)
-  })
-}
-
-test('a failed inbox push reports an error and clears its phone entry', async (t) => {
-  const { calls, session } = await startPhone(t)
-  finish(session, 'first answer')
-  await waitFor(() => sentTexts(calls).length === 1)
-  rt.sessions.get('chief').push = () => false
-  await deliver([phoneText('second question', 42, 101)])
-  await waitFor(() => sentTexts(calls).length === 2)
-  assert.match(sentTexts(calls)[1], /stopped with an error: Couldn't deliver that message/)
-  assert.equal(rt.phoneReplies.size, 0)
-})
-
 test('a deleted target falls back to the Chief', async (t) => {
-  const calls = network(t)
+  network(t)
   writeConfig({ ...config(), target: 'deleted-employee' })
   await deliver([phoneText('hello Chief')])
   await waitFor(() => sdkSessions[0]?.messages.length === 1)
-  assert.ok(rt.phoneReplies.has('chief'))
-  finish(sdkSessions[0], 'Chief answer')
-  await waitFor(() => sentTexts(calls).length === 1)
-  assert.equal(sentTexts(calls)[0], 'Chief of Staff: Chief answer')
+  assert.equal(rt.sessions.has('chief'), true)
+  assert.ok(sdkSessions[0].messages[0].message.content.endsWith('\n\nhello Chief'))
 })
