@@ -22,6 +22,7 @@ import {
 import { lastLine, searchChat } from './chatlog'
 import { classify } from './classify'
 import { isImageMime, promptText, type Attachment } from './context'
+import { contextTokens, outgrown } from './contextSize'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
 import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
@@ -483,6 +484,10 @@ const NO_CONVERSATION = /No conversation found with session ID/i
 // not reread on every run, and the chat's conversation stays as it was.
 type Start = 'resume' | 'new' | 'routine'
 
+const NEW_CONVERSATION_NOTE =
+  '(This is a new conversation: your earlier chat with the user was set aside (it grew long, or your folder changed). Your memory and working folder are as you left them. ' +
+  `If the message relies on earlier details you do not see, look them up with ${SEARCH_HISTORY} before answering.)`
+
 const FRESH_NOTE =
   '(This routine run is a fresh session: you do not see your earlier chat with the user. Your memory and working folder are as you left them. ' +
   `Look up earlier details with ${SEARCH_HISTORY}. Before you finish, save anything the next run needs to a file in your folder or with remember.)`
@@ -526,6 +531,8 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   // Messages since the last real turn, to hand to a fresh session if the resume fails.
   let unanswered: SDKUserMessage[] = []
   let resumeFailed = false
+  // The conversation's size at the last top-level model call.
+  let context = 0
   const push = (message: SDKUserMessage): boolean => {
     if (!inbox.push(message)) return false
     if (message.uuid) pushed.add(message.uuid)
@@ -743,6 +750,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       unanswered = []
     }
     if (msg.type === 'assistant') {
+      if (!msg.error && msg.parent_tool_use_id === null) context = contextTokens(msg.message.usage)
       if (msg.error) {
         if (msg.error === 'rate_limit') {
           noteLimitError(msg.message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n'))
@@ -807,6 +815,12 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       }
       const stopped = live.state.interrupted
       dispatch(live, { type: 'result' })
+      if (start !== 'routine' && outgrown(context) && readChat(bot.id).sessionId !== null) {
+        setSessionId(bot.id, null)
+        dispatch(live, { type: 'edited' })
+        const k = Math.round(context / 1000)
+        activity(bot.id, `This conversation reached ${k}k tokens, so the next message starts a new one. The earlier chat stays searchable.`)
+      }
       // stopBot already said "Stopped."
       if (stopped && msg.is_error) return
       const failed = msg.subtype !== 'success' || msg.is_error
@@ -1074,6 +1088,8 @@ async function deliver(
   // The session may have closed during the awaits above (recycled, idle, or a Stop).
   let live = rt.sessions.get(botId)
   const routineSession = fresh === true && !usable(live)
+  // A chat with history but no conversation to resume was set aside: it grew too long, or its folder changed.
+  const setAside = !routineSession && !usable(live) && readChat(botId).sessionId === null && readChat(botId).items.some((i) => i.kind === 'assistant')
   if (!usable(live)) {
     try {
       live = open(bot, model, routineSession ? 'routine' : 'resume')
@@ -1095,10 +1111,11 @@ async function deliver(
     + "Don't include other work in progress unless they ask.]"
   const backAtMac = live.phoneMode && !phone && !from && !fresh
   const macNote = '[The user is at the Mac now. Reply in this chat, not by phone, unless they ask.]'
-  const prompt = phone ? `${phoneNote}\n\n${text}`
+  const message = phone ? `${phoneNote}\n\n${text}`
     : from ? teammatePrompt(getBot(from)?.name ?? from, from, text)
     : backAtMac ? `${macNote}\n\n${text}`
     : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
+  const prompt = setAside ? `${NEW_CONVERSATION_NOTE}\n\n${message}` : message
   if (!live.push(userMessage(prompt, attachments))) {
     save(botId, { kind: 'error', id: newId(), text: "Couldn't deliver that message; please resend.", at: now() })
     return
