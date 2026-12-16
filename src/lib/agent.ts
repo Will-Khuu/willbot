@@ -686,6 +686,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     inbox,
     state: initialSession,
     phoneMode: false,
+    phoneTurnOpen: false,
     team,
     idleTimer: null,
     model,
@@ -811,6 +812,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     if (msg.type === 'result') {
       if (options.resume && msg.subtype !== 'success' && msg.num_turns === 0 && msg.errors.some((e) => NO_CONVERSATION.test(e))) {
         resumeFailed = true
+        live.phoneTurnOpen = false
         return
       }
       const stopped = live.state.interrupted
@@ -822,13 +824,20 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
         activity(bot.id, `This conversation reached ${k}k tokens, so the next message starts a new one. The earlier chat stays searchable.`)
       }
       // stopBot already said "Stopped."
-      if (stopped && msg.is_error) return
-      const failed = msg.subtype !== 'success' || msg.is_error
-      if (msg.subtype === 'success') {
-        if (msg.is_error) fail(msg.result || 'The turn failed.')
-      } else {
-        fail(msg.errors.join('\n') || `The turn ended early (${msg.subtype}).`)
+      if (stopped && msg.is_error) {
+        live.phoneTurnOpen = false
+        return
       }
+      const failed = msg.subtype !== 'success' || msg.is_error
+      if (failed) {
+        const error = msg.subtype === 'success'
+          ? msg.result || 'The turn failed.'
+          : msg.errors.join('\n') || `The turn ended early (${msg.subtype}).`
+        fail(error)
+        const notifyPhone = live.phoneTurnOpen && !stopped
+        if (notifyPhone) void sendPhoneError(bot.name, error)
+      }
+      live.phoneTurnOpen = false
       if (!stopped) {
         const last = lastLine(readChat(bot.id).items)
         void notifyMac(bot.name, failed ? 'Stopped with an error' : last?.who === 'assistant' ? last.text : 'Finished')
@@ -888,7 +897,14 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     try {
       for await (const msg of q) handle(msg)
     } catch (e) {
-      if (live.state.phase !== 'closing' && !resumeFailed) fail(e instanceof Error ? e.message : String(e))
+      const reportFailure = live.state.phase !== 'closing' && !resumeFailed
+      if (reportFailure) {
+        const error = e instanceof Error ? e.message : String(e)
+        fail(error)
+        const notifyPhone = live.phoneTurnOpen && !live.state.interrupted
+        if (notifyPhone) void sendPhoneError(bot.name, error)
+      }
+      live.phoneTurnOpen = false
     } finally {
       closeLive(live)
       if (resumeFailed) startOver(bot.id, model, unanswered)
@@ -1057,6 +1073,14 @@ export async function sendUserMessage(
   return { ok: true }
 }
 
+async function sendPhoneError(botName: string, error: string): Promise<void> {
+  try {
+    await sendPhoneMessage(botName, `couldn't answer: ${short(error, 300)}`)
+  } catch (error) {
+    console.error('will-bot: could not send phone error notice', error)
+  }
+}
+
 async function deliver(
   botId: BotId,
   text: string,
@@ -1094,7 +1118,10 @@ async function deliver(
     try {
       live = open(bot, model, routineSession ? 'routine' : 'resume')
     } catch (e) {
-      save(botId, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() })
+      const error = e instanceof Error ? e.message : String(e)
+      save(botId, { kind: 'error', id: newId(), text: error, at: now() })
+      const notifyPhone = phone && !signal.aborted
+      if (notifyPhone) void sendPhoneError(bot.name, error)
       return
     }
     rt.sessions.set(botId, live)
@@ -1117,11 +1144,16 @@ async function deliver(
     : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
   const prompt = setAside ? `${NEW_CONVERSATION_NOTE}\n\n${message}` : message
   if (!live.push(userMessage(prompt, attachments))) {
-    save(botId, { kind: 'error', id: newId(), text: "Couldn't deliver that message; please resend.", at: now() })
+    const error = "Couldn't deliver that message; please resend."
+    save(botId, { kind: 'error', id: newId(), text: error, at: now() })
+    const notifyPhone = phone && !signal.aborted
+    if (notifyPhone) void sendPhoneError(bot.name, error)
     return
   }
-  if (phone) live.phoneMode = true
-  else if (backAtMac) live.phoneMode = false
+  if (phone) {
+    live.phoneMode = true
+    live.phoneTurnOpen = true
+  } else if (backAtMac) live.phoneMode = false
   dispatch(live, { type: 'pushed' })
 }
 
@@ -1169,7 +1201,12 @@ export function sendMessage(
   publish(bot.id, { type: 'status' })
   const tail = (rt.sendTail.get(bot.id) ?? Promise.resolve())
     .then(() => deliver(bot.id, text, attachments, pick, prior, ctrl.signal, opts))
-    .catch((e: unknown) => save(bot.id, { kind: 'error', id: newId(), text: e instanceof Error ? e.message : String(e), at: now() }))
+    .catch((e: unknown) => {
+      const error = e instanceof Error ? e.message : String(e)
+      save(bot.id, { kind: 'error', id: newId(), text: error, at: now() })
+      const notifyPhone = opts.phone && !ctrl.signal.aborted
+      if (notifyPhone) void sendPhoneError(bot.name, error)
+    })
     .finally(() => {
       sending.delete(ctrl)
       if (sending.size === 0 && rt.sending.get(bot.id) === sending) rt.sending.delete(bot.id)
