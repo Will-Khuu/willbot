@@ -25,7 +25,7 @@ import { isImageMime, promptText, type Attachment } from './context'
 import { contextTokens, outgrown } from './contextSize'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
-import { actorOf, guardToolCall, HIRE, isDelegation, ITEM_TOOLS, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
+import { actorOf, guardToolCall, HIRE, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { itemTools, ITEM_ACTIVITY } from './itemTools'
 import { plansDir, readFileInside } from './folders'
 import { notifyMac } from './macNotify'
@@ -783,6 +783,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
             dispatch(live, { type: 'delegated', toolUseId: block.id, botId: target })
             handoffs.set(block.id, { target, task: str(input, 'description') || short(str(input, 'prompt')) })
           }
+          if (block.name === UPDATE_ITEM) continue
           const item = activity(speaker, activityLabel(block.name, input, nameOf), { input: detailInput(block.name, input) })
           toolActivity.set(block.id, item)
         }

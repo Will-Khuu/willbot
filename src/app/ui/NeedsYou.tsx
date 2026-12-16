@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
-import { inboxOrder, isOverdue, ItemSchema, localToday, type Item } from '@/lib/items'
+import { dueLabel, waitingDate, inboxOrder, isOverdue, ItemSchema, localToday, type Item } from '@/lib/items'
 import type { BotView } from '@/lib/types'
 import { Avatar } from './Avatar'
 import { Icon } from './icons'
@@ -71,7 +71,7 @@ export function NeedsYou({ bots, now, onSelect }: Props) {
 
   const row = (item: ListedItem, waits = false) => {
     const overdue = isOverdue(item, today)
-    const due = item.due ? new Date(`${item.due}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' }) : null
+    const due = dueLabel(item, new Date(now))
     const safeLink = item.link && /^https?:\/\//i.test(item.link) ? item.link : null
     return (
       <li className="needsRow" key={item.id}>
@@ -80,8 +80,8 @@ export function NeedsYou({ bots, now, onSelect }: Props) {
           <span>
             <span className="needsTitle">{item.title}</span>
             <span className={overdue && !waits ? 'needsDue overdue' : 'needsDue'}>
-              {waits ? `${item.employee} · since ${item.updatedAt.slice(0, 10)}`
-                : overdue ? 'Overdue' : due ? `Due ${due}` : item.employee}
+              {waits ? `${item.employee} · since ${waitingDate(item)}`
+                : due ?? item.employee}
             </span>
           </span>
         </button>

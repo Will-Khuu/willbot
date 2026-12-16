@@ -11,6 +11,9 @@ export const ItemSchema = z.object({
   link: z.url().nullable(),
   checkBackAt: z.iso.datetime().nullable(),
   nudgedFor: z.iso.date().nullable(),
+  waitingSince: z.iso.datetime().nullable().default(null),
+  phoneNotice: z.enum(['pending', 'sent']).nullable().default(null),
+  phoneNoticeAt: z.iso.datetime().nullable().default(null),
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
 })
 export type Item = z.infer<typeof ItemSchema>
@@ -35,6 +38,9 @@ export function newItem(botId: string, input: ItemInput, now: Date): Item {
     ...input, id: crypto.randomUUID(), botId,
     detail: input.detail ?? null, due: input.due ?? null, link: input.link ?? null,
     checkBackAt: input.status === 'waiting' ? checkBackAfter(now) : null,
+    waitingSince: input.status === 'waiting' ? now.toISOString() : null,
+    phoneNotice: input.status === 'needs_you' ? 'pending' : null,
+    phoneNoticeAt: input.status === 'needs_you' ? now.toISOString() : null,
     nudgedFor: null, createdAt: now.toISOString(), updatedAt: now.toISOString(),
   })
 }
@@ -43,6 +49,16 @@ export function patchItem(item: Item, patch: ItemPatch, now: Date): Item {
   const next = { ...item, ...patch, updatedAt: now.toISOString() }
   if (next.status !== 'waiting') next.checkBackAt = null
   else if (item.status !== 'waiting') next.checkBackAt = checkBackAfter(now)
+  if (next.status !== 'waiting') next.waitingSince = null
+  else next.waitingSince = item.status === 'waiting' ? item.waitingSince ?? item.updatedAt : now.toISOString()
+  const enteringNeedsYou = next.status === 'needs_you' && item.status !== 'needs_you'
+  if (enteringNeedsYou && item.phoneNotice !== 'sent') {
+    next.phoneNotice = 'pending'
+    next.phoneNoticeAt = now.toISOString()
+  } else if (next.status !== 'needs_you' && item.phoneNotice === 'pending') {
+    next.phoneNotice = null
+    next.phoneNoticeAt = null
+  }
   if (next.due !== item.due) next.nudgedFor = null
   return next
 }
@@ -88,4 +104,19 @@ export function localToday(now: Date): string {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
   return `${now.getFullYear()}-${month}-${day}`
+}
+
+export function waitingDate(item: Item): string {
+  return localToday(new Date(item.waitingSince ?? item.updatedAt))
+}
+
+export function dueLabel(item: Item, now: Date): string | null {
+  if (!item.due) return null
+  if (isOverdue(item, localToday(now))) return 'Overdue'
+  const end = new Date(now)
+  end.setDate(end.getDate() + 6)
+  const soon = item.due <= localToday(end)
+  const date = new Date(`${item.due}T12:00:00`)
+  const format: Intl.DateTimeFormatOptions = soon ? { weekday: 'short' } : { month: 'short', day: 'numeric' }
+  return `Due ${date.toLocaleDateString('en-US', format)}`
 }

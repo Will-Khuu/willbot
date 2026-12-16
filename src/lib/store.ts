@@ -161,6 +161,7 @@ export function addExtraFolder(botId: BotId, folder: string): Bot | null {
 
 // The working folder is left on disk: it may hold files the user still wants.
 export function deleteBot(id: BotId): void {
+  saveItems(readItems().filter((item) => item.botId !== id))
   saveBots(listBots().filter((b) => b.id !== id))
   fs.rmSync(chatFile(id), { force: true })
   fs.rmSync(memoryFile(id), { force: true })
@@ -420,18 +421,18 @@ export function createItem(botId: BotId, input: ItemInput): Item {
 export function updateItem(id: string, patch: ItemPatch, by: 'user' | BotId): Item | null {
   const items = readItems()
   const item = items.find((i) => i.id === id)
-  if (!item) return null
+  if (!item || !getBot(item.botId)) return null
   if (by !== 'user' && by !== item.botId) throw new Error('You can change only your own items.')
   const updated = patchItem(item, patch, new Date())
   saveItems(items.map((i) => i.id === id ? updated : i))
-  if (by === 'user') {
-    const label = patch.status ? `You marked '${updated.title}' ${patch.status.replace('_', ' ')}`
-      : `You changed '${updated.title}'`
-    const activity: ChatItem = {
-      kind: 'activity', id: randomUUID(), botId: item.botId, label, at: updated.updatedAt,
-    }
-    upsertChatItem(item.botId, activity)
-    publish(item.botId, { type: 'item', item: activity })
+  const verb = by === 'user' ? 'You marked' : 'Marked'
+  const changed = by === 'user' ? 'You changed' : 'Changed'
+  const label = patch.status ? `${verb} '${updated.title}' ${patch.status.replace('_', ' ')}`
+    : `${changed} '${updated.title}'`
+  const activity: ChatItem = {
+    kind: 'activity', id: randomUUID(), botId: item.botId, label, at: updated.updatedAt,
   }
+  upsertChatItem(item.botId, activity)
+  publish(item.botId, { type: 'item', item: activity })
   return updated
 }

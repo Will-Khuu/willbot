@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { sendUserMessage } from './agent'
-import { getBot, listBots, readItems } from './store'
+import { getBot, listBots, readItems, saveItems } from './store'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -28,7 +28,6 @@ import {
   type TelegramConfig,
   type TelegramSettings,
 } from './telegramCore'
-import type { Item } from './items'
 import type { Question } from './questions'
 
 const CONFIG_FILE = `${process.cwd()}${path.sep}data${path.sep}telegram.json`
@@ -624,6 +623,15 @@ async function pollOnce(): Promise<number> {
 export function ensureTelegram(options?: { wake?: boolean }): void {
   const loop = state()
   loop.tick = pollOnce
+  loop.itemTick = sendPendingItemNotices
+  if (!loop.itemTimer) {
+    const send = () => {
+      void loop.itemTick!().catch((error) => console.error('will-bot: item phone notices failed', error))
+    }
+    loop.itemTimer = setInterval(send, 30_000)
+    loop.itemTimer.unref()
+    send()
+  }
   const timer = loop.timer
   const wake = options?.wake && timer && !loop.running
   if (wake) {
@@ -649,28 +657,45 @@ export function ensureTelegram(options?: { wake?: boolean }): void {
   void run()
 }
 
-const itemNotices = new Map<string, symbol>()
-
-export async function sendItemNotice(item: Item): Promise<void> {
-  if (item.status !== 'needs_you') return
-  const notice = Symbol()
-  itemNotices.set(item.id, notice)
+export async function sendPendingItemNotices(now = new Date()): Promise<void> {
+  const loop = state()
+  if (loop.itemsRunning || !holdSchedulerLock()) return
+  loop.itemsRunning = true
   try {
-    await deliverItemNotice(item, () => itemNotices.get(item.id) === notice)
+    const items = readItems()
+    const expired = new Set(items.filter((item) => {
+      const since = Date.parse(item.phoneNoticeAt ?? item.updatedAt)
+      return item.phoneNotice === 'pending' && +now - since > 86_400_000
+    }).map((item) => item.id))
+    if (expired.size) {
+      saveItems(items.map((item) => expired.has(item.id) ? { ...item, phoneNotice: null, phoneNoticeAt: null } : item))
+    }
+    const pending = readItems().filter((item) => item.phoneNotice === 'pending' && item.status === 'needs_you')
+    if (!pending.length) return
+    const { config } = readConfig()
+    const s = snapshot(config)
+    if (!s || s.chatId === null) return
+    const sendNow = config.cards === 'always' || await presence.isAway()
+    if (!sendNow || isStale(s)) return
+    for (const item of pending) {
+      if (isStale(s)) return
+      const current = readItems().find((i) => i.id === item.id)
+      const stillPending = current?.phoneNotice === 'pending' && current.status === 'needs_you'
+        && current.phoneNoticeAt === item.phoneNoticeAt
+      if (!stillPending) continue
+      const employee = getBot(current.botId)
+      if (!employee) continue
+      const due = current.due ? ` (due ${current.due})` : ''
+      try {
+        await request(s.token, 'sendMessage', {
+          chat_id: s.chatId, text: telegramText(`Needs you · ${employee.name}: ${current.title}${due}`),
+        }, z.object({ message_id: z.number().int() }))
+        saveItems(readItems().map((i) => i.id === item.id ? { ...i, phoneNotice: 'sent' } : i))
+      } catch (error) {
+        console.error('will-bot: item phone notice failed', error)
+      }
+    }
   } finally {
-    if (itemNotices.get(item.id) === notice) itemNotices.delete(item.id)
+    loop.itemsRunning = false
   }
-}
-
-async function deliverItemNotice(item: Item, currentNotice: () => boolean): Promise<void> {
-  const pending = () => currentNotice() && readItems().some((i) => i.id === item.id && i.status === 'needs_you')
-  const s = await waitUntilAway(item.id, pending)
-  if (!s || !pending()) return
-  const current = readItems().find((i) => i.id === item.id)!
-  const employee = getBot(current.botId)
-  if (!employee) return
-  const due = current.due ? ` (due ${current.due})` : ''
-  await request(s.token, 'sendMessage', {
-    chat_id: s.chatId, text: telegramText(`Needs you · ${employee.name}: ${current.title}${due}`),
-  }, z.object({ message_id: z.number().int() }))
 }
