@@ -2742,3 +2742,43 @@ button.footRow:hover {
   margin-top: var(--space-2);
   color: var(--muted);
 }
+
+/* Narrow sidebar: each item is its employee's avatar; the title shows on hover. */
+@media (max-width: 899px) {
+  .needsYou {
+    padding: var(--space-2) 0;
+  }
+
+  .needsYou.wideOnly,
+  .needsYou .sectionLabel,
+  .needsYou .formError,
+  .needsYou details,
+  .needsYou > button,
+  .needsCard,
+  .needsRow > a,
+  .needsActions,
+  .needsOpen > span:last-child {
+    display: none;
+  }
+
+  .needsRow {
+    justify-content: center;
+    padding: 2px 0;
+  }
+
+  .needsOpen {
+    flex: none;
+    position: relative;
+  }
+
+  .needsOpen::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+  }
+}

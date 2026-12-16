@@ -75,7 +75,7 @@ export function NeedsYou({ bots, now, onSelect }: Props) {
     const safeLink = item.link && /^https?:\/\//i.test(item.link) ? item.link : null
     return (
       <li className="needsRow" key={item.id}>
-        <button className="needsOpen" onClick={() => onSelect(item.botId)}>
+        <button className="needsOpen" title={item.title} onClick={() => onSelect(item.botId)}>
           <Avatar id={item.botId} name={item.employee} size={26} />
           <span>
             <span className="needsTitle">{item.title}</span>
@@ -97,7 +97,7 @@ export function NeedsYou({ bots, now, onSelect }: Props) {
   }
 
   return (
-    <section className="needsYou" aria-label="Needs you">
+    <section className={needs.length ? 'needsYou' : 'needsYou wideOnly'} aria-label="Needs you">
       <h2 className="sectionLabel">Needs you</h2>
       {error && <p className="formError" role="alert">{error}</p>}
       <ul>
