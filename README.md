@@ -195,6 +195,7 @@ The full reference, covering settings, sessions, routines, safety and where data
 
 - ✅ Named employees, Chief of Staff and hiring
 - ✅ Routines with run history
+- ✅ Keeps the Mac awake for routines while plugged in
 - ✅ Routine prechecks
 - ✅ Telegram approvals and questions, only when you're away
 - ✅ Chat with the Chief and employees from Telegram

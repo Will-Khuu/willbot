@@ -70,7 +70,8 @@ export const api = {
   memory: (id: string) => call<MemoryEntry[]>(`/api/memory/${id}`),
   saveMemory: (id: string, entries: MemoryEntry[]) =>
     call<MemoryEntry[]>(`/api/memory/${id}`, { method: 'PUT', json: { entries } }),
-  routines: (botId: string) => call<RoutineWithRuns[]>(`/api/routines?botId=${encodeURIComponent(botId)}`),
+  routines: (botId: string) =>
+    call<{ routines: RoutineWithRuns[]; keepingAwake: boolean }>(`/api/routines?botId=${encodeURIComponent(botId)}`),
   createRoutine: (botId: string, input: RoutineInput) => call<Routine>('/api/routines', { method: 'POST', json: { botId, ...input } }),
   patchRoutine: (id: string, patch: Partial<RoutineInput> & { enabled?: boolean }) =>
     call<Routine>(`/api/routines/${id}`, { method: 'PATCH', json: patch }),

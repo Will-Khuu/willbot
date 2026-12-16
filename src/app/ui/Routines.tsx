@@ -305,13 +305,17 @@ function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineIn
 
 export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
   const [routines, setRoutines] = useState<RoutineWithRuns[] | null>(null)
+  const [keepingAwake, setKeepingAwake] = useState(false)
+  const showKeepAwake = keepingAwake && routines?.some((routine) => routine.enabled)
   // 'new' for the add form, a routine id while editing it.
   const [editing, setEditing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     try {
-      setRoutines(await api.routines(bot.id))
+      const result = await api.routines(bot.id)
+      setRoutines(result.routines)
+      setKeepingAwake(result.keepingAwake)
     } catch (e) {
       setError((e as Error).message)
     }
@@ -319,6 +323,7 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
 
   useEffect(() => {
     setRoutines(null)
+    setKeepingAwake(false)
     setEditing(null)
     setError(null)
   }, [bot.id])
@@ -452,6 +457,11 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
           </li>
         ))}
       </ul>
+      {showKeepAwake && (
+        <p className="mutedText">
+          While plugged in, will-bot keeps your Mac awake so routines run on time. Closing the lid still puts it to sleep.
+        </p>
+      )}
       <p className="sectionNote">Routines run while will-bot is open.</p>
     </section>
   )
