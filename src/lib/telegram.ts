@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { sendUserMessage } from './agent'
-import { getBot, listBots } from './store'
+import { getBot, listBots, readItems } from './store'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -28,6 +28,7 @@ import {
   type TelegramConfig,
   type TelegramSettings,
 } from './telegramCore'
+import type { Item } from './items'
 import type { Question } from './questions'
 
 const CONFIG_FILE = `${process.cwd()}${path.sep}data${path.sep}telegram.json`
@@ -270,14 +271,14 @@ export const presence = { isAway: userIsAway, recheckMs: 30_000 }
 // Holds a card back while the user is at the Mac, where the web card already shows.
 // Returns the pairing to send to once the card should go to the phone, or null if the
 // decision ended or the pairing changed while it waited.
-async function waitUntilAway(id: string): Promise<Snapshot | null> {
+async function waitUntilAway(id: string, pending = () => isDecisionPending(id)): Promise<Snapshot | null> {
   const s = snapshot(readConfig().config)
   if (!s || s.chatId === null) return null
-  while (isDecisionPending(id)) {
+  while (pending()) {
     // Only the lock holder can send the card, so another copy of will-bot stops waiting.
     if (isStale(s) || !holdSchedulerLock()) return null
     const sendNow = readConfig().config.cards === 'always' || await presence.isAway()
-    if (sendNow) return isDecisionPending(id) && !isStale(s) ? s : null
+    if (sendNow) return pending() && !isStale(s) ? s : null
     await new Promise((resolve) => setTimeout(resolve, presence.recheckMs))
   }
   return null
@@ -646,4 +647,30 @@ export function ensureTelegram(options?: { wake?: boolean }): void {
     }
   }
   void run()
+}
+
+const itemNotices = new Map<string, symbol>()
+
+export async function sendItemNotice(item: Item): Promise<void> {
+  if (item.status !== 'needs_you') return
+  const notice = Symbol()
+  itemNotices.set(item.id, notice)
+  try {
+    await deliverItemNotice(item, () => itemNotices.get(item.id) === notice)
+  } finally {
+    if (itemNotices.get(item.id) === notice) itemNotices.delete(item.id)
+  }
+}
+
+async function deliverItemNotice(item: Item, currentNotice: () => boolean): Promise<void> {
+  const pending = () => currentNotice() && readItems().some((i) => i.id === item.id && i.status === 'needs_you')
+  const s = await waitUntilAway(item.id, pending)
+  if (!s || !pending()) return
+  const current = readItems().find((i) => i.id === item.id)!
+  const employee = getBot(current.botId)
+  if (!employee) return
+  const due = current.due ? ` (due ${current.due})` : ''
+  await request(s.token, 'sendMessage', {
+    chat_id: s.chatId, text: telegramText(`Needs you · ${employee.name}: ${current.title}${due}`),
+  }, z.object({ message_id: z.number().int() }))
 }

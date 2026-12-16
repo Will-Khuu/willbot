@@ -12,6 +12,11 @@ export const UPDATE_ROUTINE = 'mcp__willbot__update_routine'
 export const DELETE_ROUTINE = 'mcp__willbot__delete_routine'
 export const ROUTINE_TOOLS: ReadonlySet<string> = new Set([LIST_ROUTINES, CREATE_ROUTINE, UPDATE_ROUTINE, DELETE_ROUTINE])
 
+export const TRACK_ITEM = 'mcp__willbot__track_item'
+export const UPDATE_ITEM = 'mcp__willbot__update_item'
+export const LIST_ITEMS = 'mcp__willbot__list_items'
+export const ITEM_TOOLS: ReadonlySet<string> = new Set([TRACK_ITEM, UPDATE_ITEM, LIST_ITEMS])
+
 // Claude Code's own schedulers live inside the session, which will-bot closes when idle.
 const SESSION_SCHEDULERS: ReadonlySet<string> = new Set(['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'])
 export const SESSION_SCHEDULER_REASON =
@@ -68,6 +73,9 @@ export function guardToolCall(call: ToolCall, lookup: (id: BotId) => Employee | 
   }
   if (call.toolName === MESSAGE_PHONE && call.agentId) {
     return "Only the employee the user is talking to can message the user's phone, not a subagent."
+  }
+  if (ITEM_TOOLS.has(call.toolName) && call.agentId) {
+    return 'Only the employee the user is talking to can track items, not a subagent.'
   }
   if (ROUTINE_TOOLS.has(call.toolName) && call.agentId) {
     return 'Only the employee the user is talking to can manage routines, not a subagent.'

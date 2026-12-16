@@ -56,6 +56,7 @@ const {
 } = await import('./telegram.ts')
 const store = await import('./store.ts')
 const agent = await import('./agent.ts')
+const { itemTools } = await import('./itemTools.ts')
 process.chdir(originalCwd)
 hooks.deregister()
 
@@ -75,6 +76,7 @@ globalThis.__phoneSdk = {
   query({ prompt, options }) {
     const events = new AsyncQueue()
     const session = {
+      options,
       messages: [],
       messagePhone: async (text) => {
         const tool = options.mcpServers.willbot.tools.find(([name]) => name === 'message_phone')
@@ -801,4 +803,105 @@ test('a successful 429 retry continues with the remaining chunks without repeati
   assert.equal(texts.length, 4)
   assert.equal(texts[1], texts[2])
   assert.equal(texts.filter((text) => text.startsWith('Ada:')).length, 1)
+})
+
+
+function itemTool(name, input) {
+  const tools = itemTools(store.getBot('builder'))
+  return tools.find(([toolName]) => toolName === name)[3](input)
+}
+
+async function track(status = 'needs_you', extra = {}) {
+  const result = await itemTool('track_item', { title: 'Confirm interview', status, ...extra })
+  return JSON.parse(result.content[0].text).id
+}
+
+test('new needs-you item sends one notice while away; edits and other statuses do not', async (t) => {
+  writeConfig(config())
+  const calls = network(t)
+  const id = await track('needs_you', { due: '2026-12-18' })
+  await waitFor(() => calls.some((c) => c.method === 'sendMessage'))
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
+  assert.equal(calls.find((c) => c.method === 'sendMessage').body.text,
+    'Needs you · Builder Bot: Confirm interview (due 2026-12-18)')
+  await itemTool('update_item', { id, title: 'Renamed' })
+  await track('waiting')
+  await track('doing')
+  await pause(5)
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
+})
+
+test('item notice waits at the Mac, then sends once away', async (t) => {
+  writeConfig(config())
+  const calls = network(t)
+  let away = false
+  presence.isAway = async () => away
+  await track()
+  await pause(5)
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
+  away = true
+  await waitFor(() => calls.some((c) => c.method === 'sendMessage'))
+  await pause(5)
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
+})
+
+test('item notice is cancelled if cleared while waiting at the Mac', async (t) => {
+  writeConfig(config())
+  const calls = network(t)
+  presence.isAway = async () => false
+  const id = await track()
+  await itemTool('update_item', { id, status: 'done' })
+  await pause(5)
+  presence.isAway = async () => true
+  await pause(5)
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
+})
+
+test('moving an item to needs-you follows the always rule even at the Mac', async (t) => {
+  writeConfig({ ...config(), cards: 'always' })
+  const calls = network(t)
+  presence.isAway = async () => false
+  const id = await track('doing')
+  await itemTool('update_item', { id, status: 'needs_you' })
+  await waitFor(() => calls.some((c) => c.method === 'sendMessage'))
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
+})
+
+test('rapidly leaving and returning to needs-you supersedes the earlier waiting notice', async (t) => {
+  writeConfig(config())
+  const calls = network(t)
+  let away = false
+  presence.isAway = async () => away
+  const id = await track()
+  await itemTool('update_item', { id, status: 'doing' })
+  await itemTool('update_item', { id, status: 'needs_you' })
+  away = true
+  await waitFor(() => calls.some((c) => c.method === 'sendMessage'))
+  await pause(5)
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
+})
+
+
+test('item tools require no card in the employee session and log a chat activity', async () => {
+  const bot = store.updateBot('builder', { router: false })
+  await agent.sendUserMessage(bot, 'Track open work', [], null)
+  await waitFor(() => sdkSessions.length > 0)
+  const session = sdkSessions.at(-1)
+  const guard = session.options.hooks.PreToolUse[0].hooks[0]
+  for (const name of ['track_item', 'update_item', 'list_items']) {
+    const input = {
+      hook_event_name: 'PreToolUse', tool_name: `mcp__willbot__${name}`,
+      tool_use_id: name, tool_input: {},
+    }
+    const result = await guard(input)
+    assert.equal(result.hookSpecificOutput.permissionDecision, 'allow')
+    const denied = await guard({ ...input, agent_id: 'sub' })
+    assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny')
+  }
+  session.emit({ type: 'assistant', message: { content: [{
+    type: 'tool_use', id: 'track-use', name: 'mcp__willbot__track_item',
+    input: { title: 'Confirm status', status: 'needs_you' },
+  }] } })
+  await waitFor(() => store.readChat(bot.id).items.some((item) => item.label === "Tracked 'Confirm status' · needs you"))
+  assert.equal(rt.decisions.size, 0)
 })

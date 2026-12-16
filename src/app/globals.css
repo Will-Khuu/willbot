@@ -2672,3 +2672,73 @@ button.footRow:hover {
 .markdown input[type='checkbox'] {
   margin-right: 6px;
 }
+
+.needsYou {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.needsYou ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.needsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+.needsOpen, .needsCard {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.needsOpen {
+  flex: 1;
+  min-width: 0;
+}
+
+.needsOpen:hover, .needsCard:hover {
+  background: var(--surface-hover);
+}
+
+.needsTitle, .needsDue {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.needsDue {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.needsDue.overdue {
+  color: var(--danger);
+}
+
+.needsActions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+.needsYou summary {
+  cursor: pointer;
+  margin-top: var(--space-2);
+  color: var(--muted);
+}

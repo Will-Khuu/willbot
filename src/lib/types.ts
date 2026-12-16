@@ -125,6 +125,7 @@ export type StreamEvent =
   | { type: 'item_update'; item: ChatItem }
   | { type: 'status' }
   | { type: 'routines' }
+  | { type: 'items' }
 
 export type MemoryEntry = { date: string; text: string }
 

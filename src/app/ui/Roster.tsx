@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { listTime } from '@/lib/chatlog'
 import type { BotView } from '@/lib/types'
 import type { Usage } from '@/lib/usage'
+import { NeedsYou } from './NeedsYou'
 import { Avatar } from './Avatar'
 import { Icon } from './icons'
 import { UsageMeter } from './UsageMeter'
@@ -127,6 +128,8 @@ export function Roster(props: Props) {
           autoComplete="off"
         />
       </div>
+
+      <NeedsYou bots={bots} now={now} onSelect={props.onSelect} />
 
       <ul className="employeeList">
         {shown.map((b) => {

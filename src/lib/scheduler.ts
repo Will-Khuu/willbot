@@ -1,3 +1,4 @@
+import { checkBackAfter, checkBacksDue, localToday, overdueNudgesDue } from './items'
 import { randomUUID } from 'node:crypto'
 import { save, sendMessage } from './agent'
 import { syncKeepAwake } from './keepAwake'
@@ -9,7 +10,7 @@ import {
 } from './routines'
 import { currentUsage, delegatedBy, pendingDecisions, rt } from './runtime'
 import {
-  ensureFolder, getBot, holdSchedulerLock, listBots, readRoutines, readWatch, recordRuns, saveRoutines, saveWatch,
+  ensureFolder, getBot, holdSchedulerLock, listBots, readItems, saveItems, readRoutines, readWatch, recordRuns, saveRoutines, saveWatch,
 } from './store'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
@@ -80,9 +81,13 @@ export async function tick(now: Date = new Date()): Promise<void> {
   const wanted = holdsLock && routines.some((routine) => routine.enabled)
   syncKeepAwake(wanted)
   if (!holdsLock) return
-  const owners = new Set(due(routines, now).map((r) => r.botId))
+  const items = readItems()
+  const followups = [...checkBacksDue(items, now), ...overdueNudgesDue(items, localToday(now))]
+  const owners = new Set([...due(routines, now), ...followups].map((r) => r.botId))
   if (owners.size === 0) return
-  await runDue(now, await billedBots(listBots().filter((b) => owners.has(b.id))))
+  const billed = await billedBots(listBots().filter((b) => owners.has(b.id)))
+  await runDue(now, billed)
+  runFollowups(now, billed)
 }
 
 // Synchronous from read to save, so no request or second tick interleaves, and
@@ -224,4 +229,40 @@ export function ensureScheduler(): void {
   }
   scheduler.timer.unref()
   rt.scheduler = scheduler
+}
+
+function runFollowups(now: Date, billed: ReadonlySet<BotId>): void {
+  const items = readItems()
+  const waiting = checkBacksDue(items, now)
+  const overdue = overdueNudgesDue(items, localToday(now))
+  const owners = new Set([...waiting, ...overdue].map((i) => i.botId))
+  for (const botId of owners) {
+    const bot = getBot(botId)
+    if (!bot || outcomeFor(blockersOf(bot, now, billed)) !== 'ran') continue
+    const checks = waiting.filter((i) => i.botId === botId)
+    const nudges = overdue.filter((i) => i.botId === botId)
+    const messages = [
+      ...checks.map((i) => `Follow-up on a tracked item: '${i.title}' has been waiting since ${i.updatedAt.slice(0, 10)}. `
+        + 'Check on it if you can, then update the item with update_item '
+        + '(keep it waiting, mark it done, or move it to needs_you if the user must act).'),
+      ...nudges.map((i) => `'${i.title}' was due ${i.due} and is still in progress. `
+        + 'Finish it, update the due date, or tell the user.'),
+    ]
+    const titles = [...checks, ...nudges].map((i) => i.title).join(', ')
+    try {
+      save(botId, {
+        kind: 'routine', id: randomUUID(), botId, routineId: checks[0]?.id ?? nudges[0]!.id,
+        name: `Follow-up: ${titles}`, at: now.toISOString(),
+      })
+      sendMessage(bot, messages.join('\n\n'), [], null, { fresh: true })
+      const current = readItems().map((item) => {
+        if (checks.some((i) => i.id === item.id)) return { ...item, checkBackAt: checkBackAfter(now) }
+        if (nudges.some((i) => i.id === item.id)) return { ...item, nudgedFor: item.due }
+        return item
+      })
+      saveItems(current)
+    } catch (error) {
+      console.error(`will-bot: item follow-up for ${botId} failed`, error)
+    }
+  }
 }
