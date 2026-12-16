@@ -51,6 +51,7 @@ export type LiveSession = {
   inbox: AsyncQueue<SDKUserMessage>
   state: SessionState
   phoneMode: boolean
+  phoneTurnOpen: boolean
   // The Chief's team at open time, for the guard and for attributing subagents.
   team: ReadonlySet<BotId>
   idleTimer: NodeJS.Timeout | null

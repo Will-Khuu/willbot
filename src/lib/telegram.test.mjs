@@ -565,6 +565,74 @@ async function startPhone(t) {
   return { calls, session: sdkSessions[0] }
 }
 
+function failTurn(session, error) {
+  session.emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: [error] })
+  session.emit({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+}
+
+test('a failed phone turn sends one error notice, and a later Mac failure sends nothing', async (t) => {
+  const { calls, session } = await startPhone(t)
+  const bot = store.getBot('chief')
+  const error = 'Failed to authenticate: this login reached its time limit'
+  failTurn(session, error)
+  await waitFor(() => sentTexts(calls).length === 1)
+  assert.deepEqual(sentTexts(calls), [`${bot.name}: couldn't answer: ${error}`])
+  await agent.sendUserMessage(bot, 'Mac question', [], null)
+  await waitFor(() => session.messages.length === 2)
+  failTurn(session, 'Later Mac failure')
+  await waitFor(() => store.readChat(bot.id).items.some((item) => item.text === 'Later Mac failure'))
+  assert.deepEqual(sentTexts(calls), [`${bot.name}: couldn't answer: ${error}`])
+})
+
+test('a successful phone turn without message_phone sends nothing', async (t) => {
+  const { calls, session } = await startPhone(t)
+  finish(session, 'PRIVATE ANSWER')
+  await waitFor(() => store.readChat('chief').items.some((item) => item.text === 'PRIVATE ANSWER'))
+  assert.deepEqual(sentTexts(calls), [])
+})
+
+for (const routine of [false, true]) {
+  test(`a failed ${routine ? 'routine' : 'Mac'} turn sends no phone notice`, async (t) => {
+    const calls = network(t)
+    writeConfig(config())
+    const bot = store.getBot('chief')
+    if (routine) agent.sendMessage(bot, 'routine', [], null, { fresh: true })
+    else await agent.sendUserMessage(bot, 'Mac question', [], null)
+    await waitFor(() => sdkSessions[0]?.messages.length === 1)
+    failTurn(sdkSessions[0], 'Non-phone failure')
+    await waitFor(() => store.readChat(bot.id).items.some((item) => item.text === 'Non-phone failure'))
+    assert.deepEqual(sentTexts(calls), [])
+  })
+}
+
+test('opening a session for a phone text fails with one notice', async (t) => {
+  const calls = network(t)
+  writeConfig(config())
+  t.mock.method(globalThis.__phoneSdk, 'query', () => {
+    throw new Error('Could not open session')
+  })
+  await deliver([phoneText('hello')])
+  await Promise.all(rt.sendTail.values())
+  await waitFor(() => sentTexts(calls).length === 1)
+  assert.deepEqual(sentTexts(calls), [`${store.getBot('chief').name}: couldn't answer: Could not open session`])
+})
+
+test('a stopped phone turn sends no error notice', async (t) => {
+  const { calls, session } = await startPhone(t)
+  await agent.stopBot('chief')
+  failTurn(session, 'Interrupted')
+  finish(session, 'Stopped turn settled')
+  await waitFor(() => store.readChat('chief').items.some((item) => item.text === 'Stopped turn settled'))
+  assert.deepEqual(sentTexts(calls), [])
+})
+
+test('an error result with success subtype sends a short error notice', async (t) => {
+  const { calls, session } = await startPhone(t)
+  session.emit({ type: 'result', subtype: 'success', is_error: true, result: 'x'.repeat(400) })
+  await waitFor(() => sentTexts(calls).length === 1)
+  assert.deepEqual(sentTexts(calls), [`${store.getBot('chief').name}: couldn't answer: ${'x'.repeat(299)}…`])
+})
+
 test('phone text keeps raw chat text, marks its prompt, and only the tool sends a full reply', async (t) => {
   const calls = network(t)
   const employee = store.listBots().find((bot) => bot.builtin !== 'chief')
