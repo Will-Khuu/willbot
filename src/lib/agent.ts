@@ -50,10 +50,10 @@ import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
   addExtraFolder, appendMemory, createBot, createRoutine, ensureFolder, getBot, listBots,
-  MAX_BOTS, readChat, readMemory, setSessionId, upsertChatItem,
+  MAX_BOTS, resetWatchFires, readChat, readMemory, setSessionId, upsertChatItem,
 } from './store'
 import { pickNewest, READS_FOLDER_OF, TEMPLATE_IDS, TEMPLATES, templateById, type Template } from './templates'
-import { botFolders } from './workspace'
+import { botFolders, findAttachments } from './workspace'
 import { MODELS, type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
 
 const CONNECT_WAIT_MS = 12_000
@@ -102,7 +102,8 @@ function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): 
       `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       `You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
-      `When the user asks you to text them or message their phone (for example "text me when you're done"), or a routine says to, use the ${MESSAGE_PHONE} tool. Anything else, including "message me the summary", is a reply in this chat.`,
+      `Use the ${MESSAGE_PHONE} tool when the user asks to be texted, when a routine says to, `
+        + 'or to answer a message the user sent from their phone. Never use it for unrequested progress updates.',
     )
   }
   if (opts.canRemember && bot.hire) {
@@ -311,11 +312,18 @@ function teammateTools(bot: Bot) {
     ),
     tool(
       'message_phone',
-      "Send the user a short message on their phone through Telegram. Use it only when the user asked you to (for example \"text me when you're done\") or a routine's instructions say to. Never for progress updates nobody asked for.",
-      { text: z.string().trim().min(1).max(1000).describe('The message, written for someone reading it on a phone.') },
+      'Send the user a full reply on their phone through Telegram. Use it when the user asks to be texted, '
+        + 'when a routine says to, or to answer a message the user sent from their phone. '
+        + 'Never for unrequested progress updates.',
+      { text: z.string().trim().min(1).max(12000).describe('The message, written for someone reading it on a phone.') },
       async ({ text: message }) => {
         try {
-          await sendPhoneMessage(bot.name, message)
+          const result = await sendPhoneMessage(bot.name, message)
+          if (result.error) {
+            const parts = result.sent === 1 ? 'part 1' : `parts 1–${result.sent}`
+            return fail(`Sent ${parts} of ${result.total} to the user's phone, then failed: ${result.error} `
+              + `Don't resend ${parts}.`)
+          }
         } catch (e) {
           const reason = e instanceof Error ? e.message : String(e)
           return fail(`Couldn't message the user's phone: ${reason} Tell the user in chat instead.`)
@@ -670,6 +678,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     query: q,
     inbox,
     state: initialSession,
+    phoneMode: false,
     team,
     idleTimer: null,
     model,
@@ -1003,6 +1012,37 @@ async function switchModel(live: LiveSession, model: string | undefined, signal:
 
 const usable = (live: LiveSession | undefined): live is LiveSession => live !== undefined && live.state.phase !== 'closing'
 
+export async function sendUserMessage(
+  bot: Bot,
+  message: string,
+  attachmentIds: string[],
+  model: Alias | null,
+  effort: Effort | null | undefined,
+  opts: Pick<SendOptions, 'phone'> = {},
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const billingVar = await billingOverride(bot.folder)
+  if (billingVar) {
+    return {
+      ok: false,
+      status: 412,
+      error: `${billingVar} is set in your environment or Claude Code settings, so usage would be billed to the API, not your plan. Remove it and try again.`,
+    }
+  }
+  if (bot.paused) return { ok: false, status: 409, error: `${bot.name} is paused. Hand control back first.` }
+  const owner = delegatedBy(bot.id)
+  if (owner) return { ok: false, status: 409, error: `${bot.name} is working for ${getBot(owner)?.name ?? owner}.` }
+  let attachments
+  try {
+    attachments = findAttachments(bot, attachmentIds)
+  } catch (error) {
+    return { ok: false, status: 409, error: error instanceof Error ? error.message : String(error) }
+  }
+  if (typeof attachments === 'string') return { ok: false, status: 409, error: attachments }
+  resetWatchFires(bot.id)
+  sendMessage(bot, message, attachments, model, { ...opts, effort })
+  return { ok: true }
+}
+
 async function deliver(
   botId: BotId,
   text: string,
@@ -1010,7 +1050,7 @@ async function deliver(
   pick: Alias | null,
   prior: Prior,
   signal: AbortSignal,
-  { effort, from, fresh }: SendOptions,
+  { effort, from, fresh, phone }: SendOptions,
 ): Promise<void> {
   let bot = getBot(botId)
   if (!bot || bot.paused || signal.aborted) return
@@ -1050,17 +1090,32 @@ async function deliver(
     )
     if (!usable(live) || signal.aborted) return
   }
-  const prompt = from ? teammatePrompt(getBot(from)?.name ?? from, from, text) : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
+  const phoneNote = '[The user sent this from their phone. They may not be at the Mac. '
+    + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
+    + "Don't include other work in progress unless they ask.]"
+  const backAtMac = live.phoneMode && !phone && !from && !fresh
+  const macNote = '[The user is at the Mac now. Reply in this chat, not by phone, unless they ask.]'
+  const prompt = phone ? `${phoneNote}\n\n${text}`
+    : from ? teammatePrompt(getBot(from)?.name ?? from, from, text)
+    : backAtMac ? `${macNote}\n\n${text}`
+    : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
   if (!live.push(userMessage(prompt, attachments))) {
     save(botId, { kind: 'error', id: newId(), text: "Couldn't deliver that message; please resend.", at: now() })
     return
   }
+  if (phone) live.phoneMode = true
+  else if (backAtMac) live.phoneMode = false
   dispatch(live, { type: 'pushed' })
 }
 
 // from is the teammate who sent the message, if not the user. fresh opens a
 // routine session when none is live; a live session takes the message as is.
-export type SendOptions = { effort?: Effort | null; from?: BotId; fresh?: boolean }
+export type SendOptions = {
+  effort?: Effort | null
+  from?: BotId
+  fresh?: boolean
+  phone?: true
+}
 
 // Opens the employee's session on first use; later messages join it, even
 // mid-turn. Routing happens before the message reaches the session, one
@@ -1087,6 +1142,7 @@ export function sendMessage(
     text,
     ...(attachments.length ? { attachments: [...attachments] } : {}),
     ...(from ? { from } : {}),
+    ...(opts.phone ? { phone: true as const } : {}),
     at: now(),
   })
   const ctrl = new AbortController()

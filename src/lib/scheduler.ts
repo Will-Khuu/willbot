@@ -6,7 +6,7 @@ import {
   due, lateBy, newSinceLastCheck, outcomeFor, type WatchChange, record, recordOutcome, scheduledOutcome, upcoming, WATCH_CAP_REASON,
   type Blockers, type Outcome, type Precheck, type Routine, type RoutineRun,
 } from './routines'
-import { currentUsage, delegatedBy, rt } from './runtime'
+import { currentUsage, delegatedBy, pendingDecisions, rt } from './runtime'
 import {
   ensureFolder, getBot, holdSchedulerLock, listBots, readRoutines, readWatch, recordRuns, saveRoutines, saveWatch,
 } from './store'
@@ -21,12 +21,15 @@ async function billedBots(bots: Bot[]): Promise<Set<BotId>> {
   return new Set(billed.flat())
 }
 
-function blockersOf(bot: Bot, now: Date, billed: ReadonlySet<BotId>): Blockers {
+function blockersOf(bot: Bot, now: Date, billed: ReadonlySet<BotId>, manual = false): Blockers {
+  const pendingCard = !manual && pendingDecisions().some((decision) => decision.botId === bot.id)
+  const busy = delegatedBy(bot.id) !== null || pendingCard
   return {
     billing: billed.has(bot.id),
     paused: bot.paused,
     limited: limitBlocks(currentUsage(), now.getTime() / 1000),
-    busy: delegatedBy(bot.id) !== null,
+    busy,
+    pendingCard,
   }
 }
 
@@ -193,7 +196,7 @@ export async function runNow(id: string, now: Date = new Date()): Promise<Routin
   const routine = routines.find((r) => r.id === id)
   const bot = routine && getBot(routine.botId)
   if (!routine || !bot) return null
-  const outcome = outcomeFor(blockersOf(bot, now, billed))
+  const outcome = outcomeFor(blockersOf(bot, now, billed, true))
   const updated = record(routine, outcome, now, true)
   saveRoutines(routines.map((r) => (r.id === id ? updated : r)))
   recordRuns([[id, { at: now.toISOString(), outcome, manual: true, detail: null }]])

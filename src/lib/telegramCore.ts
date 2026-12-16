@@ -12,6 +12,7 @@ export type CardMode = (typeof CARD_MODES)[number]
 
 export const TelegramConfigSchema = z.object({
   token: z.string().nullable(),
+  target: z.string().nullable().default(null),
   chatId: z.number().int().safe().nullable(),
   offset: z.number().int().nonnegative().safe(),
   detail: z.boolean(),
@@ -31,7 +32,7 @@ export type TelegramAction =
   | { action: 'forget' }
 
 export function emptyTelegramConfig(): TelegramConfig {
-  return { token: null, chatId: null, offset: 0, detail: false, cards: 'away', pairing: null, failures: 0, lockedUntil: null }
+  return { token: null, target: null, chatId: null, offset: 0, detail: false, cards: 'away', pairing: null, failures: 0, lockedUntil: null }
 }
 
 export function newPairing(now: Date): NonNullable<TelegramConfig['pairing']> {
@@ -127,4 +128,33 @@ export function recordAnswer(state: PartialAnswers, questions: Question[], qi: n
   const next = { ...state, [qi]: answer }
   if (questions.some((_, i) => !next[i])) return { kind: 'partial', state: next }
   return { kind: 'complete', answers: Object.fromEntries(questions.map((q, i) => [q.question, next[i] ?? ''])) }
+}
+
+export function matchPhoneTarget<T extends { name: string }>(
+  name: string,
+  employees: readonly T[],
+): { kind: 'found'; target: T } | { kind: 'ambiguous'; names: string[] } | { kind: 'none' } {
+  const query = name.toLowerCase()
+  const exact = employees.filter((bot) => bot.name.toLowerCase() === query)
+  if (exact.length === 1) return { kind: 'found', target: exact[0]! }
+  if (exact.length > 1) return { kind: 'ambiguous', names: exact.map((bot) => bot.name) }
+  const matches = employees.filter((bot) => bot.name.toLowerCase().startsWith(query))
+  if (matches.length === 1) return { kind: 'found', target: matches[0]! }
+  if (matches.length > 1) return { kind: 'ambiguous', names: matches.map((bot) => bot.name) }
+  return { kind: 'none' }
+}
+
+export function splitPhoneReply(text: string): string[] {
+  const chunks: string[] = []
+  const suffix = '… (open will-bot for the rest)'
+  let rest = text
+  while (rest.length > 0 && chunks.length < 4) {
+    const capped = chunks.length === 3 && rest.length > 4096
+    const limit = capped ? 4096 - suffix.length : 4096
+    let end = Math.min(limit, rest.length)
+    if (end < rest.length && /[\uD800-\uDBFF]/.test(rest[end - 1]!)) end--
+    chunks.push(rest.slice(0, end) + (capped ? suffix : ''))
+    rest = rest.slice(end)
+  }
+  return chunks
 }

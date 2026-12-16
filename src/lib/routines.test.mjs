@@ -1585,3 +1585,32 @@ test('scheduler and store persist routine history separately and clean it up', a
     assert.deepEqual(store.readRoutines().map((r) => r.id), [other.id])
   })
 })
+
+for (const ownCard of [true, false]) {
+  test(`a Chief routine ${ownCard ? 'skips for its own card' : 'runs with a background teammate card'}`, async () => {
+    const bot = store.getBot('chief')
+    const now = local(2026, 11, 18, 18)
+    const routine = store.createRoutine(bot.id, {
+      name: 'Card blocker', prompt: 'Summarize.', schedule: { kind: 'daily', time: '18:00' },
+    }, local(2026, 11, 18, 17))
+    runtime.decisions.set('card-test', {
+      kind: 'approval', botId: ownCard ? bot.id : 'other', ownerId: bot.id, resolve: () => {},
+    })
+    const before = delivered.filter((entry) => entry.botId === bot.id).length
+    try {
+      await scheduler.tick(now)
+      const outcome = store.readRunHistory(routine.id)[0].outcome
+      assert.equal(outcome, ownCard ? 'skipped_decision' : 'ran')
+      if (ownCard) assert.equal(OUTCOME_TEXT[outcome], 'Skipped: waiting for your answer on a card')
+      const sent = delivered.filter((entry) => entry.botId === bot.id).length
+      assert.equal(sent, before + (ownCard ? 0 : 1))
+      const manual = await scheduler.runNow(routine.id, now)
+      assert.equal(manual.lastOutcome, 'ran')
+      assert.equal(delivered.filter((entry) => entry.botId === bot.id).length, sent + 1)
+      assert.equal(store.readRunHistory(routine.id)[0].manual, true)
+    } finally {
+      runtime.decisions.delete('card-test')
+      store.deleteRoutine(routine.id)
+    }
+  })
+}

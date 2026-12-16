@@ -20,13 +20,30 @@ const configFile = path.join(dataDir, 'telegram.json')
 const sourceDir = new URL('.', import.meta.url).href
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === '@anthropic-ai/claude-agent-sdk') {
+      const source = `
+        export const query = (args) => globalThis.__phoneSdk.query(args)
+        export const resolveSettings = async () => ({ effective: {}, sources: [] })
+        export const filterEscalatingDefaultMode = () => ({})
+        export const createSdkMcpServer = (server) => server
+        export const tool = (...args) => args
+      `
+      return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true }
+    }
+    if (specifier === './env' && context.parentURL?.endsWith('/agent.ts')) {
+      const source = 'export const billingOverride = async () => null; export const sdkEnv = () => ({})'
+      return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true }
+    }
+    if (specifier === './macNotify' && context.parentURL?.endsWith('/agent.ts')) {
+      return { url: 'data:text/javascript,export const notifyMac = async () => {}', shortCircuit: true }
+    }
     const local = context.parentURL?.startsWith(sourceDir)
       && specifier.startsWith('./') && !path.extname(specifier)
     return nextResolve(local ? `${specifier}.ts` : specifier, context)
   },
 })
 process.chdir(tmp)
-const { awaitDecision, isDecisionPending, rt } = await import('./runtime.ts')
+const { awaitDecision, decisionTimeoutMs, isDecisionPending, rt, AsyncQueue } = await import('./runtime.ts')
 const {
   closeCard,
   configureTelegram,
@@ -37,6 +54,8 @@ const {
   sendQuestionCard,
   telegramSettings,
 } = await import('./telegram.ts')
+const store = await import('./store.ts')
+const agent = await import('./agent.ts')
 process.chdir(originalCwd)
 hooks.deregister()
 
@@ -51,6 +70,34 @@ const questions = [{
 }]
 const controllers = []
 const pendingPolls = []
+const sdkSessions = []
+globalThis.__phoneSdk = {
+  query({ prompt, options }) {
+    const events = new AsyncQueue()
+    const session = {
+      messages: [],
+      messagePhone: async (text) => {
+        const tool = options.mcpServers.willbot.tools.find(([name]) => name === 'message_phone')
+        return tool[3]({ text: tool[2].text.parse(text) })
+      },
+      emit: (event) => events.push({ session_id: 'test-session', parent_tool_use_id: null, ...event }),
+      end: () => events.close(),
+      initializationResult: async () => ({}),
+      mcpServerStatus: async () => [{ scope: 'claudeai', status: 'connected' }],
+      setPermissionMode: async () => {},
+      setModel: async () => {},
+      applyFlagSettings: async () => {},
+      interrupt: async () => ({ still_queued: [] }),
+      close: () => {},
+      [Symbol.asyncIterator]: () => events[Symbol.asyncIterator](),
+    }
+    void (async () => {
+      for await (const message of prompt) session.messages.push(message)
+    })()
+    sdkSessions.push(session)
+    return session
+  },
+}
 
 function writeConfig(value) {
   fs.writeFileSync(configFile, JSON.stringify(value))
@@ -61,7 +108,7 @@ function readConfig() {
 }
 
 async function waitFor(predicate) {
-  for (let attempt = 0; attempt < 1000; attempt++) {
+  for (let attempt = 0; attempt < 3000; attempt++) {
     if (predicate()) return
     await pause(1)
   }
@@ -106,6 +153,7 @@ function network(t, handle = () => undefined) {
         else result = {}
       }
     }
+    if (result instanceof Response) return result
     return Response.json({ ok: true, result })
   })
   return calls
@@ -126,6 +174,9 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  for (const botId of rt.sessions.keys()) await agent.closeSession(botId)
+  for (const session of sdkSessions.splice(0)) session.end()
+  await Promise.all(rt.sendTail.values())
   fs.rmSync(configFile, { force: true })
   for (const controller of controllers.splice(0)) controller.abort()
   for (const poll of pendingPolls.splice(0)) poll.resolve([])
@@ -490,4 +541,196 @@ test('a waiting card is dropped when the phone is paired again to another chat',
   await sending
   assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
   assert.equal(isDecisionPending(approval.id), true)
+})
+
+function phoneText(text, chatId = 42, updateId = 100) {
+  return { update_id: updateId, message: { message_id: updateId, chat: { id: chatId, type: 'private' },
+    ...(text === undefined ? {} : { text }) } }
+}
+
+function finish(session, text) {
+  if (text !== null) session.emit({ type: 'assistant', uuid: crypto.randomUUID(),
+    message: { content: [{ type: 'text', text }] } })
+  session.emit({ type: 'result', subtype: 'success', is_error: false, result: text ?? '' })
+  session.emit({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+}
+
+const sentTexts = (calls) => calls.filter((call) => call.method === 'sendMessage').map((call) => call.body.text)
+
+async function startPhone(t) {
+  const calls = network(t)
+  writeConfig(config())
+  await deliver([phoneText('hello')])
+  await waitFor(() => sdkSessions[0]?.messages.length === 1)
+  return { calls, session: sdkSessions[0] }
+}
+
+test('phone text keeps raw chat text, marks its prompt, and only the tool sends a full reply', async (t) => {
+  const calls = network(t)
+  const employee = store.listBots().find((bot) => bot.builtin !== 'chief')
+  writeConfig({ ...config(), target: employee.id })
+  const raw = '  hello\n '
+  await deliver([phoneText(raw)])
+  await waitFor(() => sdkSessions[0]?.messages.length === 1)
+  assert.equal(rt.sessions.has(employee.id), true)
+  const note = '[The user sent this from their phone. They may not be at the Mac. '
+    + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
+    + "Don't include other work in progress unless they ask.]"
+  assert.equal(sdkSessions[0].messages[0].message.content, `${note}\n\n${raw}`)
+  const item = store.readChat(employee.id).items.findLast((item) => item.kind === 'user')
+  assert.equal(item.text, raw)
+  assert.equal(item.phone, true)
+  const reply = '[link](https://example.com)\n\n```js\nconst x = 1\nconsole.log(x)\n```'
+  finish(sdkSessions[0], reply)
+  await waitFor(() => store.readChat(employee.id).items.some((item) => item.text === reply))
+  assert.deepEqual(sentTexts(calls), [])
+  await sdkSessions[0].messagePhone(reply)
+  assert.deepEqual(sentTexts(calls), [`${employee.name}: ${reply}`])
+})
+
+test('message_phone accepts 10,000 characters and sends three chunks with the name prefix', async (t) => {
+  const { calls, session } = await startPhone(t)
+  const reply = 'x'.repeat(10000)
+  const result = await session.messagePhone(reply)
+  assert.equal(result.isError, undefined)
+  const messages = calls.filter((call) => call.method === 'sendMessage')
+  assert.equal(messages.length, 3)
+  assert.ok(messages.every((call) => call.body.chat_id === 42 && call.body.text.length <= 4096))
+  assert.equal(messages.map((call) => call.body.text).join(''), `Chief of Staff: ${reply}`)
+  await assert.rejects(session.messagePhone('x'.repeat(12001)))
+})
+
+test('phone commands save the target, ignore other chats and blanks, and refuse photos and paused employees', async (t) => {
+  const calls = network(t)
+  writeConfig(config())
+  const employee = store.listBots().find((bot) => bot.builtin !== 'chief')
+  await deliver([phoneText('ignored', 99, 1), phoneText('  ', 42, 2), phoneText(undefined, 42, 3)])
+  assert.deepEqual(sentTexts(calls), ['Only text messages work from the phone for now.'])
+  await deliver([phoneText(`/to ${employee.name.toLowerCase()}`, 42, 4)])
+  assert.equal(readConfig().target, employee.id)
+  store.updateBot(employee.id, { paused: true })
+  await deliver([phoneText('work', 42, 5), phoneText('/who', 42, 6), phoneText('/help', 42, 7)])
+  assert.ok(sentTexts(calls).includes(`${employee.name} is paused. Hand control back first.`))
+  assert.ok(sentTexts(calls).some((text) => text.includes(`${employee.name} (paused)`)))
+  assert.ok(sentTexts(calls).some((text) => text.includes('/to <name> switches employee.')))
+  assert.equal(sdkSessions.length, 0)
+  assert.equal(readConfig().offset, 8)
+})
+
+for (const routine of [false, true]) {
+  test(`a ${routine ? 'routine' : 'Mac'} turn followed by a phone text never forwards output`, async (t) => {
+    const calls = network(t)
+    writeConfig(config())
+    const bot = store.getBot('chief')
+    if (routine) agent.sendMessage(bot, 'routine', [], null, { fresh: true })
+    else await agent.sendUserMessage(bot, 'Mac', [], null, undefined)
+    await waitFor(() => sdkSessions[0]?.messages.length === 1)
+    const session = sdkSessions[0]
+    assert.equal(store.readChat(bot.id).items.findLast((item) => item.kind === 'user').phone, undefined)
+    finish(session, 'PRIVATE MAC OR ROUTINE ANSWER')
+    await waitFor(() => store.readChat(bot.id).items.some((item) => item.text === 'PRIVATE MAC OR ROUTINE ANSWER'))
+    assert.deepEqual(sentTexts(calls), [])
+    await deliver([phoneText('phone')])
+    const phoneSession = sdkSessions.at(-1)
+    await waitFor(() => phoneSession.messages.some((item) => item.message.content.endsWith('\n\nphone')))
+    finish(phoneSession, 'phone answer')
+    await waitFor(() => store.readChat(bot.id).items.some((item) => item.text === 'phone answer'))
+    assert.deepEqual(sentTexts(calls), [])
+  })
+}
+
+test('a phone text joins a working session immediately without sending a busy notice', async (t) => {
+  const { calls, session } = await startPhone(t)
+  await deliver([phoneText('another phone text', 42, 101)])
+  await waitFor(() => session.messages.length === 2)
+  assert.ok(session.messages[1].message.content.endsWith('\n\nanother phone text'))
+  finish(session, 'combined answer')
+  await waitFor(() => store.readChat('chief').items.some((item) => item.text === 'combined answer'))
+  assert.deepEqual(sentTexts(calls), [])
+})
+
+test('decision timeout is four hours paired and ten minutes unpaired', () => {
+  writeConfig(config())
+  assert.equal(decisionTimeoutMs(), 4 * 60 * 60 * 1000)
+  writeConfig({ ...config(), chatId: null })
+  assert.equal(decisionTimeoutMs(), 10 * 60 * 1000)
+})
+
+test('a deleted target falls back to the Chief', async (t) => {
+  network(t)
+  writeConfig({ ...config(), target: 'deleted-employee' })
+  await deliver([phoneText('hello Chief')])
+  await waitFor(() => sdkSessions[0]?.messages.length === 1)
+  assert.equal(rt.sessions.has('chief'), true)
+  assert.ok(sdkSessions[0].messages[0].message.content.endsWith('\n\nhello Chief'))
+})
+
+for (const intervening of [null, { fresh: true }, { from: 'builder' }]) {
+  test(`only the first Mac message after phone gets the return note (${JSON.stringify(intervening)})`, async (t) => {
+    const { session } = await startPhone(t)
+    const bot = store.getBot('chief')
+    if (intervening) {
+      agent.sendMessage(bot, 'Background work', [], null, intervening)
+      await waitFor(() => session.messages.length === 2)
+      assert.ok(!session.messages[1].message.content.includes('The user is at the Mac now'))
+    }
+    const count = session.messages.length
+    await agent.sendUserMessage(bot, 'Mac question', [], null)
+    await waitFor(() => session.messages.length === count + 1)
+    assert.equal(session.messages[count].message.content,
+      '[The user is at the Mac now. Reply in this chat, not by phone, unless they ask.]\n\nMac question')
+    await agent.sendUserMessage(bot, 'Second Mac question', [], null)
+    await waitFor(() => session.messages.length === count + 2)
+    assert.equal(session.messages[count + 1].message.content, 'Second Mac question')
+  })
+}
+
+test('message_phone reports the first of three parts delivered when chunk two fails', async (t) => {
+  let sends = 0
+  const calls = network(t, (method) => {
+    if (method !== 'sendMessage') return
+    sends++
+    if (sends === 2) throw new Error('network unavailable')
+  })
+  writeConfig(config())
+  await deliver([phoneText('long answer')])
+  await waitFor(() => sdkSessions[0]?.messages.length === 1)
+  const result = await sdkSessions[0].messagePhone('x'.repeat(10000))
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /Sent part 1 of 3 to the user's phone, then failed:/)
+  assert.ok(result.content[0].text.includes(TELEGRAM_UNREACHABLE))
+  assert.match(result.content[0].text, /Don't resend part 1/)
+  assert.equal(sentTexts(calls).length, 2)
+})
+
+for (const retryAfter of [0, 1, 30, 31, -1, undefined]) {
+  test(`Telegram retries HTTP 429 only once with an allowed delay (${retryAfter})`, async (t) => {
+    const waits = []
+    t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
+      waits.push(ms)
+      queueMicrotask(callback)
+    })
+    const calls = network(t, () => Response.json({
+      ok: false, parameters: { retry_after: retryAfter },
+    }, { status: 429 }))
+    writeConfig(config())
+    await assert.rejects(sendPhoneMessage('Ada', 'Hello'), { message: TELEGRAM_FAILED })
+    const shouldRetry = retryAfter >= 0 && retryAfter <= 30
+    assert.equal(calls.length, shouldRetry ? 2 : 1)
+    assert.deepEqual(waits, shouldRetry ? [retryAfter * 1000] : [])
+  })
+}
+
+test('a successful 429 retry continues with the remaining chunks without repeating part one', async (t) => {
+  let sends = 0
+  const calls = network(t, () => {
+    sends++
+    if (sends === 2) return Response.json({ ok: false, parameters: { retry_after: 0 } }, { status: 429 })
+  })
+  writeConfig(config())
+  assert.deepEqual(await sendPhoneMessage('Ada', 'x'.repeat(10000)), { sent: 3, total: 3 })
+  const texts = sentTexts(calls)
+  assert.equal(texts.length, 4)
+  assert.equal(texts[1], texts[2])
+  assert.equal(texts.filter((text) => text.startsWith('Ada:')).length, 1)
 })

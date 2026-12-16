@@ -110,7 +110,7 @@ Job Scout, Application Tracker, Interview Coach and Follow-up Drafter in one req
 | --- | --- |
 | **Real Claude Code underneath.** | Employees get Claude Code's own prompt, your settings, plugins, skills, connectors and permission mode, exactly as `claude` would. |
 | **You stay in charge.** | Take over any employee at any moment. Hires, risky tool calls and unattended commands all wait for your approval. |
-| **Quiet by default.** | Your phone only buzzes when a decision needs you and you're away. |
+| **Quiet by default.** | Your phone gets decisions while you're away, answers to phone texts, and texts you or a routine requested. |
 | **Your plan, your Mac.** | It uses your Claude plan login, refuses to run on API keys by accident, and binds to 127.0.0.1. |
 
 <br/>
@@ -155,7 +155,7 @@ npm run background -- logs        # recent server output
 
 ### Connect your phone
 
-Open **Phone (Telegram)** at the bottom of the roster. Create a bot with @BotFather, paste its token, then send the pairing code to your bot. See the [guide](docs/guide.md#phone-telegram) for details.
+Open **Phone (Telegram)** at the bottom of the roster. Create a bot with @BotFather, paste its token, then send the pairing code to your bot. Text it to talk to the Chief; `/to <name>` switches employee. Employees answer phone texts with `message_phone`; chat output is never forwarded automatically. See the [guide](docs/guide.md#phone-telegram) for details.
 
 <br/>
 
@@ -197,6 +197,7 @@ The full reference, covering settings, sessions, routines, safety and where data
 - ✅ Routines with run history
 - ✅ Routine prechecks
 - ✅ Telegram approvals and questions, only when you're away
+- ✅ Chat with the Chief and employees from Telegram
 - ✅ Job-search starter pack
 - ✅ Watch routines that run only when a command's output changes
 - ⚪ A "needs you" inbox for everything waiting on you

@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import { sendUserMessage } from './agent'
+import { getBot, listBots } from './store'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -10,6 +12,8 @@ import {
   emptyTelegramConfig,
   encodeCallback,
   newPairing,
+  matchPhoneTarget,
+  splitPhoneReply,
   parseCallback,
   questionText,
   recordAnswer,
@@ -85,7 +89,9 @@ function writeConfig(config: TelegramConfig): void {
   }
 }
 
-async function request<T>(token: string, method: string, body: object, schema: z.ZodType<T>): Promise<T> {
+async function request<T>(
+  token: string, method: string, body: object, schema: z.ZodType<T>, retried = false,
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
@@ -100,8 +106,18 @@ async function request<T>(token: string, method: string, body: object, schema: z
 
   if (response.status === 401 || response.status === 404) throw new Error(TELEGRAM_BAD_TOKEN)
 
-  const envelope = z.object({ ok: z.boolean(), result: z.unknown().optional() })
+  const envelope = z.object({
+    ok: z.boolean(),
+    result: z.unknown().optional(),
+    parameters: z.object({ retry_after: z.number().int().nonnegative().optional() }).optional(),
+  })
     .safeParse(await response.json().catch(() => null))
+  const retryAfter = envelope.success ? envelope.data.parameters?.retry_after : undefined
+  const canRetry = response.status === 429 && !retried && retryAfter !== undefined && retryAfter <= 30
+  if (canRetry) {
+    await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000))
+    return request(token, method, body, schema, true)
+  }
   if (!response.ok || !envelope.success || !envelope.data.ok) throw new Error(TELEGRAM_FAILED)
 
   const result = schema.safeParse(envelope.data.result)
@@ -267,12 +283,24 @@ async function waitUntilAway(id: string): Promise<Snapshot | null> {
   return null
 }
 
-// A message an employee sends because the user asked for one. Throws when no phone is paired.
-export async function sendPhoneMessage(actorName: string, message: string): Promise<void> {
+// A partial delivery must identify the chunks already received so callers avoid duplicates.
+export async function sendPhoneMessage(
+  actorName: string, message: string,
+): Promise<{ sent: number; total: number; error?: string }> {
   const { token, chatId } = readConfig().config
   if (!token || chatId === null) throw new Error('No phone is connected to will-bot.')
-  const text = telegramText(`${actorName}: ${message}`)
-  await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
+  const chunks = splitPhoneReply(`${actorName}: ${message}`)
+  let sent = 0
+  for (const text of chunks) {
+    try {
+      await request(token, 'sendMessage', { chat_id: chatId, text }, z.object({ message_id: z.number().int() }))
+      sent++
+    } catch (error) {
+      if (sent === 0) throw error
+      return { sent, total: chunks.length, error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  return { sent, total: chunks.length }
 }
 
 export async function sendApprovalCard(
@@ -502,10 +530,50 @@ async function handleUpdate(token: string, update: Update): Promise<void> {
   const { config } = readConfig()
   const canPair = message && message.chat.type === 'private' && config.token === token
     && config.chatId === null && /^pair(?:\s|$)/i.test(message.text?.trim() ?? '')
-  if (!canPair) return
-  const result = tryPair(config, message.chat.id, message.text ?? '', new Date())
-  writeConfig(result.config)
-  await request(token, 'sendMessage', { chat_id: message.chat.id, text: result.reply }, z.unknown())
+  if (canPair) {
+    const result = tryPair(config, message.chat.id, message.text ?? '', new Date())
+    writeConfig(result.config)
+    await request(token, 'sendMessage', { chat_id: message.chat.id, text: result.reply }, z.unknown())
+    return
+  }
+  const paired = message && message.chat.type === 'private' && config.token === token
+    && config.chatId !== null && message.chat.id === config.chatId
+  if (!paired) return
+  const reply = (text: string) => request(token, 'sendMessage', { chat_id: message.chat.id, text }, z.unknown())
+  if (message.text === undefined) {
+    await reply('Only text messages work from the phone for now.')
+    return
+  }
+  const text = message.text.trim()
+  if (!text) return
+  const employees = listBots()
+  const target = (config.target ? getBot(config.target) : null) ?? employees.find((bot) => bot.builtin === 'chief')
+  if (!target) throw new Error('Chief of Staff is missing.')
+  if (text === '/who' || text === '/to') {
+    const names = employees.map((bot) => `${bot.name}${bot.paused ? ' (paused)' : ''}`)
+    await reply(`Now talking to ${target.name}.\n${names.join('\n')}`)
+    return
+  }
+  const to = /^\/to\s+(.+)$/i.exec(text)
+  if (to) {
+    const name = to[1]!.trim()
+    const match = matchPhoneTarget(name, employees)
+    if (match.kind === 'found') {
+      writeConfig({ ...readConfig().config, target: match.target.id })
+      await reply(`Now talking to ${match.target.name}.`)
+    } else if (match.kind === 'ambiguous') {
+      await reply(`${name} matches more than one employee: ${match.names.join(', ')}.`)
+    } else {
+      await reply(`No employee called ${name}.`)
+    }
+    return
+  }
+  if (text === '/start' || text === '/help') {
+    await reply(`Text me to talk to ${target.name}. /to <name> switches employee. /who shows who you're talking to.`)
+    return
+  }
+  const result = await sendUserMessage(target, message.text, [], null, undefined, { phone: true })
+  if (!result.ok) await reply(result.error)
 }
 
 function saveOffset(s: Snapshot, offset: number): void {
@@ -533,7 +601,10 @@ async function pollOnce(): Promise<number> {
     const parsed = Update.safeParse(raw)
     if (!parsed.success) {
       const id = z.object({ update_id: z.number().int().nonnegative().safe() }).safeParse(raw)
-      if (id.success) offset = Math.max(offset, id.data.update_id + 1)
+      if (id.success) {
+        offset = Math.max(offset, id.data.update_id + 1)
+        saveOffset(s, offset)
+      }
       continue
     }
     try {
@@ -543,6 +614,7 @@ async function pollOnce(): Promise<number> {
       console.error('will-bot: telegram update failed', message)
     }
     offset = Math.max(offset, parsed.data.update_id + 1)
+    saveOffset(s, offset)
   }
   saveOffset(s, offset)
   return 0
