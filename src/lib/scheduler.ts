@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { save, sendMessage } from './agent'
+import { syncKeepAwake } from './keepAwake'
 import { billingOverride } from './env'
 import { runPrecheck, type PrecheckResult } from './precheck'
 import {
@@ -74,8 +75,12 @@ function deliver(
 }
 
 export async function tick(now: Date = new Date()): Promise<void> {
-  if (!holdSchedulerLock()) return
-  const owners = new Set(due(readRoutines(), now).map((r) => r.botId))
+  const holdsLock = holdSchedulerLock()
+  const routines = holdsLock ? readRoutines() : []
+  const wanted = holdsLock && routines.some((routine) => routine.enabled)
+  syncKeepAwake(wanted)
+  if (!holdsLock) return
+  const owners = new Set(due(routines, now).map((r) => r.botId))
   if (owners.size === 0) return
   await runDue(now, await billedBots(listBots().filter((b) => owners.has(b.id))))
 }

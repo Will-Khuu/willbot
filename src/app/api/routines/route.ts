@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { error, findBot, parseBody } from '@/lib/http'
+import { keepingAwake } from '@/lib/keepAwake'
 import { RoutineInputSchema } from '@/lib/routines'
 import { ensureScheduler } from '@/lib/scheduler'
 import { createRoutine, readAllRunHistory, readRoutines } from '@/lib/store'
@@ -15,9 +16,10 @@ export function GET(req: Request) {
   const bot = findBot(botId)
   if (bot instanceof Response) return bot
   const history = readAllRunHistory()
-  return Response.json(
-    readRoutines().filter((r) => r.botId === bot.id).map((r) => ({ ...r, runs: history[r.id] ?? [] })),
-  )
+  return Response.json({
+    routines: readRoutines().filter((r) => r.botId === bot.id).map((r) => ({ ...r, runs: history[r.id] ?? [] })),
+    keepingAwake: keepingAwake(),
+  })
 }
 
 export async function POST(req: Request) {

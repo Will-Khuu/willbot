@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -99,6 +100,7 @@ type Runtime = {
   sendTail: Map<BotId, Promise<void>>
   // Teammate messages since the employee's last message from the user or a routine.
   hops: Map<BotId, number>
+  keepAwake?: { child: ChildProcess | null; lastSpawnAt: number | null; errorLogged: boolean }
   capabilities?: { at: number; ttl: number; value: Promise<Capabilities> }
   // Plan usage from the latest rate_limit_event; undefined until read from data/usage.json.
   usage?: Usage | null
@@ -141,6 +143,7 @@ export const rt: Runtime = (g.__willbotSessions ??= {
 rt.sending ??= new Map()
 rt.sendTail ??= new Map()
 rt.hops ??= new Map()
+rt.keepAwake ??= { child: null, lastSpawnAt: null, errorLogged: false }
 
 const CAPABILITIES_TTL_MS = 10 * 60 * 1000
 const CAPABILITIES_FAILURE_TTL_MS = 60 * 1000

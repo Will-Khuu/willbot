@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { registerHooks } from 'node:module'
 import { after, test } from 'node:test'
 
@@ -352,7 +353,7 @@ test('only the latest precheck detail appears inline while History stays collaps
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { transformSync } = await import('next/dist/build/swc/index.js')
   const uiUrl = new URL('../app/ui/Routines.tsx', import.meta.url).href
-  const data = { routines: [], states: 0, editing: null }
+  const data = { routines: [], states: 0, editing: null, keepingAwake: false }
   globalThis.__willbotRoutineRenderTest = data
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -364,7 +365,10 @@ test('only the latest precheck detail appears inline while History stays collaps
           export function useState(initial) {
             const data = globalThis.__willbotRoutineRenderTest;
             const index = data.states++;
-            return realUseState(index === 0 ? data.routines : index === 1 ? data.editing : initial);
+            const value = index === 0 ? data.routines
+              : index === 1 ? data.keepingAwake
+                : index === 2 ? data.editing : initial;
+            return realUseState(value);
           }`
         : specifier === './api' ? 'export const api = {}'
           : specifier === './icons' ? 'export const Icon = () => null'
@@ -425,6 +429,17 @@ test('only the latest precheck detail appears inline while History stays collaps
       assert.equal(beforeHistory.includes(WATCH_CAP_REASON), !enabled)
       assert.equal(beforeHistory.includes('New lines'), false)
       assert.ok(html.includes(`<span class="routineCommand routineDetail">New lines\n${WATCH_CAP_REASON}</span>`))
+    }
+    for (const enabled of [false, true]) {
+      for (const keepingAwake of [false, true]) {
+        data.states = 0
+        data.keepingAwake = keepingAwake
+        data.routines = [{ ...routine({ enabled }), runs: [] }]
+        const html = renderToStaticMarkup(React.createElement(Routines, { bot: { id: 'research' }, rev: 0 }))
+        const showNote = enabled && keepingAwake
+        assert.equal(html.includes('While plugged in, will-bot keeps your Mac awake'), showNote)
+        assert.equal(html.includes('Closing the lid still puts it to sleep.'), showNote)
+      }
     }
     for (const precheck of [null, { command: 'cat checks', timeoutSec: 30, mode: 'watch' }]) {
       data.states = 0
@@ -585,6 +600,14 @@ try {
   store = await import('./store.ts')
   scheduler = await import('./scheduler.ts')
   runtime = (await import('./runtime.ts')).rt
+  const { keepAwakeDeps } = await import('./keepAwake.ts')
+  keepAwakeDeps.spawn = () => Object.assign(new EventEmitter(), {
+    pid: 12345, killed: false, exitCode: null, signalCode: null,
+    kill() {
+      this.killed = true
+      return true
+    },
+  })
   initialSession = (await import('./session.ts')).initialSession
   const tools = await import('./routineTools.ts')
   routineTools = tools.routineTools
@@ -1614,3 +1637,47 @@ for (const ownCard of [true, false]) {
     }
   })
 }
+
+
+test('scheduler keeps awake only with an enabled routine and the scheduler lock', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+  Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+  const previous = store.readRoutines()
+  const now = local(2026, 11, 18, 12)
+  const lock = path.join(dataRoot, 'data/scheduler.lock')
+  try {
+    store.saveRoutines([])
+    const r = store.createRoutine('research', {
+      name: 'Keep awake', prompt: 'Check in.', schedule: { kind: 'daily', time: '18:00' },
+    }, now)
+    assert.ok(runtime.keepAwake.child)
+    runtime.keepAwake.child = null
+    runtime.keepAwake.lastSpawnAt = null
+    await scheduler.tick(now)
+    const child = runtime.keepAwake.child
+    assert.ok(child)
+    store.updateRoutine(r.id, { enabled: false }, now)
+    assert.equal(child.killed, true)
+    assert.equal(runtime.keepAwake.child, null)
+    await scheduler.tick(now)
+    assert.equal(runtime.keepAwake.child, null)
+    store.updateRoutine(r.id, { enabled: true }, now)
+    const ownerChild = runtime.keepAwake.child
+    fs.writeFileSync(lock, String(process.ppid))
+    await scheduler.tick(now)
+    assert.equal(ownerChild.killed, true)
+    assert.equal(runtime.keepAwake.child, null)
+    store.updateRoutine(r.id, { name: 'Second server edit' }, now)
+    assert.equal(runtime.keepAwake.child, null)
+    fs.writeFileSync(lock, String(process.pid))
+    await scheduler.tick(now)
+    const finalChild = runtime.keepAwake.child
+    assert.ok(finalChild)
+    store.deleteRoutine(r.id)
+    assert.equal(finalChild.killed, true)
+  } finally {
+    fs.writeFileSync(lock, String(process.pid))
+    store.saveRoutines(previous)
+    Object.defineProperty(process, 'platform', platform)
+  }
+})

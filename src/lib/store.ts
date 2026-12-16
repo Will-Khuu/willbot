@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { syncKeepAwake } from './keepAwake'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
 import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
@@ -255,6 +256,8 @@ export function readRoutines(): Routine[] {
 
 export function saveRoutines(routines: Routine[]): void {
   writeAtomic(ROUTINES_FILE, JSON.stringify(routines, null, 2) + '\n')
+  const wanted = holdSchedulerLock() && routines.some((routine) => routine.enabled)
+  syncKeepAwake(wanted)
 }
 
 function readRunHistoryFile(): Record<string, RoutineRun[]> {
