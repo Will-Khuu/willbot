@@ -827,8 +827,6 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       if (start !== 'routine' && outgrown(context) && readChat(bot.id).sessionId !== null) {
         setSessionId(bot.id, null)
         dispatch(live, { type: 'edited' })
-        const k = Math.round(context / 1000)
-        activity(bot.id, `This conversation reached ${k}k tokens, so the next message starts a new one. The earlier chat stays searchable.`)
       }
       // stopBot already said "Stopped."
       if (stopped && msg.is_error) {
