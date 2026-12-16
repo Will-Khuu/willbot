@@ -146,6 +146,10 @@ export function App() {
         void refreshUsage()
         return
       }
+      if (e.type === 'items') {
+        void refreshBots()
+        return
+      }
       if (e.type === 'routines') {
         setRoutinesRev((n) => n + 1)
         void refreshBots()

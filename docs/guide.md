@@ -110,6 +110,26 @@ Each route shows as one muted line under your message, for example "Opus · feat
 
 When an employee keeps a todo list with Claude Code's TodoWrite or TaskCreate and TaskUpdate tools, the list shows above the composer with a done count, for example "Tasks 3/7". Each task is marked done, in progress or pending. Only the employee's own list shows, not its subagents'. The list hides when it is empty, or when every task is done and the employee is idle. The chat file keeps the latest list for each Claude Code session. The tool calls themselves no longer show as activity lines.
 
+## Needs you
+
+The roster starts with **Needs you** when there are open decisions or tracked items. Approval and question
+cards come first; select one to open the employee's chat. Items waiting on you follow, with overdue items
+first, then due dates, then newest. The first eight show initially; **+ n more** expands the list.
+**Done** completes an item and **Dismiss** drops it. **Waiting on others** starts collapsed.
+
+Employees track decisions and actions as `needs_you`, outside replies as `waiting`, and promised work as
+`doing`. Finished items become `done` or `dropped`. Ask the employee to change a title or due date.
+There can be up to 300 open items, with at most 60 per employee. Closed items are kept for 30 days.
+
+Waiting items get a check-back after three days, then every three days while still waiting. Overdue work
+in progress gets one nudge per due date. Follow-ups use the same pause, billing, usage, busy and pending-card
+checks as routines; blocked follow-ups wait for the next tick. Several items for one employee share one message.
+Items waiting on you never start a run.
+
+New items waiting on you, including items moved to `needs_you`, reach Telegram once you leave the Mac.
+The phone's **Always** card setting sends them immediately. Clearing an item before delivery cancels the
+notice. Updates, other statuses and follow-ups do not send phone notices.
+
 ## Routines
 
 A routine is a saved message that will-bot sends to an employee on a schedule. Add one in the details panel with a name, what it should do, and a schedule.
@@ -172,6 +192,7 @@ Everything is plain files under `./data`:
 - `data/memory/<id>.md` holds each employee's memory, one `- YYYY-MM-DD: note` line per entry. You can edit it in the details panel, and employees add to it with their `remember` tool.
 - `data/workspaces/<id>/` is each employee's default working folder.
 - `data/usage.json` holds the last plan usage, so a restart still shows it.
+- `data/items.json` holds tracked items, due dates and follow-up bookkeeping.
 - `data/routines.json` holds every routine with its schedule, precheck, next run and last outcome.
 - `data/routine-watch.json` holds each watch routine's last output.
 - `data/routine-runs.json` holds each routine's last 20 runs.

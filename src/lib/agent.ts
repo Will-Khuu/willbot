@@ -25,7 +25,8 @@ import { isImageMime, promptText, type Attachment } from './context'
 import { contextTokens, outgrown } from './contextSize'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
-import { actorOf, guardToolCall, HIRE, isDelegation, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
+import { actorOf, guardToolCall, HIRE, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
+import { itemTools, ITEM_ACTIVITY } from './itemTools'
 import { plansDir, readFileInside } from './folders'
 import { notifyMac } from './macNotify'
 import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
@@ -101,6 +102,7 @@ function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): 
     lines.push(
       `When the user tells you a durable fact or preference, save it with the ${REMEMBER} tool. Remember key decisions, names, paths and numbers too: memory survives when Claude Code compacts this conversation.`,
       `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
+      "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       `You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
       `Use the ${MESSAGE_PHONE} tool when the user asks to be texted, when a routine says to, `
@@ -274,6 +276,7 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm)
       ...(bot.hire ? [hire] : []),
       ...teammateTools(bot),
       ...routineTools(bot, team, confirm),
+      ...itemTools(bot),
     ],
   })
 }
@@ -404,6 +407,7 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   [LIST_TEAMMATES]: () => 'Listed teammates',
   [MESSAGE_PHONE]: (i) => `Messaged your phone: ${short(str(i, 'text'), 60)}`,
   ...ROUTINE_ACTIVITY,
+  ...ITEM_ACTIVITY,
 }
 
 // mcp__claude_ai_Google_Drive__search_files -> "Google Drive: search_files"
@@ -567,7 +571,9 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     // twice. Routines need no card: the user asks employees to automate things.
     // Teammate messages need none either; the hop limit bounds them. Nor does a
     // message to the user's own phone, which they asked for.
-    if (call.toolName === HIRE || ROUTINE_TOOLS.has(call.toolName) || call.toolName === MESSAGE_TEAMMATE || call.toolName === MESSAGE_PHONE || call.toolName === LIST_TEAMMATES) {
+    const noCard = call.toolName === HIRE || ROUTINE_TOOLS.has(call.toolName) || ITEM_TOOLS.has(call.toolName)
+      || call.toolName === MESSAGE_TEAMMATE || call.toolName === MESSAGE_PHONE || call.toolName === LIST_TEAMMATES
+    if (noCard) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
     }
     return {}
@@ -777,6 +783,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
             dispatch(live, { type: 'delegated', toolUseId: block.id, botId: target })
             handoffs.set(block.id, { target, task: str(input, 'description') || short(str(input, 'prompt')) })
           }
+          if (block.name === UPDATE_ITEM) continue
           const item = activity(speaker, activityLabel(block.name, input, nameOf), { input: detailInput(block.name, input) })
           toolActivity.set(block.id, item)
         }

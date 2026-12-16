@@ -45,6 +45,8 @@ will-bot is a chat app on your Mac for a small team of AI employees. A Chief of 
 
 ## Features
 
+A **Needs you** inbox gathers decisions and tracked work, with automatic follow-ups on outside replies and overdue work.
+
 <table>
 <tr>
 <td align="center" width="33%">
@@ -201,7 +203,7 @@ The full reference, covering settings, sessions, routines, safety and where data
 - ✅ Chat with the Chief and employees from Telegram
 - ✅ Job-search starter pack
 - ✅ Watch routines that run only when a command's output changes
-- ⚪ A "needs you" inbox for everything waiting on you
+- ✅ Needs-you inbox
 - ⚪ Nightly memory tidy-up
 - ⚪ Read-only look-around suggestions
 

@@ -112,6 +112,9 @@ type Runtime = {
     tick: () => Promise<number>
     failures: number
     generation: number
+    itemTimer?: NodeJS.Timeout
+    itemTick?: () => Promise<void>
+    itemsRunning?: boolean
     cards: Map<string, TelegramCard>
   }
 }

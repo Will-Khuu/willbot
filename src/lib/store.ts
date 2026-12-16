@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { publish } from './runtime'
+import { assertItemCaps, ItemsFileSchema, newItem, patchItem, prune, type Item, type ItemInput, type ItemPatch } from './items'
 import { syncKeepAwake } from './keepAwake'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
@@ -25,6 +27,7 @@ const DATA_DIR = `${process.cwd()}${path.sep}data`
 const dataPath = (...parts: string[]): string => [DATA_DIR, ...parts].join(path.sep)
 const BOTS_FILE = dataPath('bots.json')
 const USAGE_FILE = dataPath('usage.json')
+const ITEMS_FILE = dataPath('items.json')
 const ROUTINES_FILE = dataPath('routines.json')
 const RUN_HISTORY_FILE = dataPath('routine-runs.json')
 const WATCH_FILE = dataPath('routine-watch.json')
@@ -158,6 +161,7 @@ export function addExtraFolder(botId: BotId, folder: string): Bot | null {
 
 // The working folder is left on disk: it may hold files the user still wants.
 export function deleteBot(id: BotId): void {
+  saveItems(readItems().filter((item) => item.botId !== id))
   saveBots(listBots().filter((b) => b.id !== id))
   fs.rmSync(chatFile(id), { force: true })
   fs.rmSync(memoryFile(id), { force: true })
@@ -390,4 +394,45 @@ export function holdSchedulerLock(): boolean {
   if (Number.isInteger(holder) && holder > 0 && alive(holder)) return false
   writeAtomic(SCHEDULER_LOCK, `${process.pid}\n`)
   return true
+}
+
+export function readItems(): Item[] {
+  const raw = readText(ITEMS_FILE)
+  return raw === null ? [] : ItemsFileSchema.parse(JSON.parse(raw))
+}
+
+export function listItems(): Item[] {
+  return readItems()
+}
+
+export function saveItems(items: Item[]): void {
+  const next = prune(ItemsFileSchema.parse(items), new Date())
+  assertItemCaps(next)
+  writeAtomic(ITEMS_FILE, JSON.stringify(next, null, 2) + '\n')
+  for (const bot of listBots()) publish(bot.id, { type: 'items' })
+}
+
+export function createItem(botId: BotId, input: ItemInput): Item {
+  const item = newItem(botId, input, new Date())
+  saveItems([...readItems(), item])
+  return item
+}
+
+export function updateItem(id: string, patch: ItemPatch, by: 'user' | BotId): Item | null {
+  const items = readItems()
+  const item = items.find((i) => i.id === id)
+  if (!item || !getBot(item.botId)) return null
+  if (by !== 'user' && by !== item.botId) throw new Error('You can change only your own items.')
+  const updated = patchItem(item, patch, new Date())
+  saveItems(items.map((i) => i.id === id ? updated : i))
+  const verb = by === 'user' ? 'You marked' : 'Marked'
+  const changed = by === 'user' ? 'You changed' : 'Changed'
+  const label = patch.status ? `${verb} '${updated.title}' ${patch.status.replace('_', ' ')}`
+    : `${changed} '${updated.title}'`
+  const activity: ChatItem = {
+    kind: 'activity', id: randomUUID(), botId: item.botId, label, at: updated.updatedAt,
+  }
+  upsertChatItem(item.botId, activity)
+  publish(item.botId, { type: 'item', item: activity })
+  return updated
 }
