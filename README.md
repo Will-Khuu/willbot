@@ -28,6 +28,8 @@ will-bot is a chat app on your Mac for a small team of AI employees. A Chief of 
 
 **Chat. Approve. Automate.**
 
+![will-bot's sidebar of employees beside an empty chat with one of them](docs/images/will-bot.png)
+
 | 1. Hire | 2. Hand out work | 3. Step away |
 | --- | --- | --- |
 | Dr Egg designs a new employee with a name, job and model, and you approve the hire. | Message an employee or the Chief. They work in real Claude Code sessions, in their own folders. | Routines keep running. Approvals and questions reach your phone, and employees text you when you ask. |
