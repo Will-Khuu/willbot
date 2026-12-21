@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  CLASSIFICATION_SCHEMA,
   aliasOf,
   classifierPrompt,
   decideRoute,
@@ -139,6 +140,10 @@ test('parses classifier output and rejects bad output', () => {
   assert.equal(parseClassification({ reason: 'x' }), null)
   assert.equal(parseClassification(undefined), null)
   assert.equal(parseClassification('feature'), null)
+})
+
+test('the classifier schema accepts a reason of any length', () => {
+  assert.equal(CLASSIFICATION_SCHEMA.properties.reason.maxLength, undefined)
 })
 
 test('the classifier reads only the start of a long message', () => {
