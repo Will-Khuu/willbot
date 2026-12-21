@@ -73,7 +73,9 @@ export const CLASSIFICATION_SCHEMA = {
   type: 'object',
   properties: {
     kind: { type: 'string', enum: [...TASK_KINDS] },
-    reason: { type: 'string', maxLength: 80, description: 'A few words on what the task is.' },
+    // No maxLength: an over-long answer fails the schema, and with maxTurns 1 the
+    // classifier has no turn left to retry. parseClassification cuts it to 80.
+    reason: { type: 'string', description: 'A few words on what the task is.' },
   },
   required: ['kind', 'reason'],
   additionalProperties: false,
