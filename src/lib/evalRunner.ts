@@ -9,6 +9,7 @@ import {
   REPLY_MAX, startRun, testPrompt, type ToolUse,
 } from './evals'
 import { noteRateLimit } from './runtime'
+import { listPlaybooks, skillDir } from './skill'
 import { ensureFolder, getBot, readEvals, readHandbook, updateEvals } from './store'
 import type { Bot, BotId, EvalResult, EvalTest, Grade } from './types'
 
@@ -20,19 +21,6 @@ const running: Set<BotId> = (g.__willbotEvalRuns ??= new Set())
 
 export function isRunning(botId: BotId): boolean {
   return running.has(botId)
-}
-
-// Plain string joins, like store.ts, keep employee folders out of Turbopack's build.
-function skillDir(bot: Bot): string {
-  return `${bot.folder}/.claude/skills/playbooks`
-}
-
-export function listPlaybooks(bot: Bot): string[] {
-  try {
-    return fs.readdirSync(`${skillDir(bot)}/playbooks`).filter((f) => f.endsWith('.md')).sort()
-  } catch {
-    return []
-  }
 }
 
 function playbooksVersion(bot: Bot): string | null {

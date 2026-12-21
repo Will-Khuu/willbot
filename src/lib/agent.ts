@@ -21,6 +21,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import { lastLine, searchChat } from './chatlog'
 import { classify } from './classify'
+import { learningTools } from './learning'
 import { isImageMime, promptText, type Attachment } from './context'
 import { contextTokens, outgrown } from './contextSize'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
@@ -104,6 +105,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
   if (opts.canRemember) {
     lines.push(
       `When the user tells you a durable fact or preference, save it with the ${REMEMBER} tool. Set about_user to true for a fact about the user themself (their background, goals, or a rule for all their work); it goes into the team handbook so every employee learns it. Remember key decisions, names, paths and numbers too: memory survives when Claude Code compacts this conversation.`,
+      'When the user corrects you (says you got something wrong or wanted it done differently), call log_correction once with the original request, what you did, what they wanted, the playbook that should have handled it and the playbook fix you suggest, then fix the work.',
       `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
       "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
@@ -284,6 +286,7 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm)
       ...teammateTools(bot),
       ...routineTools(bot, team, confirm),
       ...itemTools(bot),
+      ...learningTools(bot),
     ],
   })
 }
@@ -413,6 +416,8 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,
   [LIST_TEAMMATES]: () => 'Listed teammates',
   [MESSAGE_PHONE]: (i) => `Messaged your phone: ${short(str(i, 'text'), 60)}`,
+  mcp__willbot__log_correction: (i) => `Logged a correction: ${short(str(i, 'wanted'), 60)}`,
+  mcp__willbot__run_my_tests: () => 'Ran its saved tests',
   ...ROUTINE_ACTIVITY,
   ...ITEM_ACTIVITY,
 }

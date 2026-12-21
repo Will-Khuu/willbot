@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { addTest, removeTest } from '@/lib/evals'
-import { evalsState, listPlaybooks } from '@/lib/evalRunner'
+import { evalsState } from '@/lib/evalRunner'
+import { listPlaybooks } from '@/lib/skill'
 import { error, findBot, parseBody, type BotParams } from '@/lib/http'
 import { updateEvals } from '@/lib/store'
 
