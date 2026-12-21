@@ -264,6 +264,9 @@ type Props = {
   onDetails: () => void
 }
 
+// How close to the bottom still counts as reading the latest message.
+const BOTTOM_SLACK_PX = 80
+
 export function ChatPane(props: Props) {
   const { bot, bots, items, working, blocked, limit } = props
   const [dropped, setDropped] = useState<{ files: File[]; n: number } | null>(null)
@@ -273,10 +276,19 @@ export function ChatPane(props: Props) {
   const tasks = items.findLast((i): i is TasksItem => i.kind === 'tasks')
   const today = new Date(props.now)
 
+  // Follow new steps only while the reader is at the bottom, so scrolling up
+  // to read earlier work isn't undone by the next step. Opening a chat or
+  // sending a message always goes to the bottom.
+  const atBottom = useRef(true)
+  const last = items.at(-1)
+  const sentByUser = last?.kind === 'user' && !last.from && !last.phone
+  useEffect(() => {
+    atBottom.current = true
+  }, [bot.id])
   useEffect(() => {
     const el = scroller.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [items.length, working])
+    if (el && (atBottom.current || sentByUser)) el.scrollTop = el.scrollHeight
+  }, [bot.id, items.length, working, sentByUser])
 
   // Like Claude Code, a message sent mid-turn joins the session's queue. Only
   // an employee working inside another's session cannot take messages.
@@ -352,7 +364,15 @@ export function ChatPane(props: Props) {
         </div>
       )}
 
-      <div className="messages" ref={scroller} aria-live="polite">
+      <div
+        className="messages"
+        ref={scroller}
+        aria-live="polite"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK_PX
+        }}
+      >
         <div className="messagesInner">
           {items.length === 0 && !props.loading && (
             <div className="emptyChat">
