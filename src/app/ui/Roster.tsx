@@ -39,6 +39,9 @@ function preview(b: BotView, nameOf: (id: string) => string): { text: string; to
   return { text: last.text, tone: 'idle' }
 }
 
+// Hidden while William adds every employee himself (docs/company-rollout.md). Set to true to bring it back.
+const SHOW_NEW_EMPLOYEE = false
+
 export function Roster(props: Props) {
   const { bots, selectedId, usage, now, isUnread } = props
   const [creating, setCreating] = useState(false)
@@ -70,18 +73,20 @@ export function Roster(props: Props) {
   return (
     <nav className="sidebar" aria-label="Employees">
       <div className="sidebarHead">
-        <button
-          className="iconButton"
-          aria-label={creating ? 'Cancel new employee' : 'New employee'}
-          data-tip={creating ? 'Cancel' : 'New employee'}
-          aria-expanded={creating}
-          onClick={() => setCreating((c) => !c)}
-        >
-          <Icon name={creating ? 'close' : 'plus'} />
-        </button>
+        {SHOW_NEW_EMPLOYEE && (
+          <button
+            className="iconButton"
+            aria-label={creating ? 'Cancel new employee' : 'New employee'}
+            data-tip={creating ? 'Cancel' : 'New employee'}
+            aria-expanded={creating}
+            onClick={() => setCreating((c) => !c)}
+          >
+            <Icon name={creating ? 'close' : 'plus'} />
+          </button>
+        )}
       </div>
 
-      {creating && (
+      {SHOW_NEW_EMPLOYEE && creating && (
         <form className="createForm" onSubmit={submit}>
           <label className="fieldLabel" htmlFor="new-bot-name">
             Name
