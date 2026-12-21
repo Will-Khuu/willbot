@@ -106,6 +106,12 @@ Tests check an employee's playbooks skill (`.claude/skills/playbooks/` in its wo
 
 **Run history** shows each run's pass count, the playbooks skill's git commit, its cost and its time, so you can see whether a playbook edit made the employee better or worse. Click a run for each test's result and reply. A run cut off by a restart shows as interrupted.
 
+## Corrections and reviews
+
+When you correct an employee, it calls `log_correction`. The correction goes into `corrections.md` in its working folder: the request, what it did, what you wanted, the playbook it belongs to and the playbook fix it suggests. If the playbook is one of its own, the correction is also saved as a test, with what you wanted as the pass criteria.
+
+An employee can run its own tests with `run_my_tests`. A weekly review routine uses it, reads the week's corrections, and writes `reviews/<date>.md` in the working folder with a scorecard, failures by cause, and suggested playbook edits. Employees never edit their playbooks themselves; you paste in the edits you agree with.
+
 ## Model router
 
 A router employee picks its model for each message from your pstack role table, so one file drives both Claude Code and will-bot.
@@ -203,6 +209,7 @@ Everything is plain files under `./data`:
 - `data/chats/<id>.json` holds each transcript and the Claude Code session id used to resume it.
 - `data/memory/<id>.md` holds each employee's memory, one `- YYYY-MM-DD: note` line per entry. You can edit it in the details panel, and employees add to it with their `remember` tool.
 - `data/handbook.json` holds every version of the team handbook, up to the last 200.
+- `corrections.md` and `reviews/` in an employee's working folder hold its logged corrections and weekly reviews.
 - `data/evals/<id>.json` holds each employee's tests and its last 50 test runs. It sits outside the working folder, so the employee cannot read the expected answers.
 - `data/workspaces/<id>/` is each employee's default working folder.
 - `data/usage.json` holds the last plan usage, so a restart still shows it.
