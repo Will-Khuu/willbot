@@ -90,7 +90,7 @@ const PLUGIN_RULE = [
   '- Check it loaded: `claude plugin list` in that folder shows it. Then tell the user to press Restart session on that employee.',
 ]
 
-function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): string {
+export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): string {
   const memory = readMemory(bot.id)
   const lines = [
     `You are ${bot.name}, one employee in will-bot; the user talks to you through its chat UI.`,

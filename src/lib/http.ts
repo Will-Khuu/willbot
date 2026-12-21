@@ -25,3 +25,4 @@ export function findBot(id: string): Bot | Response {
 }
 
 export type IdParams = { params: Promise<{ id: string }> }
+export type BotParams = { params: Promise<{ botId: string }> }

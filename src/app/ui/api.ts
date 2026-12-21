@@ -1,5 +1,6 @@
 import type { FileHit, Upload } from '@/lib/context'
-import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, Handbook, HandbookVersion, MemoryEntry, Model } from '@/lib/types'
+import type { EvalTestInput } from '@/lib/evals'
+import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model } from '@/lib/types'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
@@ -26,6 +27,9 @@ async function errorText(res: Response): Promise<string> {
 
 // versions are newest first.
 export type HandbookState = { current: Handbook; versions: HandbookVersion[] }
+
+// runs are newest first; playbooks are the file names in the employee's playbooks skill.
+export type EvalsState = EvalFile & { running: boolean; playbooks: string[] }
 
 export const api = {
   telegram: () => call<TelegramSettings & { unreadable: boolean }>('/api/telegram'),
@@ -83,6 +87,11 @@ export const api = {
     call<Routine>(`/api/routines/${id}`, { method: 'PATCH', json: patch }),
   deleteRoutine: (id: string) => call<null>(`/api/routines/${id}`, { method: 'DELETE' }),
   runRoutine: (id: string) => call<Routine>(`/api/routines/${id}/run`, { method: 'POST' }),
+  evals: (botId: string) => call<EvalsState>(`/api/evals/${botId}`),
+  addEvalTest: (botId: string, input: EvalTestInput) => call<EvalFile>(`/api/evals/${botId}`, { method: 'POST', json: input }),
+  deleteEvalTest: (botId: string, testId: string) =>
+    call<EvalFile>(`/api/evals/${botId}?testId=${encodeURIComponent(testId)}`, { method: 'DELETE' }),
+  runEvals: (botId: string) => call<{ ok: true }>(`/api/evals/${botId}/run`, { method: 'POST' }),
 }
 
 function base64Of(file: File): Promise<string> {

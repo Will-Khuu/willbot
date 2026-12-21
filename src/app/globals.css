@@ -2143,6 +2143,52 @@ button.footRow:hover {
   border-bottom: 1px solid var(--hairline);
 }
 
+/* Tests: reuses the memory list, routine history and handbook history styles. */
+
+.testInput {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.testResult {
+  display: flex;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.testMark {
+  flex: none;
+  font-weight: 600;
+}
+
+.testMark.pass {
+  color: var(--success);
+}
+
+.testMark.fail {
+  color: var(--danger);
+}
+
+.testHistory,
+.testReply {
+  margin-left: 0;
+}
+
+.testRun {
+  display: flex;
+  flex-direction: column;
+}
+
+.testRunLine {
+  padding: 0;
+  text-align: left;
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
 .memoryText {
   font-size: var(--text-base);
 }

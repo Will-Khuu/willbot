@@ -7,16 +7,19 @@ import { assertItemCaps, ItemsFileSchema, newItem, patchItem, prune, type Item, 
 import { syncKeepAwake } from './keepAwake'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { addVersion, currentHandbook, restoreVersion } from './handbook'
+import { EMPTY_EVAL_FILE } from './evals'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
 import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
 import {
   BotsFileSchema,
   ChatSchema,
+  EvalFileSchema,
   HandbookFileSchema,
   type Bot,
   type BotId,
   type Chat,
   type ChatItem,
+  type EvalFile,
   type Handbook,
   type HandbookVersion,
   type MemoryEntry,
@@ -170,6 +173,7 @@ export function deleteBot(id: BotId): void {
   saveBots(listBots().filter((b) => b.id !== id))
   fs.rmSync(chatFile(id), { force: true })
   fs.rmSync(memoryFile(id), { force: true })
+  fs.rmSync(evalsFile(id), { force: true })
   const routines = readRoutines()
   const removed = routines.filter((r) => r.botId === id)
   if (removed.length) {
@@ -278,6 +282,33 @@ export function appendAboutMe(note: string, by: string): void {
   const text = oneLine(note)
   if (current.aboutMe.some((e) => oneLine(e.text).toLowerCase() === text.toLowerCase())) return
   saveHandbook({ howWeWork: current.howWeWork, aboutMe: [...current.aboutMe, { date: today(), text }] }, by)
+}
+
+// Outside the employee's working folder, so it cannot read the expected answers.
+function evalsFile(id: BotId): string {
+  return dataPath('evals', `${id}.json`)
+}
+
+function loadEvals(id: BotId): EvalFile {
+  const raw = readText(evalsFile(id))
+  return raw === null ? EMPTY_EVAL_FILE : EvalFileSchema.parse(JSON.parse(raw))
+}
+
+// Display falls back to no tests when the file is unreadable; changes load
+// strictly instead, so they never overwrite the tests and runs it holds.
+export function readEvals(id: BotId): EvalFile {
+  try {
+    return loadEvals(id)
+  } catch (e) {
+    console.error(`will-bot: failed to read the tests for ${id}`, e)
+    return EMPTY_EVAL_FILE
+  }
+}
+
+export function updateEvals(id: BotId, change: (file: EvalFile) => EvalFile): EvalFile {
+  const next = change(loadEvals(id))
+  writeAtomic(evalsFile(id), JSON.stringify(next, null, 2) + '\n')
+  return next
 }
 
 // The default folder is created on first use; a folder the user chose must already exist.

@@ -152,3 +152,45 @@ export type ModelCatalog = Partial<Record<NonNullable<Model> | 'fable' | 'defaul
 // onlyFor is empty when the plugin loads for every employee.
 export type PluginInfo = { name: string; onlyFor: BotId[] }
 export type Capabilities = { plugins: PluginInfo[]; skills: string[]; connectors: Connector[]; models: ModelCatalog } | { error: string }
+
+// Saved tests for an employee's playbooks. expectPlaybook is a file name in
+// playbooks/ ("tracker-lookup.md"), or null when the employee should answer
+// directly with no playbook.
+export const EvalTestSchema = z.object({
+  id: z.string(),
+  input: z.string(),
+  expectPlaybook: z.string().nullable(),
+  lookFor: z.string(),
+  createdAt: z.string(),
+})
+export type EvalTest = z.infer<typeof EvalTestSchema>
+export const GradeSchema = z.object({ pass: z.boolean(), reason: z.string() })
+export type Grade = z.infer<typeof GradeSchema>
+export const EvalResultSchema = z.object({
+  testId: z.string(),
+  input: z.string(),
+  expectPlaybook: z.string().nullable(),
+  // Playbook files the employee Read, in order.
+  opened: z.array(z.string()),
+  routed: z.boolean(),
+  grade: GradeSchema.nullable(),
+  pass: z.boolean(),
+  reply: z.string(),
+  costUsd: z.number(),
+  error: z.string().nullable(),
+})
+export type EvalResult = z.infer<typeof EvalResultSchema>
+export const EvalRunSchema = z.object({
+  id: z.string(),
+  startedAt: z.string(),
+  // null while the run is in progress, or when the server stopped mid-run.
+  finishedAt: z.string().nullable(),
+  model: z.string().nullable(),
+  playbooksVersion: z.string().nullable(),
+  total: z.number().int().nonnegative(),
+  results: z.array(EvalResultSchema),
+})
+export type EvalRun = z.infer<typeof EvalRunSchema>
+// runs are newest first.
+export const EvalFileSchema = z.object({ tests: z.array(EvalTestSchema), runs: z.array(EvalRunSchema) })
+export type EvalFile = z.infer<typeof EvalFileSchema>
