@@ -7,6 +7,7 @@ import { api } from './api'
 import { Icon } from './icons'
 import { Routines } from './Routines'
 import { Screen } from './Screen'
+import { Tests } from './Tests'
 
 export type PanelTarget = 'top' | 'job' | 'settings'
 
@@ -307,6 +308,8 @@ export function Details(props: Props) {
             </button>
           </form>
         </section>
+
+        <Tests bot={bot} />
 
         <section className="panelSection" ref={settingsRef} aria-labelledby="settings-label">
           <h3 className="sectionLabel" id="settings-label">

@@ -98,6 +98,14 @@ Each employee has one long-lived Claude Code session, not one process per messag
 
 The team handbook holds **How we work**, your methodology in free text, and **About you**, dated facts about you. Every employee reads it in its prompt, including teammates a lead delegates to. When an employee calls its `remember` tool with `about_user` set, the fact goes into the handbook instead of that employee's own memory. Open **Handbook** at the bottom of the sidebar to edit both parts; each save is a new version, and **History** can restore any older one without losing the rest. Changes apply when each employee's session next opens.
 
+## Tests
+
+Tests check an employee's playbooks skill (`.claude/skills/playbooks/` in its working folder). Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.
+
+**Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the employee opened the expected playbook (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes.
+
+**Run history** shows each run's pass count, the playbooks skill's git commit, its cost and its time, so you can see whether a playbook edit made the employee better or worse. Click a run for each test's result and reply. A run cut off by a restart shows as interrupted.
+
 ## Model router
 
 A router employee picks its model for each message from your pstack role table, so one file drives both Claude Code and will-bot.
@@ -195,6 +203,7 @@ Everything is plain files under `./data`:
 - `data/chats/<id>.json` holds each transcript and the Claude Code session id used to resume it.
 - `data/memory/<id>.md` holds each employee's memory, one `- YYYY-MM-DD: note` line per entry. You can edit it in the details panel, and employees add to it with their `remember` tool.
 - `data/handbook.json` holds every version of the team handbook, up to the last 200.
+- `data/evals/<id>.json` holds each employee's tests and its last 50 test runs. It sits outside the working folder, so the employee cannot read the expected answers.
 - `data/workspaces/<id>/` is each employee's default working folder.
 - `data/usage.json` holds the last plan usage, so a restart still shows it.
 - `data/items.json` holds tracked items, due dates and follow-up bookkeeping.
