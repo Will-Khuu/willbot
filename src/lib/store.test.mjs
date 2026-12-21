@@ -39,3 +39,23 @@ test('a router turned off stays off', () => {
   store.updateBot('research', { router: false })
   assert.equal(store.getBot('research').router, false)
 })
+
+test('a fact about the user lands in the handbook once', () => {
+  store.appendAboutMe('Prefers  short replies.', 'chief')
+  assert.deepEqual(store.readHandbook().aboutMe.map((e) => e.text), ['Prefers short replies.'])
+  const saved = JSON.parse(fs.readFileSync(path.join(tmp, 'data', 'handbook.json'), 'utf8'))
+  assert.equal(saved.versions.length, 1)
+  assert.equal(saved.versions[0].by, 'chief')
+  store.appendAboutMe('  prefers short REPLIES. ', 'research')
+  assert.equal(store.readHandbookVersions().length, 1)
+  assert.deepEqual(store.readHandbook().aboutMe.map((e) => e.text), ['Prefers short replies.'])
+})
+
+test('an unreadable handbook falls back to the default but is never overwritten', () => {
+  const file = path.join(tmp, 'data', 'handbook.json')
+  fs.writeFileSync(file, '{ not json')
+  assert.match(store.readHandbook().howWeWork, /in-your-own-words/)
+  assert.throws(() => store.saveHandbook({ howWeWork: 'New text', aboutMe: [] }, 'user'))
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ not json')
+  fs.rmSync(file)
+})

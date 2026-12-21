@@ -9,6 +9,7 @@ import { Roster } from './Roster'
 import { ChatPane } from './ChatPane'
 import { Details, type PanelTarget } from './Details'
 import { Plugins } from './Plugins'
+import { Handbook } from './Handbook'
 import { Phone } from './Phone'
 import { useUnread } from './seen'
 import { limitNotice } from './UsageMeter'
@@ -36,9 +37,10 @@ export function App() {
   const [billingVar, setBillingVar] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelFocus, setPanelFocus] = useState<{ target: PanelTarget; n: number }>({ target: 'top', n: 0 })
-  const [settingsView, setSettingsView] = useState<'plugins' | 'phone' | null>(null)
+  const [settingsView, setSettingsView] = useState<'plugins' | 'phone' | 'handbook' | null>(null)
   const pluginsOpen = settingsView === 'plugins'
   const phoneOpen = settingsView === 'phone'
+  const handbookOpen = settingsView === 'handbook'
   const [caps, setCaps] = useState<Capabilities | null>(null)
   const [user, setUser] = useState<string | null>(null)
   const [usage, setUsage] = useState<Usage | null>(null)
@@ -54,7 +56,7 @@ export function App() {
   const bot = bots.find((b) => b.id === selectedId) ?? null
   const busy = bots.some((b) => b.status !== 'idle')
   const limit = limitNotice(usage, now)
-  const isUnread = useUnread(bots, pluginsOpen || phoneOpen ? null : selectedId)
+  const isUnread = useUnread(bots, settingsView ? null : selectedId)
   const activity = `${items?.length ?? 0}:${items?.at(-1)?.id ?? ''}:${bot?.status ?? ''}`
 
   const refreshBots = useCallback(async () => {
@@ -232,12 +234,13 @@ export function App() {
           Claude plan. Bots will not run until then.
         </div>
       )}
-      <div className={`columns${panelOpen && bot && !pluginsOpen && !phoneOpen ? ' withPanel' : ''}`}>
+      <div className={`columns${panelOpen && bot && !settingsView ? ' withPanel' : ''}`}>
         <Roster
           bots={bots}
           selectedId={selectedId}
           pluginsOpen={pluginsOpen}
           phoneOpen={phoneOpen}
+          handbookOpen={handbookOpen}
           usage={usage}
           now={now}
           user={user}
@@ -255,9 +258,12 @@ export function App() {
           }}
           onPlugins={() => setSettingsView('plugins')}
           onPhone={() => setSettingsView('phone')}
+          onHandbook={() => setSettingsView('handbook')}
         />
         {phoneOpen ? (
           <Phone onBack={() => setSettingsView(null)} />
+        ) : handbookOpen ? (
+          <Handbook nameOf={nameOf} onBack={() => setSettingsView(null)} />
         ) : pluginsOpen ? (
           <Plugins caps={caps} nameOf={(id) => bots.find((b) => b.id === id)?.name ?? id} onBack={() => setSettingsView(null)} />
         ) : bot ? (
@@ -284,7 +290,7 @@ export function App() {
         ) : (
           <main className="chat" aria-busy="true" />
         )}
-        {bot && !pluginsOpen && !phoneOpen && (
+        {bot && !settingsView && (
           <Details
             bot={bot}
             memory={memory}

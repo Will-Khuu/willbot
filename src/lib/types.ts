@@ -127,7 +127,20 @@ export type StreamEvent =
   | { type: 'routines' }
   | { type: 'items' }
 
-export type MemoryEntry = { date: string; text: string }
+export const MemoryEntrySchema = z.object({ date: z.string(), text: z.string() })
+export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
+
+export const HandbookVersionSchema = z.object({
+  version: z.number().int().positive(),
+  savedAt: z.string(),
+  by: z.string().min(1), // 'user' | 'seed' | BotId of the employee that saved it
+  howWeWork: z.string(),
+  aboutMe: z.array(MemoryEntrySchema),
+  restoredFrom: z.number().int().positive().optional(),
+})
+export type HandbookVersion = z.infer<typeof HandbookVersionSchema>
+export const HandbookFileSchema = z.object({ versions: z.array(HandbookVersionSchema) })
+export type Handbook = Pick<HandbookVersion, 'howWeWork' | 'aboutMe'>
 
 export type Connector = { name: string; status: string; tools: number }
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
