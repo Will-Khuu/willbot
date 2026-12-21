@@ -174,6 +174,8 @@ beforeEach(() => {
   // Most tests are about what happens once a card goes out, so the user starts away.
   presence.isAway = async () => true
   presence.recheckMs = 1
+  // These tests are about phone delivery, not model routing, so no message waits on the classifier.
+  for (const bot of store.listBots()) store.updateBot(bot.id, { router: false })
 })
 
 afterEach(async () => {

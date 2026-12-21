@@ -5,7 +5,7 @@ export type Template = {
   id: string
   name: string
   job: string
-  settings: { browser: boolean; router: boolean }
+  settings: { browser: boolean }
   routines: RoutineInput[]
 }
 
@@ -15,7 +15,7 @@ export const TEMPLATES: readonly [Template, ...Template[]] = [
     name: 'Job Scout',
     job: "Checks the job boards and saved searches the user has named for new postings that match their target roles, " +
       "then reports matches with links.",
-    settings: { browser: true, router: false },
+    settings: { browser: true },
     routines: [
       {
         name: 'Check for new postings',
@@ -29,7 +29,7 @@ export const TEMPLATES: readonly [Template, ...Template[]] = [
     id: 'application-tracker',
     name: 'Application Tracker',
     job: "Keeps applications.md in its working folder current from what the user tells it, with a table of company, role, date applied, status, next step, and link. Summarizes what is waiting on whom and what needs a follow-up.",
-    settings: { browser: false, router: false },
+    settings: { browser: false },
     routines: [
       {
         name: 'Review applications',
@@ -43,14 +43,14 @@ export const TEMPLATES: readonly [Template, ...Template[]] = [
     id: 'interview-coach',
     name: 'Interview Coach',
     job: 'Prepares the user for a named interview with company research and likely questions. Runs mock interviews one question at a time and gives feedback on each answer.',
-    settings: { browser: false, router: false },
+    settings: { browser: false },
     routines: [],
   },
   {
     id: 'followup-drafter',
     name: 'Follow-up Drafter',
     job: 'Drafts thank-you and check-in emails and saves them as files in its working folder for the user to review and send. It never sends email or messages itself.',
-    settings: { browser: false, router: false },
+    settings: { browser: false },
     routines: [
       {
         name: 'Draft due follow-ups',
