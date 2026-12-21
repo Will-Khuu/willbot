@@ -71,6 +71,32 @@ This already works for one user (see the guide's "Corrections and reviews" secti
 4. The edit runs against all users' tests for that agent.
 5. William publishes, and every user with that pack gets it.
 
+## Adding a new agent
+
+Users can't create agents. The New employee button in the sidebar is hidden (`SHOW_NEW_EMPLOYEE` in `src/app/ui/Roster.tsx`). Dr Egg's hire tool still works for an employee whose Can hire setting is on.
+
+### With HQ
+
+1. **The user asks.** A Request an agent button in their will-bot sends what they need to William's HQ inbox, or they ask him directly.
+2. **William builds it once** in the catalog repo: an agent folder with its name and job, playbooks, skills, starter tests and routines (including the weekly review).
+3. **William decides who gets it:**
+   - everyone in a role, by adding it to the role pack (for example "Sales pack v5 now includes Call Prep")
+   - one person, by assigning it to them directly
+4. **William publishes.** The user's will-bot installs the agent and shows "New: Call Prep, added by William". Its playbooks, tests and review routine come with it, so it joins the learning loop on day one.
+5. **The user places it** in their org chart.
+
+Later updates to that agent's playbooks reach everyone who has it the same way.
+
+### Before HQ
+
+There is no way to push an agent to someone else's will-bot. On their machine, William would:
+
+1. Create the agent (API, Dr Egg, or with the New employee button switched back on).
+2. Copy its playbooks into `.claude/skills/playbooks/` in its working folder.
+3. Add its tests and the weekly review routine.
+
+A middle step, if needed before HQ: an `install-agent` command that takes an agent folder from the repo and sets up the agent, playbooks, tests and routine in one go. It becomes the first piece of the role-pack installer.
+
 ## Google Drive as the vault
 
 - Each user connects their own Google account once. Agents see exactly what that user can see in Drive.
