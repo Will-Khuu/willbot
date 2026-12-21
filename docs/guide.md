@@ -48,7 +48,7 @@ The first start creates four employees.
 - **Chief of Staff** coordinates the others and gives you short summaries. Its team is every other employee that is not paused. It delegates with Claude Code's Agent tool, using an employee's id as the subagent type. A teammate runs inside the Chief's session with its own job, memory, model and browser setting.
 - **Research Bot** researches a topic on the web and writes a brief with sources to its folder. For bigger questions it uses the deep-research skill to run parallel subagents and check citations.
 - **Builder Bot** makes small code changes in its folder. Its browser and model router are on.
-- **Dr Egg** designs new employees. It asks you a few preference questions, then hires them with its `hire` tool. It talks casually, in short lowercase messages, and turns the router on for coding employees. Can hire is on.
+- **Dr Egg** designs new employees. It asks you a few preference questions, then hires them with its `hire` tool. It talks casually, in short lowercase messages, and turns the router on for every employee unless you want one fixed model. Can hire is on.
 
 ### Starter packs
 
@@ -65,7 +65,7 @@ Set these in the right panel. The screen button in the chat header shows or hide
 - **Working folder.** The session's working directory. Type an absolute path, or use **Choose folder…**. The default is `data/workspaces/<id>`. Claude Code keeps conversations per folder, so changing it closes the session and starts a new conversation in the new folder.
 - **Also has access to.** Extra folders, described under Folders and context.
 - **Model.** Default uses your Claude Code model. Haiku, Sonnet and Opus pick that model. A change applies to the live session at once. With the router on, the field shows Router and is locked.
-- **Pick the model per task (pstack table).** Turns on the model router, described below. Off by default, on for Builder Bot.
+- **Pick the model per task (pstack table).** Turns on the model router, described below. On by default; turn it off to keep one fixed model.
 - **Can hire new employees.** Gives the employee a `hire` tool that adds an employee with a name, job, model, browser and router setting. You confirm each hire on a card; the new employee then shows in the roster, and the Chief's team includes it. The team still stops at 20. Off by default, on for Dr Egg. A change reopens the session.
 - **Browser.** Adds the Playwright MCP server (`@playwright/mcp@0.0.84`, headless, isolated profile), writing its output to `<folder>/.playwright`. Off by default, on for Builder Bot.
 - **Job and memory.** Both are part of the prompt. An edit reopens the session: at once if it is idle, else when its turn and background work end.

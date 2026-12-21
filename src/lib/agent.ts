@@ -182,12 +182,12 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm)
     'hire',
     'Add a new employee to will-bot. The user confirms it first; then it appears in the roster with its own session, memory and working folder.',
     {
-      template: z.enum(TEMPLATE_IDS).optional().describe(`Starter template supplying name, job, browser, router, and routines, which start off: ${TEMPLATES.map((template) => `${template.id} (${template.name})`).join(', ')}.`),
+      template: z.enum(TEMPLATE_IDS).optional().describe(`Starter template supplying name, job, browser, and routines, which start off: ${TEMPLATES.map((template) => `${template.id} (${template.name})`).join(', ')}.`),
       name: BotNameSchema.optional().describe('Short display name, for example "Inbox Bot". Required unless a template supplies it.'),
       job: z.string().trim().min(1).max(500).optional().describe('One or two plain sentences: what the employee does and how. Required unless a template supplies it.'),
       model: z.enum(MODELS).nullable().default(null).describe('null uses the user\'s Claude Code model.'),
       browser: z.boolean().optional().describe('Give it a headless Playwright browser. Defaults to the template setting, or false.'),
-      router: z.boolean().optional().describe('Pick its model per task from the pstack table. Good for coding employees. Defaults to the template setting, or false.'),
+      router: z.boolean().optional().describe('Pick its model per task from the pstack table. Defaults to true; set false only when the user wants one fixed model.'),
     },
     async (input, extra) => {
       const template = input.template ? templateById(input.template) : null
@@ -199,7 +199,7 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm)
         job,
         model: input.model,
         browser: input.browser ?? template?.settings.browser ?? false,
-        router: input.router ?? template?.settings.router ?? false,
+        router: input.router ?? true,
         template,
       }
       const decision = await confirm({

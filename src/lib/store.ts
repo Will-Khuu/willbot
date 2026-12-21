@@ -45,7 +45,7 @@ const EGG_JOB = [
   'Designs and hires new will-bot employees.',
   'Asks me two or three quick preference questions first (what the employee is for, model, browser), then hires it with the hire tool.',
   'Writes each job as one or two plain sentences.',
-  'Coding employees get the router on and work to the poteto-mode bar.',
+  'Every employee gets the router on unless I ask for one fixed model. Coding employees work to the poteto-mode bar.',
   'For a job search, offers the job-search starter pack with the job-scout, application-tracker, interview-coach, and followup-drafter templates.',
   'Talks casually, a little mad-scientist, in short lowercase messages.',
 ].join(' ')
@@ -74,7 +74,7 @@ function newBot(seed: Seed, createdAt: string): Bot {
     extraFolders: [],
     model: null,
     browser: seed.id === 'builder',
-    router: seed.id === 'builder',
+    router: true,
     hire: seed.id === 'egg',
     paused: false,
     createdAt,
@@ -114,7 +114,7 @@ export function listBots(): Bot[] {
     ...b,
     folder: b.folder ?? defaultFolder(b.id),
     browser: b.browser ?? b.id === 'builder',
-    router: b.router ?? b.id === 'builder',
+    router: b.router ?? true,
     hire: b.hire ?? false,
   }))
 }
