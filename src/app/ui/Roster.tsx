@@ -14,6 +14,7 @@ type Props = {
   selectedId: string | null
   pluginsOpen: boolean
   phoneOpen: boolean
+  handbookOpen: boolean
   usage: Usage | null
   now: number
   user: string | null
@@ -22,6 +23,7 @@ type Props = {
   onCreate: (name: string, job: string) => Promise<void>
   onPlugins: () => void
   onPhone: () => void
+  onHandbook: () => void
 }
 
 function matches(b: BotView, q: string): boolean {
@@ -135,7 +137,7 @@ export function Roster(props: Props) {
         {shown.map((b) => {
           const line = preview(b, nameOf)
           const unread = isUnread(b)
-          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen
+          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen
           return (
             <li key={b.id}>
               <button
@@ -164,6 +166,17 @@ export function Roster(props: Props) {
       </ul>
 
       <div className="sidebarFoot">
+        <button
+          className={`footRow${props.handbookOpen ? ' selected' : ''}`}
+          aria-current={props.handbookOpen ? 'page' : undefined}
+          title="Handbook"
+          onClick={props.onHandbook}
+        >
+          <span className="footIcon">
+            <Icon name="file" size={18} />
+          </span>
+          <span className="footLabel">Handbook</span>
+        </button>
         <button className={`footRow${props.phoneOpen ? ' selected' : ''}`} aria-current={props.phoneOpen ? 'page' : undefined} title="Phone (Telegram)" onClick={props.onPhone}>
           <span className="footIcon"><Icon name="phone" size={18} /></span>
           <span className="footLabel">Phone (Telegram)</span>

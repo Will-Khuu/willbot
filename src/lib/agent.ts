@@ -26,6 +26,7 @@ import { contextTokens, outgrown } from './contextSize'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
 import { actorOf, guardToolCall, HIRE, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
+import { handbookPrompt } from './handbook'
 import { itemTools, ITEM_ACTIVITY } from './itemTools'
 import { plansDir, readFileInside } from './folders'
 import { notifyMac } from './macNotify'
@@ -51,8 +52,8 @@ import { HOP_LIMIT_REASON, nextHops, teammatePrompt } from './teammates'
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
-  addExtraFolder, appendMemory, createBot, createRoutine, ensureFolder, getBot, listBots,
-  MAX_BOTS, resetWatchFires, readChat, readMemory, setSessionId, upsertChatItem,
+  addExtraFolder, appendAboutMe, appendMemory, createBot, createRoutine, ensureFolder, getBot, listBots,
+  MAX_BOTS, resetWatchFires, readChat, readHandbook, readMemory, setSessionId, upsertChatItem,
 } from './store'
 import { pickNewest, READS_FOLDER_OF, TEMPLATE_IDS, TEMPLATES, templateById, type Template } from './templates'
 import { botFolders, findAttachments } from './workspace'
@@ -95,12 +96,14 @@ function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): 
     `You are ${bot.name}, one employee in will-bot; the user talks to you through its chat UI.`,
     `Your job: ${bot.job}`,
     `Your working folder is ${bot.folder}.`,
+    '',
+    ...handbookPrompt(readHandbook(), 'the user'),
     ...QUALITY_BAR,
     ...PLUGIN_RULE,
   ]
   if (opts.canRemember) {
     lines.push(
-      `When the user tells you a durable fact or preference, save it with the ${REMEMBER} tool. Remember key decisions, names, paths and numbers too: memory survives when Claude Code compacts this conversation.`,
+      `When the user tells you a durable fact or preference, save it with the ${REMEMBER} tool. Set about_user to true for a fact about the user themself (their background, goals, or a rule for all their work); it goes into the team handbook so every employee learns it. Remember key decisions, names, paths and numbers too: memory survives when Claude Code compacts this conversation.`,
       `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
       "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
@@ -253,10 +256,14 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm)
       tool(
         'remember',
         'Save one durable fact or preference to your memory. It is loaded into every future conversation.',
-        { note: z.string().min(1).max(500).describe('One short sentence to remember.') },
-        async ({ note }) => {
-          appendMemory(bot.id, note)
-          return text('Saved to memory.')
+        {
+          note: z.string().min(1).max(500).describe('One short sentence to remember.'),
+          about_user: z.boolean().default(false).describe('True for a fact about the user themself (background, goals, a rule for all their work). It goes into the team handbook every employee reads. False for facts about your own job.'),
+        },
+        async ({ note, about_user }) => {
+          if (about_user) appendAboutMe(note, bot.id)
+          else appendMemory(bot.id, note)
+          return text(about_user ? 'Saved to the team handbook.' : 'Saved to memory.')
         },
       ),
       tool(
@@ -400,7 +407,7 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   Skill: (i) => `Used the ${short(str(i, 'skill'), 40)} skill`,
   AskUserQuestion: () => 'Asked you a question',
   ExitPlanMode: () => 'Shared a plan',
-  [REMEMBER]: (i) => `Remembered: ${short(str(i, 'note'), 60)}`,
+  [REMEMBER]: (i) => `${i.about_user === true ? 'Added to handbook' : 'Remembered'}: ${short(str(i, 'note'), 60)}`,
   [SEARCH_HISTORY]: (i) => `Searched past chat for "${short(str(i, 'query'), 40)}"`,
   [HIRE]: (i) => `Asked to hire ${short(str(i, 'name'), 40)}`,
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,

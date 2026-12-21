@@ -1,5 +1,5 @@
 import type { FileHit, Upload } from '@/lib/context'
-import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, MemoryEntry, Model } from '@/lib/types'
+import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, Handbook, HandbookVersion, MemoryEntry, Model } from '@/lib/types'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
@@ -23,6 +23,9 @@ async function errorText(res: Response): Promise<string> {
     return `Request failed (${res.status}).`
   }
 }
+
+// versions are newest first.
+export type HandbookState = { current: Handbook; versions: HandbookVersion[] }
 
 export const api = {
   telegram: () => call<TelegramSettings & { unreadable: boolean }>('/api/telegram'),
@@ -70,6 +73,9 @@ export const api = {
   memory: (id: string) => call<MemoryEntry[]>(`/api/memory/${id}`),
   saveMemory: (id: string, entries: MemoryEntry[]) =>
     call<MemoryEntry[]>(`/api/memory/${id}`, { method: 'PUT', json: { entries } }),
+  handbook: () => call<HandbookState>('/api/handbook'),
+  saveHandbook: (h: Handbook) => call<HandbookState>('/api/handbook', { method: 'PUT', json: h }),
+  restoreHandbook: (version: number) => call<HandbookState>('/api/handbook', { method: 'POST', json: { restore: version } }),
   routines: (botId: string) =>
     call<{ routines: RoutineWithRuns[]; keepingAwake: boolean }>(`/api/routines?botId=${encodeURIComponent(botId)}`),
   createRoutine: (botId: string, input: RoutineInput) => call<Routine>('/api/routines', { method: 'POST', json: { botId, ...input } }),

@@ -2782,3 +2782,22 @@ button.footRow:hover {
     background: var(--danger);
   }
 }
+
+/* Handbook view */
+
+.handbookHistory {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handbookVersion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-ui);
+}

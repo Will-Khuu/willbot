@@ -6,15 +6,19 @@ import { publish } from './runtime'
 import { assertItemCaps, ItemsFileSchema, newItem, patchItem, prune, type Item, type ItemInput, type ItemPatch } from './items'
 import { syncKeepAwake } from './keepAwake'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
+import { addVersion, currentHandbook, restoreVersion } from './handbook'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
 import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
 import {
   BotsFileSchema,
   ChatSchema,
+  HandbookFileSchema,
   type Bot,
   type BotId,
   type Chat,
   type ChatItem,
+  type Handbook,
+  type HandbookVersion,
   type MemoryEntry,
 } from './types'
 import { UsageSchema, type Usage } from './usage'
@@ -31,6 +35,7 @@ const ITEMS_FILE = dataPath('items.json')
 const ROUTINES_FILE = dataPath('routines.json')
 const RUN_HISTORY_FILE = dataPath('routine-runs.json')
 const WATCH_FILE = dataPath('routine-watch.json')
+const HANDBOOK_FILE = dataPath('handbook.json')
 const WatchEntrySchema = z.object({ output: z.string(), hash: z.string().regex(/^[a-f0-9]{64}$/), at: z.string() })
 const WatchFileSchema = z.record(z.string(), WatchEntrySchema)
 type WatchEntry = z.infer<typeof WatchEntrySchema>
@@ -231,6 +236,48 @@ export function appendMemory(id: BotId, note: string): MemoryEntry {
   const entry = { date: today(), text: oneLine(note) }
   writeMemory(id, [...readMemory(id), entry])
   return entry
+}
+
+function loadHandbookVersions(): HandbookVersion[] {
+  const raw = readText(HANDBOOK_FILE)
+  return raw === null ? [] : HandbookFileSchema.parse(JSON.parse(raw)).versions
+}
+
+// Prompts fall back to the default handbook when the file is unreadable; saves
+// load strictly instead, so they never overwrite the history it holds.
+export function readHandbookVersions(): HandbookVersion[] {
+  try {
+    return loadHandbookVersions()
+  } catch (e) {
+    console.error('will-bot: failed to read the team handbook', e)
+    return []
+  }
+}
+
+export function readHandbook(): Handbook {
+  return currentHandbook(readHandbookVersions())
+}
+
+function writeHandbookVersions(before: HandbookVersion[], after: HandbookVersion[]): HandbookVersion[] {
+  if (after !== before) writeAtomic(HANDBOOK_FILE, JSON.stringify({ versions: after }, null, 2) + '\n')
+  return after
+}
+
+export function saveHandbook(next: Handbook, by: string): HandbookVersion[] {
+  const versions = loadHandbookVersions()
+  return writeHandbookVersions(versions, addVersion(versions, next, by, new Date()))
+}
+
+export function restoreHandbook(version: number): HandbookVersion[] {
+  const versions = loadHandbookVersions()
+  return writeHandbookVersions(versions, restoreVersion(versions, version, new Date()))
+}
+
+export function appendAboutMe(note: string, by: string): void {
+  const current = readHandbook()
+  const text = oneLine(note)
+  if (current.aboutMe.some((e) => oneLine(e.text).toLowerCase() === text.toLowerCase())) return
+  saveHandbook({ howWeWork: current.howWeWork, aboutMe: [...current.aboutMe, { date: today(), text }] }, by)
 }
 
 // The default folder is created on first use; a folder the user chose must already exist.
