@@ -459,7 +459,7 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
       </ul>
       {showKeepAwake && (
         <p className="mutedText">
-          While plugged in, will-bot keeps your Mac awake so routines run on time. Closing the lid still puts it to sleep.
+          While plugged in, will-bot keeps this computer awake so routines run on time. Closing the lid still puts it to sleep.
         </p>
       )}
       <p className="sectionNote">Routines run while will-bot is open.</p>

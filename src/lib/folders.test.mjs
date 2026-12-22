@@ -65,7 +65,7 @@ test('a plan file is read only from inside the plans folder, and only when small
 test('the plans folder follows CLAUDE_CONFIG_DIR', () => {
   const saved = process.env.CLAUDE_CONFIG_DIR
   process.env.CLAUDE_CONFIG_DIR = '/cfg'
-  assert.equal(plansDir(), '/cfg/plans')
+  assert.equal(plansDir(), path.join('/cfg', 'plans'))
   delete process.env.CLAUDE_CONFIG_DIR
   assert.equal(plansDir(), path.join(os.homedir(), '.claude', 'plans'))
   if (saved !== undefined) process.env.CLAUDE_CONFIG_DIR = saved

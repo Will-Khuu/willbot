@@ -59,7 +59,7 @@ function deliver(
 ): void {
   save(bot.id, { kind: 'routine', id: randomUUID(), botId: bot.id, routineId: routine.id, name: routine.name, at: now.toISOString() })
   const due = routine.nextRunAt ? new Date(routine.nextRunAt).toLocaleString() : ''
-  const lateNote = late === null ? null : `(This scheduled run was due ${due}; will-bot was closed or the Mac was asleep, so it is running late. Cover the time since then.)`
+  const lateNote = late === null ? null : `(This scheduled run was due ${due}; will-bot was closed or the computer was asleep, so it is running late. Cover the time since then.)`
   let watchNote: string | null = null
   if (watch?.kind === 'hidden') {
     watchNote = `${HIDDEN_CHANGE} Run the watch command yourself to see what changed.`

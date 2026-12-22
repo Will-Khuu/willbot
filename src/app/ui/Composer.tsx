@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { insertMention, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mentionAt, type FileHit, type Upload } from '@/lib/context'
+import { folderName, insertMention, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mentionAt, type FileHit, type Upload } from '@/lib/context'
 import type { BotView, Effort, Model, ModelCatalog } from '@/lib/types'
 import { api } from './api'
 import { FileCard } from './FileCard'
@@ -291,7 +291,7 @@ export function Composer({ bot, closed, limit, dropped, models, onSend }: Props)
                 >
                   <span className="mentionName">{hit.rel.slice(hit.rel.lastIndexOf('/') + 1)}</span>
                   <span className="mentionPath">
-                    {hit.root.slice(hit.root.lastIndexOf('/') + 1)}/{hit.rel}
+                    {folderName(hit.root)}/{hit.rel}
                   </span>
                 </li>
               ))}

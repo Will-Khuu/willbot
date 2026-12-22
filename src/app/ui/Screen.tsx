@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { folderName } from '@/lib/context'
 import type { RecentFile } from '@/lib/workspace'
 import type { BotView } from '@/lib/types'
 import { api } from './api'
@@ -43,7 +44,7 @@ export function Screen({ bot, activity, now }: { bot: BotView; activity: string;
         <div className="workspaceCard">
           <div className="workspaceHead" title={workspace?.folder ?? bot.folder}>
             <Icon name="folder" size={18} />
-            <span className="workspaceName">{workspace?.name ?? bot.folder.slice(bot.folder.lastIndexOf('/') + 1)}</span>
+            <span className="workspaceName">{workspace?.name ?? folderName(bot.folder)}</span>
           </div>
           {workspace && workspace.files.length === 0 && <p className="mutedText">No files here yet.</p>}
           {workspace && workspace.files.length > 0 && (

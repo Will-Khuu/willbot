@@ -44,7 +44,7 @@ export function Phone({ onBack }: { onBack: () => void }) {
         <h2 className="chatName" id="phone-title">Phone (Telegram)</h2>
       </header>
       <div className="pluginsScroll"><div className="pluginsInner phoneSettings">
-        <p className="pluginsNote">Answer employee approvals and questions from your phone when you're away from this Mac. Employees can also text you when you ask them to, for example "text me when you're done". will-bot connects to Telegram without opening a port on your Mac.</p>
+        <p className="pluginsNote">Answer employee approvals and questions from your phone when you're away from this computer. Employees can also text you when you ask them to, for example "text me when you're done". will-bot connects to Telegram without opening a port on your Mac.</p>
         {(error || loadError) && <p className="formError" role="alert">{error || loadError}</p>}
         {settings?.unreadable && <p className="formError" role="alert">
           Telegram settings were unreadable. Press Forget to reset.
@@ -75,11 +75,11 @@ export function Phone({ onBack }: { onBack: () => void }) {
           <section className="pluginGroup" aria-labelledby="phone-when">
             <h3 className="sectionLabel" id="phone-when">When cards go to your phone</h3>
             <p className="mutedText">
-              Off: a card goes to your phone only once you've been away from this Mac for 3 minutes (no mouse or keyboard).
+              Off: a card goes to your phone only once you've been away from this computer for 3 minutes (no mouse or keyboard).
               {' '}A card already waiting when you leave goes then.
             </p>
             <label className="toggle">
-              <span>Send right away, even when I'm at the Mac</span>
+              <span>Send right away, even when I'm at the computer</span>
               <input type="checkbox" role="switch" checked={settings.cards === 'always'} disabled={detailDisabled}
                 onChange={(e) => void update({ action: 'cards', mode: e.target.checked ? 'always' : 'away' })} />
             </label>

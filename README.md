@@ -134,7 +134,7 @@ Job Scout, Application Tracker, Interview Coach and Follow-up Drafter in one req
 
 Free to run, local only, on your own Claude plan.
 
-> **Requirements:** macOS, Node.js 24, and the Claude Code CLI logged in to your Claude plan.
+> **Requirements:** macOS, or Windows with Git for Windows; Node.js 24; and the Claude Code CLI logged in to your Claude plan.
 
 ```bash
 git clone https://github.com/Will-Khuu/willbot.git
