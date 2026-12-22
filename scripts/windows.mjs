@@ -159,21 +159,23 @@ async function latestRelease() {
   return sha
 }
 
+// Built in its final folder, because a build on Windows holds links that break
+// when the folder is renamed. The `ready` file marks a finished one.
 async function prepare(sha) {
   const dir = path.join(RELEASES, sha)
-  if (fs.existsSync(dir)) return
-  const partial = `${dir}.partial`
+  const ready = path.join(dir, 'ready')
+  if (fs.existsSync(ready)) return
   const file = `${dir}.tar.gz`
-  remove(partial)
-  fs.mkdirSync(partial, { recursive: true })
+  remove(dir)
+  fs.mkdirSync(dir, { recursive: true })
   await download(`${settings.WILLBOT_ARCHIVE}/${REPO}/tar.gz/${sha}`, file)
-  await unpack(file, partial)
+  await unpack(file, dir)
   remove(file)
   // The new release's own script builds it, so a release can change how it is built.
-  await runLogged(process.execPath, [path.join(partial, 'scripts', 'windows.mjs'), 'build', partial], {
+  await runLogged(process.execPath, [path.join(dir, 'scripts', 'windows.mjs'), 'build', dir], {
     env: { ...process.env, ...settings, WILLBOT_HOME: HOME },
   })
-  await rename(partial, dir)
+  fs.writeFileSync(ready, '')
 }
 
 async function build(dir) {

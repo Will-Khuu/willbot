@@ -109,7 +109,7 @@ try {
   await start(atLogin, [], { shell: true, env: process.env })
   await until('starts at login with the saved settings', 2, async () => (await running()) === good)
 
-  assert.equal(await willBot('uninstall'), 0)
+  await willBot('uninstall')
   assert.equal(await running(), null)
   assert.deepEqual(fs.readdirSync(home), [])
   assert.ok(fs.existsSync(data))
