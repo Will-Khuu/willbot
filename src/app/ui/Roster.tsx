@@ -7,6 +7,7 @@ import type { Usage } from '@/lib/usage'
 import { NeedsYou } from './NeedsYou'
 import { Avatar } from './Avatar'
 import { Icon } from './icons'
+import { UpdateNote } from './UpdateNote'
 import { UsageMeter } from './UsageMeter'
 
 type Props = {
@@ -171,6 +172,7 @@ export function Roster(props: Props) {
       </ul>
 
       <div className="sidebarFoot">
+        <UpdateNote />
         <button
           className={`footRow${props.handbookOpen ? ' selected' : ''}`}
           aria-current={props.handbookOpen ? 'page' : undefined}

@@ -31,7 +31,11 @@ export type HandbookState = { current: Handbook; versions: HandbookVersion[] }
 // runs are newest first; playbooks are the file names in the employee's playbooks skill.
 export type EvalsState = EvalFile & { running: boolean; playbooks: string[] }
 
+// What /api/version says about the running server.
+export type Version = { version: string; notes: string[] }
+
 export const api = {
+  version: () => call<Version>('/api/version'),
   telegram: () => call<TelegramSettings & { unreadable: boolean }>('/api/telegram'),
   configureTelegram: (action: TelegramAction) =>
     call<TelegramSettings & { unreadable: boolean }>('/api/telegram', { method: 'POST', json: action }),
