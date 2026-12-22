@@ -181,61 +181,58 @@ Not for the pilot. Without it:
 
 Ways around it for the pilot: a one-page install guide with screenshots, or IT deploying it through device management (Jamf, Intune, Kandji) if laptops are managed. For the rollout, sign it: Apple Developer is $99 a year, and Azure Trusted Signing is about $10 a month.
 
-## Installing today
+## Installing (Mac pilot)
 
-Today will-bot is a developer install (Mac). Requirements:
-
-- Node.js and git
-- Claude Code signed in with the user's Team seat
-- read access to the GitHub repo
+The user opens Terminal and pastes one line:
 
 ```bash
-npm install -g @anthropic-ai/claude-code
-claude                                   # then /login with the Team seat
-git clone https://github.com/Will-Khuu/willbot.git will-bot
-cd will-bot && npm install
-npm run background -- install            # start now and at every login
+curl -fsSL https://raw.githubusercontent.com/Will-Khuu/willbot/release/install.sh | bash
 ```
 
-Then open http://127.0.0.1:3000. `ANTHROPIC_API_KEY` must not be set.
+It works once the `release` branch exists (see Releasing). It then:
 
-A new install gets the default starter team and an empty handbook. There are no role packs, and Dr Egg lets the user hire agents.
+1. Asks for Apple's developer tools if they are missing. The user clicks Install.
+2. Downloads the current release and its own copy of Node, and builds it.
+3. Opens the browser to sign in to Claude, unless this Mac already is. Claude Code comes with will-bot.
+4. Starts will-bot now and at every login, and opens http://127.0.0.1:3000.
 
-## Updating today
+Pasting the line again repairs an install or moves it to the current release. `ANTHROPIC_API_KEY` must not be set.
 
-```bash
-git pull
-npm install
-npm run background -- restart
-```
+| What | Where |
+|---|---|
+| Versions, Node | `~/.will-bot` (about 1 GB per version, two kept) |
+| Chats, memory, employees' files | `~/will-bot-data` |
+| Logs | `~/Library/Logs/com.willbot.app.log` and `com.willbot.app.updater.log` |
 
-Everything in the data folder survives. The restart stops any employee mid-task; chats are kept and the next message continues. Problems:
+For support, `~/.will-bot/will-bot` takes `status`, `logs`, `update` and `uninstall`. Uninstall keeps the data.
 
-- `git pull` conflicts if the user edited code.
-- Users forget to restart.
-- Nothing tells them an update exists.
+A new install gets the default starter team and an empty handbook. There are no role packs yet.
 
-Cheap fixes before the pilot: an `npm run update` command, and an "Update available" notice in the sidebar.
+## Releasing
 
-## Auto-update (build for the pilot)
+Merging to `main` changes nothing for anyone. To send `main` to everyone:
 
-Design. It uses the existing background service, not a packaged app:
+1. Raise `version` in `package.json` (`npm version minor --no-git-tag-version`).
+2. Add the version to `CHANGELOG.md`. People see these lines after the update.
+3. Merge that, then run `npm run release` on `main`.
 
-1. **Release on purpose.** will-bot follows a `release` branch or version tags, not `main`. Shipping means moving `release` forward.
-2. **Check hourly** whether `release` moved.
-3. **Build beside the running version.** Each version goes in its own folder (`releases/<version>`): download, `npm ci`, build. The running app is untouched. A failed build changes nothing and is logged.
-4. **Switch when idle.** Wait until no employee is mid-task and no routine is due, point `current` at the new version, and restart.
-5. **Roll back automatically** to the previous version if the new one fails to start.
-6. **Tell the user** with a sidebar note: "Updated to v1.4: what's new".
+It runs the tests and the build, then moves the `release` branch to `main`. To undo a release, revert the change on `main` and release it as a new version.
 
-Prerequisites:
+## Auto-update
 
-- Data folder outside the code folder: done. New installs use `~/will-bot-data`, set as `WILLBOT_DATA` in the background service, and every version shares it. An install that already has `data/` in its code folder keeps it there, because Claude Code ties each conversation to its folder path.
-- Each install needs read access to the repo: a read-only deploy key for a private repo, or a public release location.
+`scripts/installed.sh update` runs every hour while the Mac is awake:
 
-Security: whoever can push to `release` runs code on every laptop. Protect the branch so only William can push, consider signed release tags that the updater verifies, and keep access keys read-only.
+1. **Check** whether `release` moved.
+2. **Build beside the running version**, in `releases/<commit>`. If that fails, nothing changes and it tries again next hour.
+3. **Switch when idle.** It waits while an employee is working, needs an answer or runs its tests.
+4. **Roll back** if the new version doesn't answer within a minute. That release is not tried again.
+5. **Tell the user** with a note in the sidebar.
 
-Effort: about a day, including a forced-failure test that proves the rollback. The packaged app's updater replaces it later; the release branch and the separate data folder carry over.
+A rollback restores the code, not the data. A release that changes a data file's format must still be readable by the version before it.
+
+Security: whoever can push to `release` runs code on every laptop. Protect the branch so only William can push, and keep two-factor sign-in on. The repo is public, so no company playbooks, client information or keys may go in it.
+
+If the packaged app comes later, its own updater replaces this.
 
 ## Phases
 
@@ -244,7 +241,7 @@ Effort: about a day, including a forced-failure test that proves the rollback. T
 | 0. Decide | Confirm Claude access with Anthropic; pick the pilot team and role; confirm the Google Workspace admin and whether IT manages laptops | Green light and scope |
 | 1. Role packs | Pack format (including team links); turn Steve and Research Bot into packs; write the pilot role's pack with William; locked user mode | Packs install into a will-bot locally |
 | 2. HQ | Catalog, assignments, publish and update, improvement inbox with cross-user view | The company learning loop works locally |
-| 3. Pilot readiness | Drive vault rule (read freely, approve writes); separate data folder (done); auto-update; install guide | Ready to install on pilot laptops |
+| 3. Pilot readiness | Drive vault rule (read freely, approve writes); separate data folder, Mac installer and auto-update (done); install guide | Ready to install on pilot laptops |
 | 4. Pilot | 3–5 people for 2–4 weeks; watch pass rates, corrections per week, seat usage, what people use | Real numbers and the fixes needed |
 | 5. Windows and installers | Windows port; Mac and Windows installers; code signing | Out-of-the-box install on both |
 | 6. Rollout | All 15 people, more role packs; move to AWS only if people need agents running while offline | Company-wide |

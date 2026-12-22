@@ -1,12 +1,15 @@
 #!/bin/zsh
 # Runs will-bot as a macOS login item (a LaunchAgent): it starts when you log
-# in, restarts if it crashes, and serves http://127.0.0.1:3000.
+# in, restarts if it crashes, and serves http://127.0.0.1:3000. For a will-bot
+# from install.sh, scripts/installed.sh calls this with the overrides below.
 set -euo pipefail
 
-LABEL="com.willbot.app"
+LABEL="${WILLBOT_LABEL:-com.willbot.app}"
+PORT="${WILLBOT_PORT:-3000}"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="${WILLBOT_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 LOG="$HOME/Library/Logs/will-bot.log"
+if [ -n "${WILLBOT_ROOT:-}" ]; then LOG="$HOME/Library/Logs/$LABEL.log"; fi
 DOMAIN="gui/$(id -u)"
 
 # New installs keep data outside the code folder, so replacing the code can't
@@ -28,6 +31,12 @@ data_dir() {
 # Next runs as the job's own process (not under npm), so when it dies launchd
 # sees the exit and KeepAlive restarts it.
 write_plist() {
+  local next="exec ./node_modules/.bin/next"
+  # An installed will-bot brings its own Node. It goes last on the PATH, so
+  # employees still get the user's own Node when there is one.
+  if [ -e "$ROOT/.node" ]; then
+    next='export PATH="$PATH:$PWD/.node/bin" &amp;&amp; exec .node/bin/node node_modules/next/dist/bin/next'
+  fi
   mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
   cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -39,7 +48,7 @@ write_plist() {
   <array>
     <string>/bin/zsh</string>
     <string>-lc</string>
-    <string>cd "$ROOT" &amp;&amp; exec ./node_modules/.bin/next start -H 127.0.0.1 -p 3000</string>
+    <string>cd "$ROOT" &amp;&amp; $next start -H 127.0.0.1 -p $PORT</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -63,37 +72,49 @@ build_notifier() {
 }
 
 port_busy() {
-  lsof -ti tcp:3000 -sTCP:LISTEN >/dev/null 2>&1
+  lsof -ti "tcp:$PORT" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+check_can_start() {
+  DATA="$(data_dir)"
+  if [[ "$DATA" != /* ]]; then
+    echo "WILLBOT_DATA must be an absolute path, got \"$DATA\"." >&2
+    exit 1
+  fi
+  if port_busy && ! launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+    echo "Port $PORT is in use. Stop the other will-bot (npm run dev) first." >&2
+    exit 1
+  fi
+}
+
+start() {
+  write_plist
+  launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+  # launchd finishes tearing down the old job asynchronously; bootstrapping
+  # before then fails with "Input/output error".
+  for _ in {1..20}; do
+    launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  for attempt in {1..5}; do
+    launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null && break
+    [ "$attempt" = 5 ] && { echo "Could not start the login item; see: npm run background -- logs" >&2; exit 1; }
+    sleep 2
+  done
 }
 
 case "${1:-}" in
   install)
-    DATA="$(data_dir)"
-    if [[ "$DATA" != /* ]]; then
-      echo "WILLBOT_DATA must be an absolute path, got \"$DATA\"." >&2
-      exit 1
-    fi
-    if port_busy && ! launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
-      echo "Port 3000 is in use. Stop the other will-bot (npm run dev) first." >&2
-      exit 1
-    fi
+    check_can_start
     (cd "$ROOT" && npm run build)
     build_notifier
-    write_plist
-    launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-    # launchd finishes tearing down the old job asynchronously; bootstrapping
-    # before then fails with "Input/output error".
-    for _ in {1..20}; do
-      launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break
-      sleep 0.5
-    done
-    for attempt in {1..5}; do
-      launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null && break
-      [ "$attempt" = 5 ] && { echo "Could not start the login item; see: npm run background -- logs" >&2; exit 1; }
-      sleep 2
-    done
-    echo "will-bot is running in the background at http://127.0.0.1:3000 and will start at login."
+    start
+    echo "will-bot is running in the background at http://127.0.0.1:$PORT and will start at login."
     echo "Your data is in $DATA"
+    ;;
+  start)
+    check_can_start
+    start
     ;;
   restart)
     (cd "$ROOT" && npm run build)

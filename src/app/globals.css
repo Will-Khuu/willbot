@@ -703,6 +703,31 @@ textarea.field {
   border-top: 1px solid var(--hairline);
 }
 
+.updateNote {
+  margin-bottom: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.updateTitle {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.updateNote ul {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-4);
+  list-style: disc;
+}
+
+.updateNote .linkButton {
+  padding: 0;
+}
+
 .footRow {
   display: flex;
   align-items: center;
@@ -2518,6 +2543,7 @@ button.footRow:hover {
   .employeeText,
   .footLabel,
   .usage,
+  .updateNote,
   .searchEmpty {
     display: none;
   }

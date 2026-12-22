@@ -41,6 +41,8 @@ npm run background -- uninstall   # stop it and remove the login item
 
 It runs `next start` as a LaunchAgent (`~/Library/LaunchAgents/com.willbot.app.plist`) that restarts it if it crashes. For development, run `npm run dev -- -p 3001` next to it; the background server keeps running routines.
 
+A will-bot from the one-line installer updates itself instead. See [Installing](company-rollout.md#installing-mac-pilot).
+
 ## Starter employees
 
 The first start creates four employees.
