@@ -161,6 +161,22 @@ The Windows pieces run through PowerShell. A company policy that restricts Power
 
 `.github/workflows/windows.yml` runs the tests and a real install, update, rollback and uninstall on Windows for every pull request. It can't sign in to Claude, so check an employee's chat, a banner and the folder picker by hand on a Windows computer.
 
+### Known Windows gaps
+
+**Missing** means Windows doesn't have it. **Weaker** means it works, but less well than on a Mac. **Untested** means it is built, but nobody has checked it on a real Windows computer.
+
+| Tag | Gap | Effect |
+|---|---|---|
+| Missing | Mac-only tools: AppleScript, and anything that controls Mac apps such as Notes, Messages or Finder | An employee, skill or playbook that uses them fails. Write role packs without them |
+| Missing | `npm run background` | Only for running from a code folder. Windows uses the installer |
+| Weaker | Restarting | The server restarts after a crash on both. If the small process that watches it is stopped, a Mac restarts it at once; Windows waits for the next login or `will-bot.cmd start` |
+| Weaker | Clicking a notification | Opens will-bot in the browser, not in its own app window |
+| Weaker | Folder picker | Uses Windows' older folder dialog |
+| Weaker | Login | A window may flash while will-bot starts |
+| Weaker | Privacy of saved chats | A Mac limits each file to its owner. Windows relies on the user's folder being private, which it is by default |
+| Untested | Claude sign-in, chat with an employee, seeing a banner, using the folder picker | The automatic tests can't cover these |
+| Untested | Company laptops that restrict PowerShell | Could block the install, notifications, folder picker, away check and keep-awake |
+
 ## Installers
 
 One codebase, two downloads, built with Electron Builder or Tauri:
