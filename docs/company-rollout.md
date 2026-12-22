@@ -214,9 +214,9 @@ Merging to `main` changes nothing for anyone. To send `main` to everyone:
 
 1. Raise `version` in `package.json` (`npm version minor --no-git-tag-version`).
 2. Add the version to `CHANGELOG.md`. People see these lines after the update.
-3. Merge that, then run `npm run release` on `main`.
+3. Merge that, then run `npm run release`.
 
-It runs the tests and the build, then moves the `release` branch to `main`. To undo a release, revert the change on `main` and release it as a new version.
+It releases what is on GitHub's `main`, whatever is in your folder. It runs the tests and the build in a temporary copy, so a will-bot running from your folder isn't disturbed, then moves the `release` branch. To undo a release, revert the change on `main` and release it as a new version.
 
 ## Auto-update
 
