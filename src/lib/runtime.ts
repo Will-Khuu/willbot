@@ -1,8 +1,8 @@
 import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
-import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { dataPath } from './dataDir'
 import type { Alias } from './router'
 import { delegatedBots, isWorking, type SessionState } from './session'
 import { readUsage, writeUsage } from './store'
@@ -119,7 +119,7 @@ type Runtime = {
   }
 }
 
-const TELEGRAM_CONFIG_FILE = path.join(process.cwd(), 'data', 'telegram.json')
+const TELEGRAM_CONFIG_FILE = dataPath('telegram.json')
 
 export function decisionTimeoutMs(): number {
   try {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { billingIn } from './env.ts'
+import { billingIn, sdkEnv } from './env.ts'
 
 test('billing variables in a settings env are found', () => {
   assert.equal(billingIn({ env: { ANTHROPIC_API_KEY: 'sk-test' } }), 'ANTHROPIC_API_KEY')
@@ -16,4 +16,15 @@ test('an apiKeyHelper bills the API too', () => {
 test('plan-only settings pass', () => {
   assert.equal(billingIn({}), null)
   assert.equal(billingIn({ env: { FOO: '1', ANTHROPIC_API_KEY: '' } }), null)
+})
+
+test('employees do not inherit the live data folder', () => {
+  const saved = process.env.WILLBOT_DATA
+  process.env.WILLBOT_DATA = '/live/data'
+  try {
+    assert.equal(sdkEnv().WILLBOT_DATA, undefined)
+  } finally {
+    if (saved === undefined) delete process.env.WILLBOT_DATA
+    else process.env.WILLBOT_DATA = saved
+  }
 })
