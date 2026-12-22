@@ -17,6 +17,7 @@ const PatchBot = z
     browser: z.boolean().optional(),
     router: z.boolean().optional(),
     hire: z.boolean().optional(),
+    pinned: z.boolean().optional(),
   })
   .strict()
 
@@ -35,7 +36,9 @@ export async function PATCH(req: Request, { params }: IdParams) {
   // Extra folders keep the session's project, so the conversation resumes.
   const reopen = [body.name, body.job, body.browser, body.hire, body.extraFolders].some((v) => v !== undefined)
   if (reopen) markStale(bot.id)
-  if (bot.builtin !== 'chief') markChiefStale()
+  // A pin only moves the roster row, so the Chief's session can stay open.
+  const pinOnly = Object.keys(body).every((k) => k === 'pinned')
+  if (bot.builtin !== 'chief' && !pinOnly) markChiefStale()
   return Response.json(updated)
 }
 

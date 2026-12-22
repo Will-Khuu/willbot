@@ -631,6 +631,57 @@ textarea.field {
   border-color: color-mix(in srgb, var(--surface-side) 88%, var(--ink));
 }
 
+.employeeItem {
+  position: relative;
+}
+
+.pinnedMark {
+  flex: none;
+  color: var(--muted);
+}
+
+/* Takes the place of the time while the row is hovered or focused. */
+.pinButton {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-2);
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  opacity: 0;
+}
+
+.pinButton:hover {
+  background: var(--surface-sunk);
+  color: var(--ink);
+}
+
+.employeeItem:hover .pinButton,
+.employeeItem:has(:focus-visible) .pinButton {
+  opacity: 1;
+}
+
+.employeeItem:hover :is(.employeeTime, .pinnedMark),
+.employeeItem:has(:focus-visible) :is(.employeeTime, .pinnedMark) {
+  visibility: hidden;
+}
+
+/* Touch screens have no hover, so the button always shows. */
+@media (hover: none) {
+  .pinButton {
+    opacity: 1;
+  }
+
+  .employeeItem :is(.employeeTime, .pinnedMark) {
+    visibility: hidden;
+  }
+}
+
 .employeeText {
   flex: 1;
   min-width: 0;
@@ -2540,6 +2591,7 @@ button.footRow:hover {
   }
 
   .searchBox,
+  .pinButton,
   .employeeText,
   .footLabel,
   .usage,

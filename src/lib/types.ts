@@ -29,6 +29,8 @@ export const StoredBotSchema = z.object({
   router: z.boolean().optional(),
   hire: z.boolean().optional(),
   paused: z.boolean(),
+  // Kept at the top of the roster.
+  pinned: z.boolean().default(false),
   builtin: z.literal('chief').nullable(),
   createdAt: z.string(),
 })

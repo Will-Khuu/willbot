@@ -250,6 +250,7 @@ export function App() {
             setSettingsView(null)
             if (!isWide()) setPanelOpen(false)
           }}
+          onPin={(id, pinned) => void run(() => api.patchBot(id, { pinned }))()}
           onCreate={async (name, job) => {
             const created = await api.createBot(name, job)
             await refreshBots()

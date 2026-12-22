@@ -80,6 +80,7 @@ function newBot(seed: Seed, createdAt: string): Bot {
     router: true,
     hire: seed.id === 'egg',
     paused: false,
+    pinned: false,
     createdAt,
   }
 }
@@ -143,7 +144,7 @@ export function createBot(name: string, job: string, settings: BotSettings = {})
   return bot
 }
 
-export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'hire'>>
+export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'hire' | 'pinned'>>
 
 export function updateBot(id: BotId, patch: BotPatch): Bot | null {
   const bots = listBots()

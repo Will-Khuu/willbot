@@ -60,6 +60,10 @@ Ask Dr Egg for a job search and it offers the job-search pack: **Job Scout**, **
 
 Any employee can message another one directly with its `message_teammate` tool, and `list_teammates` lists who it can reach. The message shows in the recipient's chat under the sender's name, and the recipient works on it in its own session. The reply comes back the same way, as a new message in the sender's chat, so the sender does not wait for it. The recipient is told the message came from a teammate and that your instructions win. A chain of teammate messages stops after 6 in a row; your next message or routine starts a new chain. An employee cannot message one that is paused, deleted or working for the Chief. The Chief still delegates with the Agent tool as before.
 
+## Pinning employees
+
+Point at an employee in the roster and click the pin to keep it at the top. Click again to unpin. Pinned employees keep their usual order among themselves, and pins stay after a restart or update. The narrow roster has no pin button, but pinned employees still come first.
+
 ## Per-employee settings
 
 Set these in the right panel. The screen button in the chat header shows or hides it, and the details button opens it at the job.
