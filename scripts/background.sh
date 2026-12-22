@@ -9,6 +9,22 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$HOME/Library/Logs/will-bot.log"
 DOMAIN="gui/$(id -u)"
 
+# New installs keep data outside the code folder, so replacing the code can't
+# touch it. An install that already has data keeps using it where it is:
+# employees' conversations are tied to their folder paths.
+data_dir() {
+  local saved
+  if [ -n "${WILLBOT_DATA:-}" ]; then
+    echo "$WILLBOT_DATA"
+  elif [ -f "$PLIST" ] && saved="$(/usr/libexec/PlistBuddy -c "Print :EnvironmentVariables:WILLBOT_DATA" "$PLIST" 2>/dev/null)"; then
+    echo "$saved"
+  elif [ -f "$ROOT/data/bots.json" ]; then
+    echo "$ROOT/data"
+  else
+    echo "$HOME/will-bot-data"
+  fi
+}
+
 # Next runs as the job's own process (not under npm), so when it dies launchd
 # sees the exit and KeepAlive restarts it.
 write_plist() {
@@ -25,6 +41,10 @@ write_plist() {
     <string>-lc</string>
     <string>cd "$ROOT" &amp;&amp; exec ./node_modules/.bin/next start -H 127.0.0.1 -p 3000</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>WILLBOT_DATA</key><string>$DATA</string>
+  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
@@ -48,6 +68,11 @@ port_busy() {
 
 case "${1:-}" in
   install)
+    DATA="$(data_dir)"
+    if [[ "$DATA" != /* ]]; then
+      echo "WILLBOT_DATA must be an absolute path, got \"$DATA\"." >&2
+      exit 1
+    fi
     if port_busy && ! launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
       echo "Port 3000 is in use. Stop the other will-bot (npm run dev) first." >&2
       exit 1
@@ -68,6 +93,7 @@ case "${1:-}" in
       sleep 2
     done
     echo "will-bot is running in the background at http://127.0.0.1:3000 and will start at login."
+    echo "Your data is in $DATA"
     ;;
   restart)
     (cd "$ROOT" && npm run build)
@@ -82,6 +108,7 @@ case "${1:-}" in
     ;;
   status)
     if launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -E "state =|pid =" ; then :; else echo "Not installed."; fi
+    echo "data = $(data_dir)"
     ;;
   logs)
     tail -n "${2:-50}" "$LOG"

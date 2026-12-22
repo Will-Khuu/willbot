@@ -12,8 +12,9 @@ const BILLING_VARS = [
 
 // Set by Next and npm for this server process, not by the user's shell. A
 // `next start` NODE_ENV=production would, for one, make an employee's
-// `npm install` skip devDependencies.
-const SERVER_VARS = /^(NODE_ENV|NODE_OPTIONS|PORT|NEXT_.*|__NEXT_.*|TURBOPACK.*|npm_.*|INIT_CWD)$/
+// `npm install` skip devDependencies. WILLBOT_DATA would make a will-bot dev
+// server or test run started by an employee write to the live data.
+const SERVER_VARS = /^(NODE_ENV|NODE_OPTIONS|PORT|NEXT_.*|__NEXT_.*|TURBOPACK.*|npm_.*|INIT_CWD|WILLBOT_DATA)$/
 
 type BillingSettings = { env?: Record<string, string | undefined>; apiKeyHelper?: string }
 

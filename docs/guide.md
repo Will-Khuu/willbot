@@ -203,7 +203,13 @@ The bottom of the roster shows how much of your Claude plan is used.
 
 ## Where data lives
 
-Everything is plain files under `./data`:
+Everything is plain files in will-bot's data folder, written `data/` in this guide. Where it is depends on how you run will-bot:
+
+- **Background service, new install:** `~/will-bot-data`.
+- **Background service, install that already had `data/` in the code folder:** that same folder. It isn't moved, because Claude Code ties each conversation to its folder path.
+- **`npm run dev` or `npm start`:** `data/` in the folder you run it from, so a second checkout has its own team.
+
+`npm run background -- status` prints the folder in use. To choose another, set `WILLBOT_DATA` to an absolute path when you run `npm run background -- install`. That does not move existing data.
 
 - `data/bots.json` holds the employee list and settings. Files from older versions still load; settings they lack get their defaults.
 - `data/chats/<id>.json` holds each transcript and the Claude Code session id used to resume it.

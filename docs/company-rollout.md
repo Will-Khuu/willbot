@@ -209,7 +209,7 @@ npm install
 npm run background -- restart
 ```
 
-Everything in `data/` survives. The restart stops any employee mid-task; chats are kept and the next message continues. Problems:
+Everything in the data folder survives. The restart stops any employee mid-task; chats are kept and the next message continues. Problems:
 
 - `git pull` conflicts if the user edited code.
 - Users forget to restart.
@@ -230,12 +230,12 @@ Design. It uses the existing background service, not a packaged app:
 
 Prerequisites:
 
-- Move the data folder out of the code folder (today `store.ts` uses `${process.cwd()}/data`). Make it configurable, for example `~/will-bot-data`, with a one-time move. Every version shares it.
+- Data folder outside the code folder: done. New installs use `~/will-bot-data`, set as `WILLBOT_DATA` in the background service, and every version shares it. An install that already has `data/` in its code folder keeps it there, because Claude Code ties each conversation to its folder path.
 - Each install needs read access to the repo: a read-only deploy key for a private repo, or a public release location.
 
 Security: whoever can push to `release` runs code on every laptop. Protect the branch so only William can push, consider signed release tags that the updater verifies, and keep access keys read-only.
 
-Effort: about a day, including a forced-failure test that proves the rollback. The packaged app's updater replaces it later; the release branch and the data folder move carry over.
+Effort: about a day, including a forced-failure test that proves the rollback. The packaged app's updater replaces it later; the release branch and the separate data folder carry over.
 
 ## Phases
 
@@ -244,7 +244,7 @@ Effort: about a day, including a forced-failure test that proves the rollback. T
 | 0. Decide | Confirm Claude access with Anthropic; pick the pilot team and role; confirm the Google Workspace admin and whether IT manages laptops | Green light and scope |
 | 1. Role packs | Pack format (including team links); turn Steve and Research Bot into packs; write the pilot role's pack with William; locked user mode | Packs install into a will-bot locally |
 | 2. HQ | Catalog, assignments, publish and update, improvement inbox with cross-user view | The company learning loop works locally |
-| 3. Pilot readiness | Drive vault rule (read freely, approve writes); data folder move; auto-update; install guide | Ready to install on pilot laptops |
+| 3. Pilot readiness | Drive vault rule (read freely, approve writes); separate data folder (done); auto-update; install guide | Ready to install on pilot laptops |
 | 4. Pilot | 3–5 people for 2–4 weeks; watch pass rates, corrections per week, seat usage, what people use | Real numbers and the fixes needed |
 | 5. Windows and installers | Windows port; Mac and Windows installers; code signing | Out-of-the-box install on both |
 | 6. Rollout | All 15 people, more role packs; move to AWS only if people need agents running while offline | Company-wide |

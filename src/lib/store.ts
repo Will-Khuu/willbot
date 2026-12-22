@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { dataPath } from './dataDir'
 import { publish } from './runtime'
 import { assertItemCaps, ItemsFileSchema, newItem, patchItem, prune, type Item, type ItemInput, type ItemPatch } from './items'
 import { syncKeepAwake } from './keepAwake'
@@ -26,12 +27,6 @@ import {
 } from './types'
 import { UsageSchema, type Usage } from './usage'
 
-// Turbopack's build treats path.join and path.resolve as file references and walks
-// every folder they could name, following symlinks. A symlink in an employee's
-// folder that points outside the project then crashes the build. Plain string
-// joins keep data/ out of the build.
-const DATA_DIR = `${process.cwd()}${path.sep}data`
-const dataPath = (...parts: string[]): string => [DATA_DIR, ...parts].join(path.sep)
 const BOTS_FILE = dataPath('bots.json')
 const USAGE_FILE = dataPath('usage.json')
 const ITEMS_FILE = dataPath('items.json')

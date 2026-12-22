@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { sendUserMessage } from './agent'
+import { dataPath } from './dataDir'
 import { getBot, listBots, readItems, saveItems } from './store'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -30,7 +31,7 @@ import {
 } from './telegramCore'
 import type { Question } from './questions'
 
-const CONFIG_FILE = `${process.cwd()}${path.sep}data${path.sep}telegram.json`
+const CONFIG_FILE = dataPath('telegram.json')
 const Chat = z.object({ id: z.number().int().safe(), type: z.string() })
 const Message = z.object({ message_id: z.number().int(), chat: Chat, text: z.string().optional() })
 const Update = z.object({
