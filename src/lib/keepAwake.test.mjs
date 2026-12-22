@@ -50,7 +50,7 @@ test('wanted twice spawns once, false kills, and true starts again immediately',
   assert.equal(children.length, 1)
   assert.equal(keepingAwake(), true)
   assert.deepEqual(calls[0], ['/usr/bin/caffeinate', ['-s', '-w', String(process.pid)], {
-    stdio: 'ignore', detached: false,
+    stdio: 'ignore', detached: false, windowsHide: true,
   }])
   syncKeepAwake(false)
   syncKeepAwake(false)
@@ -128,4 +128,14 @@ test('non-Darwin platforms never spawn', () => {
   syncKeepAwake(false)
   assert.equal(children.length, 0)
   assert.equal(keepingAwake(), false)
+})
+
+test('on Windows PowerShell keeps it awake, tied to this process', () => {
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+  syncKeepAwake(true)
+  assert.equal(calls[0][0], 'powershell.exe')
+  const script = Buffer.from(calls[0][1].at(-1), 'base64').toString('utf16le')
+  assert.ok(script.includes(`Get-Process -Id ${process.pid} `))
+  syncKeepAwake(false)
+  assert.equal(children[0].kills, 1)
 })

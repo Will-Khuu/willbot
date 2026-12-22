@@ -1,7 +1,25 @@
 import { spawn } from 'node:child_process'
 import { rt } from './runtime'
+import { powershellArgs } from './windows'
 
 export const keepAwakeDeps = { spawn }
+
+// Like caffeinate -s: awake only while plugged in, and only while will-bot runs.
+const WINDOWS_AWAKE = (pid: number) => `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Namespace WillBot -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+while (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) {
+  $pluggedIn = [System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Offline'
+  $flags = if ($pluggedIn) { 2147483649 } else { 2147483648 }
+  [void][WillBot.Power]::SetThreadExecutionState([uint32]$flags)
+  Start-Sleep -Seconds 30
+}`
+
+function awakeCommand(): [string, string[]] | null {
+  if (process.platform === 'darwin') return ['/usr/bin/caffeinate', ['-s', '-w', String(process.pid)]]
+  if (process.platform === 'win32') return ['powershell.exe', powershellArgs(WINDOWS_AWAKE(process.pid))]
+  return null
+}
 
 export function keepingAwake(): boolean {
   const child = rt.keepAwake?.child
@@ -10,12 +28,13 @@ export function keepingAwake(): boolean {
 }
 
 export function syncKeepAwake(wanted: boolean): void {
-  if (process.platform !== 'darwin') return
+  const command = awakeCommand()
+  if (!command) return
   const state = (rt.keepAwake ??= { child: null, lastSpawnAt: null, errorLogged: false })
   const logError = (error: unknown) => {
     if (state.errorLogged) return
     state.errorLogged = true
-    console.error('will-bot: could not keep the Mac awake', error)
+    console.error('will-bot: could not keep the computer awake', error)
   }
   if (!wanted) {
     if (state.child) {
@@ -36,9 +55,10 @@ export function syncKeepAwake(wanted: boolean): void {
   if (retryTooSoon) return
   state.lastSpawnAt = now
   try {
-    const child = keepAwakeDeps.spawn('/usr/bin/caffeinate', ['-s', '-w', String(process.pid)], {
+    const child = keepAwakeDeps.spawn(...command, {
       stdio: 'ignore',
       detached: false,
+      windowsHide: true,
     })
     state.child = child
     const clear = () => {

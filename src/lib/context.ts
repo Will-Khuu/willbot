@@ -84,6 +84,11 @@ export function promptText(text: string, attachments: readonly Attachment[]): st
   return [text, lines.join('\n')].filter(Boolean).join('\n\n')
 }
 
+// The last part of a folder path, as Macs or Windows write it.
+export function folderName(folder: string): string {
+  return folder.slice(Math.max(folder.lastIndexOf('/'), folder.lastIndexOf('\\')) + 1)
+}
+
 export const MAX_WALK = 5000
 export const MAX_HITS = 20
 

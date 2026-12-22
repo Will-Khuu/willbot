@@ -9,8 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (context.parentURL === new URL('./precheck.ts', import.meta.url).href && specifier === './env') {
-      return nextResolve('./env.ts', context)
+    if (context.parentURL === new URL('./precheck.ts', import.meta.url).href && (specifier === './env' || specifier === './windows')) {
+      return nextResolve(`${specifier}.ts`, context)
     }
     return nextResolve(specifier, context)
   },
@@ -74,7 +74,8 @@ test('exit 1 reports the exit code and the trimmed output tail', async () => {
   })
 })
 
-test('a signal fails the precheck', async () => {
+// Git's shell on Windows turns a signal into an exit code.
+test('a signal fails the precheck', { skip: process.platform === 'win32' }, async () => {
   for (const signal of ['TERM', 'KILL']) {
     assert.deepEqual(await check(`kill -${signal} $$`), { verdict: 'error', detail: `Killed by SIG${signal}.` })
   }

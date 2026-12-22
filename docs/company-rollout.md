@@ -146,22 +146,20 @@ Security if hosted:
 
 ## Mac and Windows
 
-The core already runs on both: the Next.js app, the Agent SDK and Claude Code, Playwright and git. Claude Code on Windows needs Git for Windows.
+One codebase runs on both. These pieces differ:
 
-Mac-only pieces to replace for Windows:
-
-| Mac piece | File | Windows replacement |
+| Piece | Mac | Windows |
 |---|---|---|
-| Background service (LaunchAgent) | `scripts/background.sh` | Startup task or service |
-| Notifications (Swift notifier) | `src/lib/macNotify.ts`, `scripts/notifier/` | Windows toast notifications |
-| Keep awake (`caffeinate`) | `src/lib/keepAwake.ts` | `SetThreadExecutionState` or `powercfg` |
-| Away check (`ioreg`) | `src/lib/away.ts` | Windows idle-time API |
-| Folder picker (`osascript`) | `src/lib/picker.ts` | Windows folder dialog, or a browser-side picker |
-| Name check for `osascript` | `src/lib/names.ts` | Not needed |
+| Install, updates, start at login | `install.sh`, `scripts/installed.sh`, `scripts/background.sh` | `install.ps1`, `scripts/windows.mjs`, `scripts/will-bot.ps1` |
+| Notifications (`src/lib/notify.ts`) | Swift notifier or AppleScript | Windows banners |
+| Keep awake while plugged in (`src/lib/keepAwake.ts`) | `caffeinate` | `SetThreadExecutionState` |
+| Away check (`src/lib/away.ts`) | `ioreg` | `GetLastInputInfo` |
+| Folder picker (`src/lib/picker.ts`) | AppleScript | Windows folder dialog |
+| Shell for routine checks (`src/lib/precheck.ts`) | `/bin/sh` | The shell in Git for Windows |
 
-Known Windows bug: saved tests detect playbooks by the path `/.claude/skills/playbooks/playbooks/` in `src/lib/evals.ts`. Windows paths use backslashes, so every routing check would fail. Normalise separators before matching.
+The Windows pieces run through PowerShell. A company policy that restricts PowerShell can block them, so ask IT before the rollout.
 
-The port is a few days of work plus testing on a real Windows machine or VM.
+`.github/workflows/windows.yml` runs the tests and a real install, update, rollback and uninstall on Windows for every pull request. It can't sign in to Claude, so check an employee's chat, a banner and the folder picker by hand on a Windows computer.
 
 ## Installers
 
@@ -181,7 +179,9 @@ Not for the pilot. Without it:
 
 Ways around it for the pilot: a one-page install guide with screenshots, or IT deploying it through device management (Jamf, Intune, Kandji) if laptops are managed. For the rollout, sign it: Apple Developer is $99 a year, and Azure Trusted Signing is about $10 a month.
 
-## Installing (Mac pilot)
+## Installing
+
+### Mac
 
 The user opens Terminal and pastes one line:
 
@@ -204,7 +204,24 @@ Pasting the line again repairs an install or moves it to the current release. `A
 | Chats, memory, employees' files | `~/will-bot-data` |
 | Logs | `~/Library/Logs/com.willbot.app.log` and `com.willbot.app.updater.log` |
 
-For support, `~/.will-bot/will-bot` takes `status`, `logs`, `update` and `uninstall`. Uninstall keeps the data.
+### Windows
+
+Needs Windows 10 version 1809 or later. The user opens PowerShell normally, not as administrator, and pastes one line:
+
+```powershell
+irm https://raw.githubusercontent.com/Will-Khuu/willbot/release/install.ps1 | iex
+```
+
+The steps are the same as on a Mac. It brings its own Git when the computer has none, so nothing needs administrator rights. A window may flash at login while will-bot starts.
+
+| What | Where |
+|---|---|
+| Versions, Node, Git, logs | `%USERPROFILE%\.will-bot` |
+| Chats, memory, employees' files | `%USERPROFILE%\will-bot-data` |
+
+### Support
+
+On a Mac, `~/.will-bot/will-bot` takes `status`, `logs`, `update` and `uninstall`. On Windows, `%USERPROFILE%\.will-bot\will-bot.cmd` takes the same words and `start`. Uninstall keeps the data.
 
 A new install gets the default starter team and an empty handbook. There are no role packs yet.
 
@@ -220,7 +237,7 @@ It releases what is on GitHub's `main`, whatever is in your folder. It runs the 
 
 ## Auto-update
 
-`scripts/installed.sh update` runs every hour while the Mac is awake:
+will-bot checks every hour while the computer is awake (`scripts/installed.sh` on a Mac, `scripts/windows.mjs` on Windows):
 
 1. **Check** whether `release` moved.
 2. **Build beside the running version**, in `releases/<commit>`. If that fails, nothing changes and it tries again next hour.
@@ -241,9 +258,9 @@ If the packaged app comes later, its own updater replaces this.
 | 0. Decide | Confirm Claude access with Anthropic; pick the pilot team and role; confirm the Google Workspace admin and whether IT manages laptops | Green light and scope |
 | 1. Role packs | Pack format (including team links); turn Steve and Research Bot into packs; write the pilot role's pack with William; locked user mode | Packs install into a will-bot locally |
 | 2. HQ | Catalog, assignments, publish and update, improvement inbox with cross-user view | The company learning loop works locally |
-| 3. Pilot readiness | Drive vault rule (read freely, approve writes); separate data folder, Mac installer and auto-update (done); install guide | Ready to install on pilot laptops |
+| 3. Pilot readiness | Drive vault rule (read freely, approve writes); separate data folder, Mac and Windows installers with auto-update (built); install guide | Ready to install on pilot laptops |
 | 4. Pilot | 3–5 people for 2–4 weeks; watch pass rates, corrections per week, seat usage, what people use | Real numbers and the fixes needed |
-| 5. Windows and installers | Windows port; Mac and Windows installers; code signing | Out-of-the-box install on both |
+| 5. Packaged installers | Downloadable Mac and Windows apps, if the one-line install isn't enough; code signing | Double-click install on both |
 | 6. Rollout | All 15 people, more role packs; move to AWS only if people need agents running while offline | Company-wide |
 
 ## Open questions

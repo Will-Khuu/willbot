@@ -34,8 +34,8 @@ const hooks = registerHooks({
       const source = 'export const billingOverride = async () => null; export const sdkEnv = () => ({})'
       return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true }
     }
-    if (specifier === './macNotify' && context.parentURL?.endsWith('/agent.ts')) {
-      return { url: 'data:text/javascript,export const notifyMac = async () => {}', shortCircuit: true }
+    if (specifier === './notify' && context.parentURL?.endsWith('/agent.ts')) {
+      return { url: 'data:text/javascript,export const notify = async () => {}', shortCircuit: true }
     }
     const local = context.parentURL?.startsWith(sourceDir)
       && specifier.startsWith('./') && !path.extname(specifier)
@@ -454,7 +454,7 @@ test('failed updates are logged without the token and their offsets advance', as
   assert.equal(pendingPolls[0].body.offset, 11)
 })
 
-test('a card waits while the user is at the Mac and goes out once they leave', async (t) => {
+test('a card waits while the user is at the computer and goes out once they leave', async (t) => {
   const calls = network(t)
   writeConfig(config())
   let away = false
@@ -468,7 +468,7 @@ test('a card waits while the user is at the Mac and goes out once they leave', a
   assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
 })
 
-test('a card answered at the Mac never goes to the phone', async (t) => {
+test('a card answered at the computer never goes to the phone', async (t) => {
   const calls = network(t)
   writeConfig(config())
   presence.isAway = async () => false
@@ -480,7 +480,7 @@ test('a card answered at the Mac never goes to the phone', async (t) => {
   assert.equal(calls.length, 0)
 })
 
-test('with "always" a card goes out while the user is at the Mac', async (t) => {
+test('with "always" a card goes out while the user is at the computer', async (t) => {
   const calls = network(t)
   writeConfig({ ...config(), cards: 'always' })
   presence.isAway = async () => false
@@ -647,7 +647,7 @@ test('phone text keeps raw chat text, marks its prompt, and only the tool sends 
   await deliver([phoneText(raw)])
   await waitFor(() => sdkSessions[0]?.messages.length === 1)
   assert.equal(rt.sessions.has(employee.id), true)
-  const note = '[The user sent this from their phone. They may not be at the Mac. '
+  const note = '[The user sent this from their phone. They may not be at the computer. '
     + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
     + "Don't include other work in progress unless they ask.]"
   assert.equal(sdkSessions[0].messages[0].message.content, `${note}\n\n${raw}`)
@@ -746,13 +746,13 @@ for (const intervening of [null, { fresh: true }, { from: 'builder' }]) {
     if (intervening) {
       agent.sendMessage(bot, 'Background work', [], null, intervening)
       await waitFor(() => session.messages.length === 2)
-      assert.ok(!session.messages[1].message.content.includes('The user is at the Mac now'))
+      assert.ok(!session.messages[1].message.content.includes('The user is at the computer now'))
     }
     const count = session.messages.length
     await agent.sendUserMessage(bot, 'Mac question', [], null)
     await waitFor(() => session.messages.length === count + 1)
     assert.equal(session.messages[count].message.content,
-      '[The user is at the Mac now. Reply in this chat, not by phone, unless they ask.]\n\nMac question')
+      '[The user is at the computer now. Reply in this chat, not by phone, unless they ask.]\n\nMac question')
     await agent.sendUserMessage(bot, 'Second Mac question', [], null)
     await waitFor(() => session.messages.length === count + 2)
     assert.equal(session.messages[count + 1].message.content, 'Second Mac question')
@@ -837,7 +837,7 @@ test('new needs-you item sends one notice while away; edits and other statuses d
   assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
 })
 
-test('item notice waits at the Mac, then sends once away', async (t) => {
+test('item notice waits at the computer, then sends once away', async (t) => {
   writeConfig(config())
   const calls = network(t)
   let away = false
@@ -854,7 +854,7 @@ test('item notice waits at the Mac, then sends once away', async (t) => {
   assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 1)
 })
 
-test('item notice is cancelled if cleared while waiting at the Mac', async (t) => {
+test('item notice is cancelled if cleared while waiting at the computer', async (t) => {
   writeConfig(config())
   const calls = network(t)
   presence.isAway = async () => false
@@ -868,7 +868,7 @@ test('item notice is cancelled if cleared while waiting at the Mac', async (t) =
   assert.equal(calls.filter((c) => c.method === 'sendMessage').length, 0)
 })
 
-test('moving an item to needs-you follows the always rule even at the Mac', async (t) => {
+test('moving an item to needs-you follows the always rule even at the computer', async (t) => {
   writeConfig({ ...config(), cards: 'always' })
   const calls = network(t)
   presence.isAway = async () => false
@@ -941,7 +941,7 @@ test('persisted notices resume on poller start, use one presence check, and neve
   assert.equal(checks, 1)
 })
 
-test('pending lifetime is not extended by edits; old notices expire even at the Mac', async (t) => {
+test('pending lifetime is not extended by edits; old notices expire even at the computer', async (t) => {
   writeConfig(config())
   const calls = network(t)
   presence.isAway = async () => false

@@ -22,8 +22,9 @@ export function openedPlaybooks(toolUses: ToolUse[]): string[] {
   const opened: string[] = []
   for (const use of toolUses) {
     if (use.name !== 'Read' || typeof use.input !== 'object' || use.input === null) continue
-    const file = (use.input as { file_path?: unknown }).file_path
-    if (typeof file !== 'string' || !file.includes(PLAYBOOK_DIR)) continue
+    const given = (use.input as { file_path?: unknown }).file_path
+    const file = typeof given === 'string' ? given.replaceAll('\\', '/') : ''
+    if (!file.includes(PLAYBOOK_DIR)) continue
     const name = basename(file)
     if (!opened.includes(name)) opened.push(name)
   }

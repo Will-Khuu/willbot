@@ -1,7 +1,8 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { sdkEnv } from './env'
 import type { Precheck } from './routines'
+import { gitFolder } from './windows'
 
 export type PrecheckResult =
   | { verdict: 'pass'; detail: null; stdout: string; stdoutHash: string; stdoutTruncated: boolean }
@@ -13,6 +14,29 @@ const OUTPUT_BYTES = 16 * 1024
 export const BACKGROUND_OUTPUT =
   "A background process kept the command's output open, so its output can't be compared. Send background work's output elsewhere, for example `job >/dev/null 2>&1 &`."
 
+// Checks are written for sh, which on Windows comes with Git.
+function shell(): string {
+  if (process.platform !== 'win32') return '/bin/sh'
+  const git = gitFolder()
+  if (!git) throw new Error('Git for Windows is not installed.')
+  return `${git}\\bin\\sh.exe`
+}
+
+function killTree(pid: number): void {
+  const failed = (e: unknown) => console.error('will-bot: failed to kill precheck process group', e)
+  if (process.platform === 'win32') {
+    // 128: it had already exited.
+    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, (e) => e && e.code !== 128 && failed(e))
+    return
+  }
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch (e) {
+    const exited = e instanceof Error && 'code' in e && e.code === 'ESRCH'
+    if (!exited) failed(e)
+  }
+}
+
 export async function runPrecheck(
   p: Precheck,
   cwd: string,
@@ -20,11 +44,14 @@ export async function runPrecheck(
 ): Promise<PrecheckResult> {
   try {
     return await new Promise<PrecheckResult>((resolve) => {
-      const child = spawn('/bin/sh', ['-c', p.command], {
+      const child = spawn(shell(), ['-c', p.command], {
         cwd,
         // Next requires NODE_ENV in ProcessEnv, but shell commands must not inherit it.
         env: sdkEnv() as NodeJS.ProcessEnv,
-        detached: true,
+        // Its own group, so a timeout can stop everything it started. Windows
+        // stops the tree instead, and a detached process there opens windows.
+        detached: process.platform !== 'win32',
+        windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
       let tail: Buffer = Buffer.alloc(0)
@@ -63,14 +90,7 @@ export async function runPrecheck(
         tail = append(tail, chunk)
       })
       const timer = setTimeout(() => {
-        if (child.pid !== undefined) {
-          try {
-            process.kill(-child.pid, 'SIGKILL')
-          } catch (e) {
-            const exited = e instanceof Error && 'code' in e && e.code === 'ESRCH'
-            if (!exited) console.error('will-bot: failed to kill precheck process group', e)
-          }
-        }
+        if (child.pid !== undefined) killTree(child.pid)
         finish({ verdict: 'error', detail: detail(`Timed out after ${p.timeoutSec}s.`) })
       }, options.timeoutMs ?? p.timeoutSec * 1000)
       child.on('error', (e) => {

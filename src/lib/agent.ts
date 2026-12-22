@@ -30,7 +30,7 @@ import { actorOf, guardToolCall, HIRE, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LI
 import { handbookPrompt } from './handbook'
 import { itemTools, ITEM_ACTIVITY } from './itemTools'
 import { plansDir, readFileInside } from './folders'
-import { notifyMac } from './macNotify'
+import { notify } from './notify'
 import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
 import { BotNameSchema } from './names'
 import { parseQuestions } from './questions'
@@ -623,7 +623,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     const body = card.body === null ? null : truncate(card.body, CARD_MAX)
     const item: ApprovalItem = { kind: 'approval', id, botId: actor, ...card, body, state: 'pending', at: now() }
     save(bot.id, item)
-    void notifyMac(nameOf(actor), `Needs your approval: ${card.action}`)
+    void notify(nameOf(actor), `Needs your approval: ${card.action}`)
     void sendApprovalCard(id, nameOf(actor), card).catch(() => {})
     const state = await outcome
     void closeCard(id, state === 'allowed' ? 'Approved' : state === 'denied' ? 'Denied' : 'Expired').catch(() => {})
@@ -645,7 +645,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     const { id, outcome } = awaitDecision<'question'>({ kind: 'question', botId: actor, ownerId: bot.id, questions }, signal)
     const item: QuestionItem = { kind: 'question', id, botId: actor, questions, answers: null, state: 'pending', at: now() }
     save(bot.id, item)
-    void notifyMac(nameOf(actor), questions[0]?.question ?? 'Has a question for you')
+    void notify(nameOf(actor), questions[0]?.question ?? 'Has a question for you')
     void sendQuestionCard(id, nameOf(actor), questions).catch(() => {})
     const result = await outcome
     void closeCard(id, result === 'expired' ? 'Expired' : 'Answered').catch(() => {})
@@ -857,7 +857,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       live.phoneTurnOpen = false
       if (!stopped) {
         const last = lastLine(readChat(bot.id).items)
-        void notifyMac(bot.name, failed ? 'Stopped with an error' : last?.who === 'assistant' ? last.text : 'Finished')
+        void notify(bot.name, failed ? 'Stopped with an error' : last?.who === 'assistant' ? last.text : 'Finished')
       }
       return
     }
@@ -1150,11 +1150,11 @@ async function deliver(
     )
     if (!usable(live) || signal.aborted) return
   }
-  const phoneNote = '[The user sent this from their phone. They may not be at the Mac. '
+  const phoneNote = '[The user sent this from their phone. They may not be at the computer. '
     + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
     + "Don't include other work in progress unless they ask.]"
   const backAtMac = live.phoneMode && !phone && !from && !fresh
-  const macNote = '[The user is at the Mac now. Reply in this chat, not by phone, unless they ask.]'
+  const macNote = '[The user is at the computer now. Reply in this chat, not by phone, unless they ask.]'
   const message = phone ? `${phoneNote}\n\n${text}`
     : from ? teammatePrompt(getBot(from)?.name ?? from, from, text)
     : backAtMac ? `${macNote}\n\n${text}`

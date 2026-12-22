@@ -25,7 +25,7 @@ export function isRunning(botId: BotId): boolean {
 
 function playbooksVersion(bot: Bot): string | null {
   try {
-    return execFileSync('git', ['-C', skillDir(bot), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
+    return execFileSync('git', ['-C', skillDir(bot), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null
   } catch {
     return null
   }

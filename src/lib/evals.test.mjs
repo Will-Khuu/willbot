@@ -96,3 +96,8 @@ test('an unreadable tests file shows no tests but is never overwritten', () => {
   assert.throws(() => store.updateEvals('builder', (f) => evals.addTest(f, { input: 'a', expectPlaybook: null, lookFor: 'b' }, 't1', at)))
   assert.equal(fs.readFileSync(file, 'utf8'), '{ not json')
 })
+
+test('a playbook opened on Windows counts', () => {
+  const file_path = 'C:\\Users\\sam\\will-bot-data\\bots\\steve\\.claude\\skills\\playbooks\\playbooks\\hand-off.md'
+  assert.deepEqual(evals.openedPlaybooks([{ name: 'Read', input: { file_path } }]), ['hand-off.md'])
+})

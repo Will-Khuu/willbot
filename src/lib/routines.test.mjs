@@ -437,7 +437,7 @@ test('only the latest precheck detail appears inline while History stays collaps
         data.routines = [{ ...routine({ enabled }), runs: [] }]
         const html = renderToStaticMarkup(React.createElement(Routines, { bot: { id: 'research' }, rev: 0 }))
         const showNote = enabled && keepingAwake
-        assert.equal(html.includes('While plugged in, will-bot keeps your Mac awake'), showNote)
+        assert.equal(html.includes('While plugged in, will-bot keeps this computer awake'), showNote)
         assert.equal(html.includes('Closing the lid still puts it to sleep.'), showNote)
       }
     }

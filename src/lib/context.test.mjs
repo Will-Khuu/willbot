@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   attachmentId,
   attachmentName,
+  folderName,
   fuzzyScore,
   insertMention,
   isAttachmentId,
@@ -97,4 +98,9 @@ test('mentionAt finds the @-token at the caret', () => {
 test('insertMention replaces the token and quotes paths with spaces', () => {
   assert.deepEqual(insertMention('see @ap now', 4, 7, '/w/app.ts'), { text: 'see @/w/app.ts  now', caret: 15 })
   assert.equal(insertMention('@x', 0, 2, '/My Files/a.txt').text, '@"/My Files/a.txt" ')
+})
+
+test('folderName reads Mac and Windows paths', () => {
+  assert.equal(folderName('/Users/sam/Work'), 'Work')
+  assert.equal(folderName('C:\\Users\\sam\\My Work'), 'My Work')
 })

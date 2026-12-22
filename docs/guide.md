@@ -2,7 +2,7 @@
 
 The full reference. For the overview and quickstart, see the [README](../README.md).
 
-A chat UI for a small team of Claude Code employees on your Mac. Each employee is a persistent, named Claude Code session with a job, a memory and a working folder. A Chief of Staff hands work to the others.
+A chat UI for a small team of Claude Code employees on your Mac or Windows computer. Each employee is a persistent, named Claude Code session with a job, a memory and a working folder. A Chief of Staff hands work to the others.
 
 Employees run as real Claude Code sessions. They get Claude Code's own system prompt, your settings, plugins, skills, claude.ai connectors, CLAUDE.md files and permission mode, as `claude` would in that folder. will-bot adds the employee's name, job and memory to the end of the prompt, and a chat UI on top.
 
@@ -41,7 +41,7 @@ npm run background -- uninstall   # stop it and remove the login item
 
 It runs `next start` as a LaunchAgent (`~/Library/LaunchAgents/com.willbot.app.plist`) that restarts it if it crashes. For development, run `npm run dev -- -p 3001` next to it; the background server keeps running routines.
 
-A will-bot from the one-line installer updates itself instead. See [Installing](company-rollout.md#installing-mac-pilot).
+A will-bot from the one-line installer updates itself instead. See [Installing](company-rollout.md#installing). It is also the way to run will-bot in the background on Windows.
 
 ## Starter employees
 
