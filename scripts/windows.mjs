@@ -13,7 +13,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { gitFolder, powershellArgs } from '../src/lib/windows.ts'
+import { gitFolder, powershellArgs, powershellEnv } from '../src/lib/windows.ts'
 import downloads from './windows-downloads.json' with { type: 'json' }
 
 const REPO = 'Will-Khuu/willbot'
@@ -220,7 +220,7 @@ function launch() {
   const answer = at('logs', `start-${process.pid}.txt`)
   const out = fs.openSync(answer, 'w')
   try {
-    execFileSync('powershell.exe', args, { stdio: ['ignore', out, 'ignore'], windowsHide: true, env: { ...process.env, ...settings } })
+    execFileSync('powershell.exe', args, { stdio: ['ignore', out, 'ignore'], windowsHide: true, env: { ...powershellEnv(), ...settings } })
   } finally {
     fs.closeSync(out)
   }
@@ -234,7 +234,7 @@ function launch() {
 // The files that find the current release. Setup writes them, and each new release refreshes them.
 function writeCommands() {
   writeFile(at('will-bot.ps1'), fs.readFileSync(path.join(import.meta.dirname, 'will-bot.ps1')))
-  writeFile(at('will-bot.cmd'), '@powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0will-bot.ps1" %* & exit /b\r\n')
+  writeFile(at('will-bot.cmd'), '@setlocal & set "PSModulePath=" & powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0will-bot.ps1" %* & exit /b\r\n')
 }
 
 // Sends one word to the running `run`; null when there is none.
@@ -408,7 +408,7 @@ async function setup() {
   launch()
   if (!(await waitUntilUp(latest))) throw new Explained(`will-bot did not start. Send William this file: ${SERVER_LOG}`)
   console.log(`\nwill-bot is ready: ${URL}\nIt starts when you log in and updates itself.`)
-  if (!process.env.WILLBOT_SKIP_SIGN_IN) execFileSync('powershell.exe', powershellArgs(`Start-Process '${URL}'`), { stdio: 'ignore' })
+  if (!process.env.WILLBOT_SKIP_SIGN_IN) execFileSync('powershell.exe', powershellArgs(`Start-Process '${URL}'`), { stdio: 'ignore', env: powershellEnv() })
 }
 
 async function status() {

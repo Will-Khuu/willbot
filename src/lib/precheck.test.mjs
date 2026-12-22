@@ -118,7 +118,9 @@ test('a missing cwd fails without throwing', async () => {
 
 test('missing and non-executable commands are errors, not empty-work skips', async () => {
   fs.writeFileSync(path.join(cwd, 'not-executable'), 'exit 0\n', { mode: 0o600 })
-  for (const [command, code] of [['./not-executable', 126], ['./missing-command', 127]]) {
+  // Windows has no executable permission, so its shell would just run the file.
+  const notExecutable = process.platform === 'win32' ? [] : [['./not-executable', 126]]
+  for (const [command, code] of [...notExecutable, ['./missing-command', 127]]) {
     const result = await check(command)
     assert.equal(result.verdict, 'error')
     assert.ok(result.detail.startsWith(`Exit code ${code}.\n`))
@@ -140,7 +142,8 @@ test('shell exit retains failure output without waiting for inherited pipes', { 
   })
 })
 
-test('timeout resolves even when a child escapes the group with an open pipe', { timeout: 1500 }, async () => {
+// Windows has no process groups to escape from.
+test('timeout resolves even when a child escapes the group with an open pipe', { timeout: 1500, skip: process.platform === 'win32' }, async () => {
   const command = "perl -MPOSIX -e 'POSIX::setsid(); $| = 1; print qq(escaped\\n); sleep 6' & wait"
   const started = Date.now()
   const result = await check(command, { timeoutMs: 500 })

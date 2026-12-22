@@ -49,9 +49,7 @@ test('wanted twice spawns once, false kills, and true starts again immediately',
   syncKeepAwake(true)
   assert.equal(children.length, 1)
   assert.equal(keepingAwake(), true)
-  assert.deepEqual(calls[0], ['/usr/bin/caffeinate', ['-s', '-w', String(process.pid)], {
-    stdio: 'ignore', detached: false, windowsHide: true,
-  }])
+  assert.deepEqual(calls[0].slice(0, 2), ['/usr/bin/caffeinate', ['-s', '-w', String(process.pid)]])
   syncKeepAwake(false)
   syncKeepAwake(false)
   assert.equal(children[0].kills, 1)

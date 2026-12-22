@@ -211,7 +211,8 @@ test('missing settings are empty and corrupt settings can be forgotten without n
     assert.deepEqual(telegramSettings(), { ...empty, unreadable: true })
     assert.deepEqual(await configureTelegram({ action: 'forget' }), empty)
     assert.deepEqual(readConfig(), emptyTelegramConfig())
-    assert.equal(fs.statSync(configFile).mode & 0o777, 0o600)
+    // On Windows the user's own folder keeps other users out instead.
+    if (process.platform !== 'win32') assert.equal(fs.statSync(configFile).mode & 0o777, 0o600)
   }
   assert.equal(calls.length, 0)
 })

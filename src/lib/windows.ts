@@ -12,8 +12,14 @@ export function powershellArgs(script: string): string[] {
   return ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(utf8, 'utf16le').toString('base64')]
 }
 
+// Started from PowerShell 7, Windows PowerShell inherits the wrong module folders
+// and loses basic commands. Without the variable it uses its own.
+export function powershellEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== 'psmodulepath')) as NodeJS.ProcessEnv
+}
+
 export async function powershell(script: string, values: Record<string, string> = {}): Promise<string> {
-  const { stdout } = await run('powershell.exe', powershellArgs(script), { env: { ...process.env, ...values }, windowsHide: true })
+  const { stdout } = await run('powershell.exe', powershellArgs(script), { env: { ...powershellEnv(), ...values }, windowsHide: true })
   return stdout
 }
 

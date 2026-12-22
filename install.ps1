@@ -28,6 +28,12 @@
     return
   }
 
+  # Get-FileHash goes missing when Windows PowerShell is started from PowerShell 7.
+  function HashOf($file) {
+    $stream = [IO.File]::OpenRead($file)
+    try { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '') } finally { $stream.Close() }
+  }
+
   Write-Host 'Downloading will-bot...'
   try { $sha = (Invoke-RestMethod "$api/repos/$repo/commits/release").sha } catch { $sha = $null }
   if ($sha -notmatch '^[0-9a-f]{40}$') {
@@ -47,7 +53,7 @@
     if (-not (Test-Path "$nodeDir\node.exe")) {
       $arch = if ("$env:PROCESSOR_ARCHITECTURE $env:PROCESSOR_ARCHITEW6432" -match 'ARM64') { 'arm64' } else { 'x64' }
       Invoke-WebRequest -UseBasicParsing $node.$arch.url -OutFile "$tmp\node.zip"
-      if ((Get-FileHash "$tmp\node.zip" -Algorithm SHA256).Hash -ne $node.$arch.sha256) { throw 'The Node download is damaged. Try again.' }
+      if ((HashOf "$tmp\node.zip") -ne $node.$arch.sha256) { throw 'The Node download is damaged. Try again.' }
       & $tar -xf "$tmp\node.zip" -C "$tmp\node" --strip-components 1
       if ($LASTEXITCODE) { throw 'The Node download is damaged. Try again.' }
       New-Item -ItemType Directory -Force "$root\node" | Out-Null

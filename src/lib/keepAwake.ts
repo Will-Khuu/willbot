@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { rt } from './runtime'
-import { powershellArgs } from './windows'
+import { powershellArgs, powershellEnv } from './windows'
 
 export const keepAwakeDeps = { spawn }
 
@@ -59,6 +59,7 @@ export function syncKeepAwake(wanted: boolean): void {
       stdio: 'ignore',
       detached: false,
       windowsHide: true,
+      env: powershellEnv(),
     })
     state.child = child
     const clear = () => {
