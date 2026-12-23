@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { sdkEnv } from './env'
 import type { Precheck } from './routines'
 import { gitFolder } from './windows'
@@ -22,11 +22,35 @@ function shell(): string {
   return `${git}\\bin\\sh.exe`
 }
 
-function killTree(pid: number): void {
+// Git's shell starts its own tools (sleep, cat, another sh) through a process
+// that exits at once, so taskkill /T can't find them from the shell. They keep
+// the shell's environment, so this finds the groups holding the mark in $0 and
+// stops every process in them. It looks again for any started meanwhile.
+const KILL_MARKED = `
+for round in 1 2 3 4 5; do
+  groups=' '
+  for file in $(grep -slzxF -e "$0" /proc/[0-9]*/environ); do
+    read -r group < "\${file%environ}pgid" && groups="$groups$group "
+  done 2>/dev/null
+  set --
+  for dir in /proc/[0-9]*; do
+    read -r group < "$dir/pgid" && read -r winpid < "$dir/winpid" || continue
+    case $groups in *" $group "*) set -- "$@" /pid "$winpid" ;; esac
+  done 2>/dev/null
+  [ $# = 0 ] && exit 0
+  MSYS_NO_PATHCONV=1 taskkill /T /F "$@" >/dev/null 2>&1
+done
+echo 'some processes are still running' >&2
+exit 1`
+
+function killTree(pid: number, mark: string): void {
   const failed = (e: unknown) => console.error('will-bot: failed to kill precheck process group', e)
   if (process.platform === 'win32') {
-    // 128: it had already exited.
-    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, (e) => e && e.code !== 128 && failed(e))
+    execFile(shell(), ['-c', KILL_MARKED, mark], { windowsHide: true }, (e) => {
+      if (e) failed(e)
+      // 128: it had already exited.
+      execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, (e) => e && e.code !== 128 && failed(e))
+    })
     return
   }
   try {
@@ -44,10 +68,11 @@ export async function runPrecheck(
 ): Promise<PrecheckResult> {
   try {
     return await new Promise<PrecheckResult>((resolve) => {
+      const id = randomUUID()
       const child = spawn(shell(), ['-c', p.command], {
         cwd,
         // Next requires NODE_ENV in ProcessEnv, but shell commands must not inherit it.
-        env: sdkEnv() as NodeJS.ProcessEnv,
+        env: { ...(sdkEnv() as NodeJS.ProcessEnv), WILLBOT_PRECHECK: id },
         // Its own group, so a timeout can stop everything it started. Windows
         // stops the tree instead, and a detached process there opens windows.
         detached: process.platform !== 'win32',
@@ -90,7 +115,7 @@ export async function runPrecheck(
         tail = append(tail, chunk)
       })
       const timer = setTimeout(() => {
-        if (child.pid !== undefined) killTree(child.pid)
+        if (child.pid !== undefined) killTree(child.pid, `WILLBOT_PRECHECK=${id}`)
         finish({ verdict: 'error', detail: detail(`Timed out after ${p.timeoutSec}s.`) })
       }, options.timeoutMs ?? p.timeoutSec * 1000)
       child.on('error', (e) => {
