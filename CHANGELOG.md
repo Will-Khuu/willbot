@@ -5,7 +5,7 @@ What people see after will-bot updates itself. Write each line for them, not for
 ## 0.4.0
 
 - Hire premade employees. Click + at the top of the sidebar to see who's available.
-- AMS Reporting builds reports from JD Edwards data you export, and has a second checker recalculate the numbers.
+- AMS Reporting builds reports from JD Edwards data, asks for your login in a terminal window it never sees into, and has a second checker recalculate the numbers.
 - Employees now hand unfinished work to each other with everything the next one needs.
 - The job-search employees now follow playbooks, including any you already hired.
 

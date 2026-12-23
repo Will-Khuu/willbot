@@ -56,7 +56,7 @@ The first start creates four employees.
 
 Click **+** at the top of the sidebar to hire a premade employee. Its page shows its job, the accounts it needs and its routines. After you click **Hire**, its chat opens with a message that says what it needs from you. Its routines stay off until you turn them on. You can hire each one once.
 
-The first four are for a job search: **Job Scout**, **Application Tracker**, **Interview Coach** and **Follow-up Drafter**. The Follow-up Drafter writes drafts and never sends them. **AMS Reporting** builds reports for one company, AMS, from JD Edwards data you export yourself. It never connects to JD Edwards.
+The first four are for a job search: **Job Scout**, **Application Tracker**, **Interview Coach** and **Follow-up Drafter**. The Follow-up Drafter writes drafts and never sends them. **AMS Reporting** builds reports for one company, AMS, from JD Edwards data. It opens a terminal window for each export, and you type your JD Edwards password there, not in the chat.
 
 A marketplace employee's playbooks come with will-bot and improve when will-bot updates. Its chat, memory, files, job, settings and routines stay as you have them. You can't edit its playbooks. Correct it in chat instead, and it remembers what you prefer.
 

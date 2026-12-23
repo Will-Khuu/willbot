@@ -6,11 +6,11 @@
    - each orchestration name, with what it returns and from which table
 2. **Confirm each orchestration is safe.** Ask the user to check in Orchestrator Studio that it, and any orchestration inside it, uses data requests only. Form requests, connectors and custom scripts can write to JDE.
 3. **Raise the two approvals.** Recommend an inquiry-only JDE account, not an admin login. Then ask whether the rows could describe real people, suppliers or prices, and if so, whether AMS has approved sending them to Claude. Ask this for development too, because it is often a copy of production. Record both answers in `.agents/jde-context.md`. Without that approval, use only made-up or non-sensitive data.
-4. **Copy the script** from the `ams-reporting:jde-data` skill's `scripts/jde_export.py` into your working folder.
-5. **Write `jde_settings.json`** beside it, with only the settings the top of the script lists.
+4. **Write `jde_settings.json`** in your working folder, with only the settings listed at the top of the `ams-reporting:jde-data` skill's `scripts/jde_export.py`. Don't copy the script.
+5. **Test the settings** by running the script with `--folder "<your working folder>"` and nothing else. It lists the approved pulls and doesn't contact JDE.
 6. **Start `.agents/jde-context.md`** if it doesn't exist, with these headings: Approvals, Pulls, Columns, Definitions, Expected counts, Open questions. Fill in only what the user confirmed.
-7. **Give the user their first command** with the Request a pull playbook.
+7. **Explain the login window:** for each pull, a terminal window opens and the user types their JDE password there, never in chat. Offer the first pull, with the Request a pull playbook.
 
-**Check:** `jde_settings.json` is valid JSON with no password and only names the user approved, and you never ran the script.
+**Check:** `jde_settings.json` is valid JSON with no password and only names the user approved, and you started no pull the user didn't ask for.
 
-**Reply:** what is set up, the approvals still open, and the first command to run.
+**Reply:** what is set up, the approvals still open, and the first pull you suggest.

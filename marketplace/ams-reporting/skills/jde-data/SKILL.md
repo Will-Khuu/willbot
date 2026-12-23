@@ -1,12 +1,12 @@
 ---
 name: jde-data
-description: How to read JD Edwards EnterpriseOne exports without misreading dates, amounts, codes or keys, plus the export script itself. Load it before reading or calculating from a file in jde_data, and when setting up the script.
+description: How to read JD Edwards EnterpriseOne exports without misreading dates, amounts, codes or keys, plus the export script itself. Load it before reading or calculating from a file in jde_data, and before setting up or starting a pull.
 user-invocable: false
 ---
 
 # Reading JDE data
 
-`scripts/jde_export.py`, beside this file, is the export script. Copy it for the user. Never run it.
+`scripts/jde_export.py`, beside this file, is the export script. Run it where it is, only as the Request a pull and Set up playbooks say. Never copy or change it.
 
 What AMS confirmed in `.agents/jde-context.md` beats this page. Sites set up JDE differently, so treat everything here as something to test on the export, not as fact about AMS.
 
@@ -49,6 +49,10 @@ Until a test settles it, tag the reading `[CONFIRM]` in the report.
 - "No problem detected" in the guide means only that nothing looked wrong. Only a matching `--expect` count from JDE shows the export is complete.
 - Row security hides records without an error, so two users can get different counts.
 - A pull shows the moment it ran. Two pulls taken at different times can disagree.
+
+## Repeated rows
+
+Count rows that are identical in every column once. Say how many there were, and what the total would be if they were separate records. If only the key repeats, the key is probably missing a column, such as the order type, so keep both rows and say so.
 
 ## Joining exports
 
