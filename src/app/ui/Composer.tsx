@@ -2,11 +2,14 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { folderName, insertMention, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mentionAt, type FileHit, type Upload } from '@/lib/context'
-import type { BotView, Effort, Model, ModelCatalog } from '@/lib/types'
+import { speechProblem, type Listening } from '@/lib/talk'
+import type { BotView, ChatItem, Effort, Model, ModelCatalog } from '@/lib/types'
 import { api } from './api'
 import { FileCard } from './FileCard'
 import { Icon } from './icons'
 import { ModelMenu } from './ModelMenu'
+import { canListen, canSpeak, listen } from './speech'
+import { TalkBar } from './TalkBar'
 
 type Pending = { key: string; name: string } & (
   | { state: 'uploading' }
@@ -14,26 +17,12 @@ type Pending = { key: string; name: string } & (
   | { state: 'failed'; error: string }
 )
 
-type Recognition = {
-  continuous: boolean
-  interimResults: boolean
-  lang: string
-  start: () => void
-  stop: () => void
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onend: (() => void) | null
-  onerror: ((e: { error: string }) => void) | null
-}
-
-function speechRecognition(): (new () => Recognition) | null {
-  const w = window as unknown as Record<string, (new () => Recognition) | undefined>
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
-}
-
 type Mention = { start: number; caret: number; hits: FileHit[]; active: number }
 
 type Props = {
   bot: BotView
+  // Null until the chat has loaded.
+  items: ChatItem[] | null
   closed: boolean
   limit: { text: string; blocks: boolean } | null
   // Files dropped on the chat, handed over by the pane.
@@ -44,7 +33,7 @@ type Props = {
 
 let nextKey = 0
 
-export function Composer({ bot, closed, limit, dropped, models, onSend }: Props) {
+export function Composer({ bot, items, closed, limit, dropped, models, onSend }: Props) {
   const [draft, setDraft] = useState('')
   const [pick, setPick] = useState<NonNullable<Model> | null>(null)
   const [effort, setEffort] = useState<Effort | null>(null)
@@ -56,10 +45,15 @@ export function Composer({ bot, closed, limit, dropped, models, onSend }: Props)
   const search = useRef<AbortController | null>(null)
   const listId = useId()
   const [canDictate, setCanDictate] = useState(false)
-  const recognition = useRef<Recognition | null>(null)
+  const [canTalk, setCanTalk] = useState(false)
+  const [talking, setTalking] = useState(false)
+  const dictation = useRef<Listening | null>(null)
   const [recording, setRecording] = useState(false)
 
-  useEffect(() => setCanDictate(speechRecognition() !== null), [])
+  useEffect(() => {
+    setCanDictate(canListen())
+    setCanTalk(canListen() && canSpeak())
+  }, [])
 
   // Grow with the text until the CSS max-height, then scroll.
   useLayoutEffect(() => {
@@ -67,9 +61,9 @@ export function Composer({ bot, closed, limit, dropped, models, onSend }: Props)
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-  }, [draft])
+  }, [draft, talking])
 
-  useEffect(() => () => recognition.current?.stop(), [])
+  useEffect(() => () => dictation.current?.abort(), [])
 
   // Effort sticks per employee, like Claude Code's /effort, in this browser only.
   const effortKey = `willbot.effort.${bot.id}`
@@ -92,33 +86,40 @@ export function Composer({ bot, closed, limit, dropped, models, onSend }: Props)
     setPending([])
     setNote(null)
     setMention(null)
-    recognition.current?.stop()
+    setTalking(false)
+    stopDictating()
   }, [bot.id])
 
+  const blocked = closed || limit?.blocks === true
+  useEffect(() => {
+    if (blocked) setTalking(false)
+  }, [blocked])
+
+  const stopDictating = () => {
+    dictation.current?.abort()
+    dictation.current = null
+    setRecording(false)
+  }
+
   const dictate = () => {
-    if (recording) return recognition.current?.stop()
-    const Ctor = speechRecognition()
-    if (!Ctor) return
-    const rec = new Ctor()
+    if (recording) return dictation.current?.stop()
     const before = draft.trimEnd()
-    rec.continuous = true
-    rec.interimResults = true
-    rec.lang = navigator.language
-    rec.onresult = (e) => {
-      const heard = Array.from(e.results, (r) => r[0]?.transcript ?? '').join('')
-      setDraft(before && heard ? `${before} ${heard.trimStart()}` : before || heard)
-    }
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') setNote('Allow microphone access to dictate.')
-    }
-    rec.onend = () => {
-      setRecording(false)
-      recognition.current = null
-      input.current?.focus()
-    }
-    recognition.current = rec
+    let heard = ''
+    setNote(null)
+    dictation.current = listen({
+      onText: (text) => {
+        heard = text
+        setDraft(before && heard ? `${before} ${heard.trimStart()}` : before || heard)
+      },
+      onEnd: (error) => {
+        dictation.current = null
+        setRecording(false)
+        // Going quiet after saying something is a normal way to finish.
+        if (error && !(error === 'no-speech' && heard)) setNote(speechProblem(error))
+        input.current?.focus()
+      },
+    })
     setRecording(true)
-    rec.start()
   }
 
   const attach = (files: File[]) => {
@@ -204,12 +205,13 @@ export function Composer({ bot, closed, limit, dropped, models, onSend }: Props)
   const uploading = pending.some((p) => p.state === 'uploading')
   const ready = pending.flatMap((p) => (p.state === 'ready' ? [p.upload.id] : []))
   const hasContent = draft.trim() !== '' || pending.length > 0
-  const canSend = (draft.trim() !== '' || ready.length > 0) && !uploading && !closed && !limit?.blocks
+  const canSend = (draft.trim() !== '' || ready.length > 0) && !uploading && !blocked
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!canSend) return
-    recognition.current?.stop()
+    // Dropped rather than finished, so a late result can't refill the box.
+    stopDictating()
     void onSend(draft.trim(), ready, pick, effort)
     setDraft('')
     setPick(null)
@@ -252,107 +254,137 @@ export function Composer({ bot, closed, limit, dropped, models, onSend }: Props)
           )}
         </div>
       )}
-      <div className={`composerPill${closed ? ' closed' : ''}${recording ? ' recording' : ''}`}>
-        <input
-          ref={filePicker}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            attach([...(e.target.files ?? [])])
-            e.target.value = ''
+      {talking && items ? (
+        <TalkBar
+          bot={bot}
+          items={items}
+          onSay={(text) => void onSend(text, [], pick, effort)}
+          onEnd={(why) => {
+            setTalking(false)
+            setNote(why)
           }}
         />
-        <button
-          type="button"
-          className="pillButton attachButton"
-          aria-label="Attach files"
-          data-tip="Attach files"
-          disabled={closed}
-          onClick={() => filePicker.current?.click()}
-        >
-          <Icon name="plus" />
-        </button>
-        <div className="composerField">
-          {mention && (
-            <ul id={listId} className="mentionList" role="listbox" aria-label="Files">
-              {mention.hits.map((hit, i) => (
-                <li
-                  key={hit.path}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={i === mention.active}
-                  className="mentionOption"
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    choose(hit)
-                  }}
-                  onMouseEnter={() => setMention({ ...mention, active: i })}
-                >
-                  <span className="mentionName">{hit.rel.slice(hit.rel.lastIndexOf('/') + 1)}</span>
-                  <span className="mentionPath">
-                    {folderName(hit.root)}/{hit.rel}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <label htmlFor="composer" className="visuallyHidden">
-            Message {bot.name}. Type @ to mention a file.
-          </label>
-          <textarea
-            ref={input}
-            id="composer"
-            className="composerInput"
-            rows={1}
-            value={draft}
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={mention !== null}
-            aria-controls={mention ? listId : undefined}
-            aria-activedescendant={mention ? optionId(mention.active) : undefined}
+      ) : (
+        <div className={`composerPill${closed ? ' closed' : ''}${recording ? ' recording' : ''}`}>
+          <input
+            ref={filePicker}
+            type="file"
+            multiple
+            hidden
             onChange={(e) => {
-              setDraft(e.target.value)
-              findMention(e.target.value, e.target.selectionStart ?? e.target.value.length)
+              attach([...(e.target.files ?? [])])
+              e.target.value = ''
             }}
-            onKeyDown={onKeyDown}
-            onBlur={closeMention}
-            onPaste={(e) => {
-              const images = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
-              if (images.length === 0) return
-              e.preventDefault()
-              attach(images)
-            }}
-            placeholder={recording ? 'Listening…' : placeholder}
-            disabled={closed}
-            autoComplete="off"
           />
-        </div>
-        <ModelMenu catalog={models} pick={pick} effort={effort} disabled={closed} onPick={setPick} onEffort={chooseEffort} />
-        {recording || (canDictate && !hasContent) ? (
           <button
             type="button"
-            className={`pillButton roundButton micButton${recording ? ' on' : ''}`}
-            aria-label={recording ? 'Stop dictation' : 'Dictate'}
-            aria-pressed={recording}
-            data-tip={recording ? 'Stop dictation' : 'Dictate'}
+            className="pillButton attachButton"
+            aria-label="Attach files"
+            data-tip="Attach files"
             disabled={closed}
-            onClick={dictate}
+            onClick={() => filePicker.current?.click()}
           >
-            <Icon name="mic" size={18} />
+            <Icon name="plus" />
           </button>
-        ) : (
-          <button
-            className="pillButton roundButton sendButton"
-            type="submit"
-            aria-label="Send"
-            data-tip={limit?.blocks ? limit.text : uploading ? 'Waiting for uploads' : 'Send'}
-            disabled={!canSend}
-          >
-            <Icon name="arrowUp" size={18} strokeWidth={2.25} />
-          </button>
-        )}
-      </div>
+          <div className="composerField">
+            {mention && (
+              <ul id={listId} className="mentionList" role="listbox" aria-label="Files">
+                {mention.hits.map((hit, i) => (
+                  <li
+                    key={hit.path}
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === mention.active}
+                    className="mentionOption"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      choose(hit)
+                    }}
+                    onMouseEnter={() => setMention({ ...mention, active: i })}
+                  >
+                    <span className="mentionName">{hit.rel.slice(hit.rel.lastIndexOf('/') + 1)}</span>
+                    <span className="mentionPath">
+                      {folderName(hit.root)}/{hit.rel}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label htmlFor="composer" className="visuallyHidden">
+              Message {bot.name}. Type @ to mention a file.
+            </label>
+            <textarea
+              ref={input}
+              id="composer"
+              className="composerInput"
+              rows={1}
+              value={draft}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={mention !== null}
+              aria-controls={mention ? listId : undefined}
+              aria-activedescendant={mention ? optionId(mention.active) : undefined}
+              onChange={(e) => {
+                // Typing takes over from dictation, which would overwrite it.
+                if (recording) stopDictating()
+                setDraft(e.target.value)
+                findMention(e.target.value, e.target.selectionStart ?? e.target.value.length)
+              }}
+              onKeyDown={onKeyDown}
+              onBlur={closeMention}
+              onPaste={(e) => {
+                const images = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+                if (images.length === 0) return
+                e.preventDefault()
+                attach(images)
+              }}
+              placeholder={recording ? 'Listening…' : placeholder}
+              disabled={closed}
+              autoComplete="off"
+            />
+          </div>
+          <ModelMenu catalog={models} pick={pick} effort={effort} disabled={closed} onPick={setPick} onEffort={chooseEffort} />
+          {canDictate && (
+            <button
+              type="button"
+              className={`pillButton micButton${recording ? ' on' : ''}`}
+              aria-label={recording ? 'Stop dictation' : 'Dictate'}
+              aria-pressed={recording}
+              data-tip={recording ? 'Stop dictation' : 'Dictate'}
+              disabled={closed}
+              onClick={dictate}
+            >
+              <Icon name="mic" size={18} />
+            </button>
+          )}
+          {canTalk && !hasContent && !recording ? (
+            <button
+              type="button"
+              className="pillButton roundButton"
+              aria-label={`Talk to ${bot.name}`}
+              data-tip="Talk"
+              disabled={blocked || items === null}
+              onClick={() => {
+                setNote(null)
+                closeMention()
+                setTalking(true)
+              }}
+            >
+              <Icon name="voice" size={18} />
+            </button>
+          ) : (
+            <button
+              className="pillButton roundButton sendButton"
+              type="submit"
+              aria-label="Send"
+              data-tip={limit?.blocks ? limit.text : uploading ? 'Waiting for uploads' : 'Send'}
+              disabled={!canSend}
+            >
+              <Icon name="arrowUp" size={18} strokeWidth={2.25} />
+            </button>
+          )}
+        </div>
+      )}
     </form>
   )
 }

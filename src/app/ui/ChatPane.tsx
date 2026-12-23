@@ -493,7 +493,7 @@ export function ChatPane(props: Props) {
 
       <div className="chatFoot">
         {tasks && <TaskCard key={tasks.id} item={tasks} working={working} />}
-        <Composer bot={bot} closed={closed} limit={limit} dropped={dropped} models={props.models} onSend={props.onSend} />
+        <Composer bot={bot} items={props.loading ? null : items} closed={closed} limit={limit} dropped={dropped} models={props.models} onSend={props.onSend} />
       </div>
     </main>
   )
