@@ -1697,6 +1697,45 @@ button.footRow:hover {
   }
 }
 
+.talkBar {
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.talkMark {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-sunk);
+  color: var(--ink-2);
+}
+
+.talkMark.listening {
+  background: var(--danger);
+  color: #ffffff;
+  animation: listening 1.6s var(--ease) infinite;
+}
+
+.talkMark.needsYou {
+  color: var(--attention);
+}
+
+.talkText {
+  flex: 1;
+  min-width: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  font-size: var(--text-msg);
+  color: var(--muted);
+}
+
+.talkText.heard {
+  color: var(--ink);
+}
+
 .composerField {
   position: relative;
   flex: 1;
