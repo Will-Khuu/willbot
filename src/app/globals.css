@@ -543,6 +543,27 @@ textarea.field {
   background: var(--paused);
 }
 
+/* Like the count on a phone's app icon. */
+.needsCount {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 9px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  padding: 0 4px;
+  border: 2px solid var(--surface-side);
+  border-radius: var(--radius-pill);
+  box-sizing: content-box;
+  background: #d92d20;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Sidebar */
 
 .sidebar {
@@ -622,6 +643,30 @@ textarea.field {
 
 .employeeItem {
   position: relative;
+}
+
+.employeeItem.dragged {
+  opacity: 0.4;
+}
+
+/* Where the dragged employee will land. */
+.employeeItem:is(.drop-before, .drop-after)::after {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--focus);
+  pointer-events: none;
+}
+
+.employeeItem.drop-before::after {
+  top: -1px;
+}
+
+.employeeItem.drop-after::after {
+  bottom: -1px;
 }
 
 .pinnedMark {
@@ -927,12 +972,40 @@ button.footRow:hover {
     visibility 0s linear var(--fast);
 }
 
-.usageWrap:hover .usagePop,
-.usageWrap:focus .usagePop {
+.popWrap:hover .usagePop,
+.popWrap:focus .usagePop {
   opacity: 1;
   visibility: visible;
   transform: translateY(0);
   transition-delay: 250ms;
+}
+
+.meRow {
+  position: relative;
+  outline-offset: -2px;
+}
+
+.mePop {
+  gap: var(--space-2);
+  font-weight: 400;
+}
+
+.mePop dl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.mePop dt {
+  color: var(--muted);
+}
+
+.mePop dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
 }
 
 .usagePopTitle {

@@ -184,6 +184,9 @@ export function publish(botId: BotId, e: StreamEvent): void {
   }
 }
 
+// A round of questions takes thought, and waiting on one holds nothing risky open.
+const QUESTION_TIMEOUT_MS = 4 * 60 * 60 * 1000
+
 type DecisionInit<K extends DecisionKind> = Omit<Extract<PendingDecision, { kind: K }>, 'resolve'>
 
 export function awaitDecision<K extends DecisionKind>(
@@ -200,7 +203,7 @@ export function awaitDecision<K extends DecisionKind>(
       signal.removeEventListener('abort', onAbort)
       resolve(o)
     }
-    const timer = setTimeout(() => finish(expired), decisionTimeoutMs())
+    const timer = setTimeout(() => finish(expired), init.kind === 'question' ? QUESTION_TIMEOUT_MS : decisionTimeoutMs())
     const onAbort = () => finish(expired)
     signal.addEventListener('abort', onAbort, { once: true })
     rt.decisions.set(id, { ...init, resolve: finish } as PendingDecision)
@@ -255,7 +258,7 @@ export function viewBot(
   names: Map<BotId, string>,
   nextRoutine: string | null,
   chat: Pick<BotView, 'last' | 'lastReplyAt'>,
-): Omit<BotView, 'avatar' | 'pluginMissing'> {
+): Omit<BotView, 'avatar' | 'pluginMissing' | 'needs'> {
   const waiting = [...rt.decisions.values()].some((d) => d.botId === bot.id || d.ownerId === bot.id)
   const live = rt.sessions.get(bot.id)
   const delegator = delegatedBy(bot.id)

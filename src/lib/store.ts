@@ -10,6 +10,7 @@ import { chatTitle, lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { addVersion, currentHandbook, restoreVersion } from './handbook'
 import { EMPTY_EVAL_FILE } from './evals'
 import { EGG_JOB, HR_ID } from './hr'
+import { applyOrder } from './roster'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
 import { appendRun, keepsAwake, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
 import {
@@ -167,6 +168,10 @@ export function updateBot(id: BotId, patch: BotPatch): Bot | null {
   bots[i] = next
   saveBots(bots)
   return next
+}
+
+export function reorderBots(ids: readonly BotId[]): void {
+  saveBots(applyOrder(listBots(), ids))
 }
 
 export function addExtraFolder(botId: BotId, folder: string): Bot | null {

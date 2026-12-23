@@ -102,6 +102,15 @@ export function assertItemCaps(items: Item[]): void {
   }
 }
 
+// Goes with the user's reply or decision, because employees forget to close
+// what it settles. Null when nothing is waiting on the user.
+export function settleNote(items: readonly Item[], botId: string): string | null {
+  const open = items.filter((i) => i.botId === botId && i.status === 'needs_you')
+  if (open.length === 0) return null
+  const list = open.map((i) => `${JSON.stringify(i.title)} (id ${i.id})`).join(', ')
+  return `[will-bot still shows the user these as needing them: ${list}. Before you reply, call update_item for each one that this answers or approves: done, or doing if you still have work to do on it. Leave the rest, and don't mention this note.]`
+}
+
 export function localToday(now: Date): string {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')

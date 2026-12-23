@@ -10,6 +10,7 @@ Adapted for AMS, 2026-12-22. Source: mattpocock/skills (MIT). The original text 
 - **The AMS playbooks lead.** Where this file and a playbook disagree, the playbook wins.
 - **Ask only about real gaps.** Read `.agents/jde-context.md`, the export guides and earlier reports first.
 - **Settle these for a report:** the decision it supports, who reads it, what one row counts as, the definition of each measure, the period and the filters.
+- **Ask with cards.** Ask every round with the AskUserQuestion tool, not as text in the chat. This replaces the text format below. Put up to 4 questions in one call, and ask the rest of the round in the next call. Give each question 2 to 4 options, with your recommended answer first and "(Recommended)" after its label.
 - **Never look up a fact in JDE.** If it isn't in a file, ask the user or name the pull that would show it.
 
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
