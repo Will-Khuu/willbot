@@ -45,33 +45,37 @@ export const listen: Listen = ({ onText, onEnd }) => {
   }
 }
 
+// Chrome loads its voices only once they are asked for.
+if (typeof window !== 'undefined' && canSpeak()) speechSynthesis.getVoices()
+
 // The better voices are extra downloads on a Mac, and "Natural" ones in Edge.
+// Otherwise the computer's own voice, since online ones pause between pieces.
 function bestVoice(): SpeechSynthesisVoice | null {
   const language = navigator.language.split('-')[0]!
   const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith(language))
-  return voices.find((v) => /premium|enhanced|natural/i.test(v.name)) ?? null
+  const better = voices.filter((v) => /premium|enhanced|natural/i.test(v.name))
+  return better.find((v) => v.localService) ?? better[0] ?? voices.find((v) => v.default && v.localService) ?? null
 }
 
 export const say: Say = (text, onDone) => {
-  let live = true
-  const chunks = speechChunks(text)
   const voice = bestVoice()
-  const next = () => {
-    if (!live) return
-    const chunk = chunks.shift()
-    if (chunk === undefined) {
-      live = false
-      onDone()
-      return
-    }
+  // Chrome's online voices go silent partway through a long text.
+  const utterances = speechChunks(text, voice?.localService ? Infinity : undefined).map((chunk) => {
     const utterance = new SpeechSynthesisUtterance(chunk)
     utterance.lang = voice?.lang ?? navigator.language
     utterance.voice = voice
-    utterance.onend = next
-    utterance.onerror = next
-    speechSynthesis.speak(utterance)
+    return utterance
+  })
+  let live = true
+  const finish = () => {
+    if (!live) return
+    live = false
+    onDone()
   }
-  next()
+  const last = utterances.at(-1)
+  if (last) last.onend = last.onerror = finish
+  else finish()
+  for (const utterance of utterances) speechSynthesis.speak(utterance)
   return () => {
     live = false
     speechSynthesis.cancel()

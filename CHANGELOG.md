@@ -2,6 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.3.1
+
+- Talk reads replies more smoothly, without small gaps in the middle.
+
 ## 0.3.0
 
 - Talk to an employee out loud. Click the sound wave button, speak, and hear the reply.

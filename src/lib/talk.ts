@@ -18,20 +18,17 @@ export function speakable(markdown: string): string {
     .join(' ')
 }
 
-// Chrome goes silent partway through a long utterance, so speech is handed
-// over in pieces, cut between sentences where possible.
+// Cuts speech for voices that can't take it whole: between sentences, else
+// between clauses, else between words. Every cut is a pause the user hears.
 export function speechChunks(text: string, max = 200): string[] {
+  const fit = (part: string, [cut, ...finer]: RegExp[]): string[] =>
+    part.length <= max || !cut ? [part] : part.split(cut).flatMap((p) => fit(p, finer))
   const chunks: string[] = []
-  let current = ''
-  const pieces = (text.match(/[^.!?]+(?:[.!?]+|$)\s*/g) ?? []).flatMap((s) => (s.length > max ? s.split(/(?<=\s)/) : [s]))
-  for (const piece of pieces) {
-    if (current && current.length + piece.length > max) {
-      chunks.push(current.trim())
-      current = ''
-    }
-    current += piece
+  for (const piece of fit(text.trim(), [/(?<=[.!?])\s+/, /(?<=[,;:])\s+/, /\s+/])) {
+    const last = chunks.at(-1)
+    if (last !== undefined && last.length + 1 + piece.length <= max) chunks[chunks.length - 1] = `${last} ${piece}`
+    else if (piece) chunks.push(piece)
   }
-  if (current.trim()) chunks.push(current.trim())
   return chunks
 }
 
