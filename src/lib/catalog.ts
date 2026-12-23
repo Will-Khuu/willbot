@@ -3,7 +3,7 @@ import { BotNameSchema } from './names'
 import { RoutineInputSchema } from './routines'
 import { ModelSchema, type Connector } from './types'
 
-export const CATEGORIES = ['Job search', 'Research', 'Writing', 'Operations', 'Engineering'] as const
+export const CATEGORIES = ['Job search', 'Research', 'Writing', 'Marketing', 'Operations', 'Engineering'] as const
 
 // The folder name, which is also the hired employee's `template`. Permanent.
 export const ENTRY_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/

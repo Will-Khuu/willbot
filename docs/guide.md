@@ -79,7 +79,7 @@ If you had will-bot before this change, Dr Egg moves to HR on the next start and
 
 Click **+** at the top of the sidebar to hire a premade employee. This is the only way to add one. Employees you made yourself in an older version stay on your team. Its page shows its job, the accounts it needs and its routines. After you click **Hire**, its chat opens with a message that says what it needs from you. Its routines stay off until you turn them on. You can hire each one once.
 
-The first four are for a job search: **Job Scout**, **Application Tracker**, **Interview Coach** and **Follow-up Drafter**. The Follow-up Drafter writes drafts and never sends them.
+The first four are for a job search: **Job Scout**, **Application Tracker**, **Interview Coach** and **Follow-up Drafter**. The Follow-up Drafter writes drafts and never sends them. **AMS Marketing** drafts emails, posts, case studies and event kits for one company, AMS, and never publishes them.
 
 A marketplace employee's playbooks come with will-bot and improve when will-bot updates. Its chat, memory, files, job, settings and routines stay as you have them. You can't edit its playbooks. Correct it in chat instead, and it remembers what you prefer.
 
