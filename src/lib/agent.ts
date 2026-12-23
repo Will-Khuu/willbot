@@ -58,7 +58,7 @@ import {
 } from './store'
 import { HireError, hireEmployee, type HireInput } from './hire'
 import { entryOf, listCatalog } from './marketplace'
-import { sessionPlugins } from './pluginOptions'
+import { playbookReminder, sessionPlugins } from './pluginOptions'
 import { botFolders, findAttachments } from './workspace'
 import { MODELS, type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
 
@@ -669,7 +669,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     model: model ?? bot.model ?? undefined,
     mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
     agents: delegates.length ? agentDefinitions(delegates) : undefined,
-    hooks: { PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }] },
+    hooks: { ...playbookReminder(bot), PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }] },
     canUseTool,
     env: sdkEnv(),
   }
