@@ -125,12 +125,15 @@ test('Markdown is read as plain sentences', () => {
 })
 
 test('long speech is cut between sentences, and nothing is lost', () => {
-  assert.deepEqual(speechChunks('One two. Three four. Five.', 20), ['One two.', 'Three four. Five.'])
+  assert.deepEqual(speechChunks('One two. Three four. Five.', 20), ['One two. Three four.', 'Five.'])
   const long = 'word '.repeat(100).trim()
   const chunks = speechChunks(long, 50)
   assert.ok(chunks.every((c) => c.length <= 50))
   assert.equal(chunks.join(' '), long)
   assert.deepEqual(speechChunks(''), [])
+  assert.deepEqual(speechChunks('First, the plan. Version 0.3.0 is out.', 22), ['First, the plan.', 'Version 0.3.0 is out.'])
+  assert.deepEqual(speechChunks('When it is ready, send it to the team.', 25), ['When it is ready,', 'send it to the team.'])
+  assert.deepEqual(speechChunks(long, Infinity), [long])
 })
 
 test('every speech error says something', () => {
