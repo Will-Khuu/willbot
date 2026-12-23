@@ -112,6 +112,7 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     id: z.string(),
     botId: z.string(),
     taskKind: z.enum(TASK_KINDS).nullable(),
+    playbook: z.string().nullable().default(null),
     model: z.enum(MODELS),
     reason: z.string(),
     changed: z.boolean(),

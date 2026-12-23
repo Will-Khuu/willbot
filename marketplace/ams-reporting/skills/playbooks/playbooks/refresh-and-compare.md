@@ -1,3 +1,7 @@
+---
+role: judgment and prose
+---
+
 # Refresh and compare
 
 1. **Find the earlier report** and its `calculate.py`, or the two exports to compare.
