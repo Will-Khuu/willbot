@@ -30,9 +30,10 @@ const hooks = registerHooks({
 })
 process.chdir(tmp)
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude')
-const { AsyncQueue, rt } = await import('./runtime.ts')
+const { AsyncQueue, decideApproval, pendingDecisions, rt } = await import('./runtime.ts')
 const store = await import('./store.ts')
 const agent = await import('./agent.ts')
+const { botViews } = await import('./views.ts')
 process.chdir(originalCwd)
 hooks.deregister()
 // An idle session keeps a timer that would hold the process open.
@@ -149,4 +150,43 @@ test('a chat that is gone gives an error and leaves the current one', async () =
   const result = agent.switchChat(BOT, '00000000-0000-4000-8000-000000000001')
   assert.equal(result.status, 404)
   assert.equal(replied('hi'), true)
+})
+
+const needs = () => botViews().find((b) => b.id === BOT).needs
+const signal = new AbortController().signal
+
+test('the badge counts cards and tracked items, and goes when they are settled', async () => {
+  await say('hi')
+  const { canUseTool } = sessions[0].options
+  const item = store.createItem(BOT, { title: 'Pick a date', status: 'needs_you' })
+  store.createItem(BOT, { title: 'Reply from Sam', status: 'waiting' })
+  assert.equal(needs(), 1)
+  const call = canUseTool('Bash', { command: 'ls' }, { signal, toolUseID: 't1' })
+  assert.equal(needs(), 2)
+  decideApproval(pendingDecisions()[0].id, true)
+  assert.equal((await call).behavior, 'allow')
+  assert.equal(needs(), 1)
+  store.updateItem(item.id, { status: 'done' }, 'user')
+  assert.equal(needs(), 0)
+})
+
+test("the user's reply or approval reminds the employee to close what it settles", async () => {
+  const item = store.createItem(BOT, { title: 'Pick a date', status: 'needs_you' })
+  await agent.sendUserMessage(store.getBot(BOT), 'Friday', [], null)
+  await until('the message', () => sessions[0]?.prompts.length === 1)
+  assert.match(sessions[0].prompts[0], new RegExp(`^Friday\n\n.*Pick a date.*${item.id}`))
+  assert.equal(store.readChat(BOT).items.find((i) => i.kind === 'user').text, 'Friday')
+
+  const { canUseTool, hooks: sdkHooks } = sessions[0].options
+  const after = (id) => sdkHooks.PostToolUse[0].hooks[0]({ hook_event_name: 'PostToolUse', tool_use_id: id }, id, { signal })
+  const call = canUseTool('Bash', { command: 'ls' }, { signal, toolUseID: 't1' })
+  decideApproval(pendingDecisions()[0].id, true)
+  await call
+  assert.match((await after('t1')).hookSpecificOutput.additionalContext, /Pick a date/)
+  assert.deepEqual(await after('t2'), {})
+  await until('idle', idle)
+
+  store.updateItem(item.id, { status: 'done' }, BOT)
+  await say('thanks')
+  assert.equal(sessions[0].prompts[1], 'thanks')
 })

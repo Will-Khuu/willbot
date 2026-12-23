@@ -106,9 +106,13 @@ Every chat is kept, and nothing is summarized. An employee can search all of its
 
 A chat that grows very long still continues with a clean start on its own, in the same chat.
 
+## Ordering employees
+
+Drag an employee up or down the roster to move it, or select it and press Option+Up or Option+Down (Alt on Windows). Pinned employees stay above the others, so each group keeps its own order. Clear the search box first, because the full list must show.
+
 ## Pinning employees
 
-Point at an employee in the roster and click the pin to keep it at the top. Click again to unpin. Pinned employees keep their usual order among themselves, and pins stay after a restart or update. The narrow roster has no pin button, but pinned employees still come first.
+Point at an employee in the roster and click the pin to keep it at the top. Click again to unpin. Pinned employees keep their order among themselves, and pins stay after a restart or update. The narrow roster has no pin button, but pinned employees still come first.
 
 To pass on unfinished work, employees use a built-in handoff skill. It sends the request, what is done, what is left and where the files are, because the recipient can't see the sender's chat. The skill is adapted from [Matt Pocock's](https://github.com/mattpocock/skills) (MIT).
 
@@ -151,7 +155,7 @@ Each employee has one long-lived Claude Code session, not one process per messag
 
 ## Team handbook
 
-The team handbook holds **How we work**, your methodology in free text, and **About you**, dated facts about you. Every employee reads it in its prompt, including teammates a lead delegates to. When an employee calls its `remember` tool with `about_user` set, the fact goes into the handbook instead of that employee's own memory. Open **Handbook** at the bottom of the sidebar to edit both parts; each save is a new version, and **History** can restore any older one without losing the rest. Changes apply when each employee's session next opens.
+The team handbook holds **How we work**, your methodology in free text, and **About you**, dated facts about you. Every employee reads it in its prompt, including teammates a lead delegates to. When an employee calls its `remember` tool with `about_user` set, the fact goes into the handbook instead of that employee's own memory. The Handbook and Plugins pages are hidden from the sidebar for now; employees still follow the saved handbook and use their plugins. Changes apply when each employee's session next opens.
 
 ## Tests
 
@@ -189,6 +193,10 @@ The roster starts with **Needs you** when there are open decisions or tracked it
 cards come first; select one to open the employee's chat. Items waiting on you follow, with overdue items
 first, then due dates, then newest. The first eight show initially; **+ n more** expands the list.
 **Done** completes an item and **Dismiss** drops it. **Waiting on others** starts collapsed.
+
+A red number on an employee's picture counts what needs you: approvals and questions waiting in its chat, plus its
+tracked items that need you. It drops as soon as you answer a card or press **Done** or **Dismiss**. When you reply or
+approve something, will-bot also reminds the employee to close any tracked item that settles.
 
 Employees track decisions and actions as `needs_you`, outside replies as `waiting`, and promised work as
 `doing`. Finished items become `done` or `dropped`. Ask the employee to change a title or due date.
@@ -231,7 +239,9 @@ Each activity line opens to show what the tool was given and what it returned: t
 - **Questions.** When an employee uses AskUserQuestion, the chat shows each question with its options: buttons, or checkboxes for multi-select, plus an Other field. Send answers returns them to the session. Multi-select answers are joined with commas.
 - **Plans.** When an employee leaves plan mode, the card shows the plan. Approve lets it start. Keep planning sends it back to plan more.
 
-An unanswered card expires after 4 hours when a phone is paired, or 10 minutes otherwise, and counts as a no. Cards live in server memory, so restarting the server expires them.
+Employees also use question cards whenever they grill or interview you, with the recommended answer first.
+
+An unanswered question expires after 4 hours. An unanswered approval or plan expires after 4 hours when a phone is paired, or 10 minutes otherwise, and counts as a no. Cards live in server memory, so restarting the server expires them.
 
 ## Phone (Telegram)
 

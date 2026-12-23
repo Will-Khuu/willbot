@@ -32,6 +32,7 @@ import { handbookPrompt } from './handbook'
 import { reportText } from './health'
 import { teamHealth } from './healthData'
 import { HR_PROMPT, HR_TOOLS, isHr, TEAM_HEALTH } from './hr'
+import { settleNote } from './items'
 import { itemTools, ITEM_ACTIVITY } from './itemTools'
 import { plansDir, readFileInside } from './folders'
 import { notify } from './notify'
@@ -56,7 +57,7 @@ import { HOP_LIMIT_REASON, nextHops, splitTeam, teammatePrompt } from './teammat
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
-  appendAboutMe, appendMemory, ensureFolder, getBot, listBots,
+  appendAboutMe, appendMemory, ensureFolder, getBot, listBots, listItems,
   newChat, openChat, resetWatchFires, readChat, readHandbook, readMemory, readTimeline, setSessionId, upsertChatItem,
 } from './store'
 import { entryOf } from './marketplace'
@@ -95,6 +96,12 @@ const PLUGIN_RULE = [
   '- Check it loaded: `claude plugin list` in that folder shows it. Then tell the user to press Restart session on that employee.',
 ]
 
+// Skills that interview the user ask for a typed list, which will-bot shows as plain text.
+const ASK_WITH_CARDS = 'Whenever you grill or interview the user, or need decisions from them, ask with the AskUserQuestion tool, which shows cards they answer with a click. '
+  + 'This wins over any text format a skill gives for questions. Put up to 4 questions in one call, and ask the rest in the next call. '
+  + 'Give each question 2 to 4 real options, with your recommended answer first and "(Recommended)" after its label. '
+  + 'The card adds an Other field for anything else, so never add one. Put background longer than a sentence or two in the chat before the card.'
+
 export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[]; messaged?: Bot[] }): string {
   const entry = entryOf(bot)
   const memory = readMemory(bot.id)
@@ -115,6 +122,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
       ...(entry ? [`Your playbooks come with will-bot, so neither you nor the user can edit them. When a correction should apply from now on, also save it with ${REMEMBER}; what you remember about the user's preferences wins over a playbook.`] : []),
       `Every chat with the user is kept, even after compaction or a restart, and the user can start a new chat at any time. When they mention something you don't see here, or you need an exact earlier detail, search all of your chats with the ${SEARCH_HISTORY} tool instead of guessing.`,
       "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
+      ...(isHr(bot) ? [] : [ASK_WITH_CARDS]),
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       ...(isHr(bot) ? [] : [`You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
         'When you pass unfinished work to another employee, use the employee-kit:handoff skill to write the message. A quick question needs only a plain message.']),
@@ -590,7 +598,21 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
 
   const confirm: CardConfirm = (card, signal) => approve(bot.id, { ...card, plan: false }, {}, signal)
 
+  // Tool calls the user said yes to or answered, until the call finishes.
+  const decided = new Set<string>()
+  const settle: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'PostToolUse' || !decided.delete(input.tool_use_id)) return {}
+    const note = settleNote(listItems(), bot.id)
+    return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } } : {}
+  }
+
   const canUseTool: CanUseTool = async (toolName, input, opts) => {
+    const result = await putToUser(toolName, input, opts)
+    if (result?.behavior === 'allow') decided.add(opts.toolUseID)
+    return result
+  }
+
+  const putToUser: CanUseTool = async (toolName, input, opts) => {
     const actor = caller.get(opts.toolUseID) ?? bot.id
     if (toolName === 'AskUserQuestion') {
       const questions = parseQuestions(input)
@@ -625,7 +647,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser && !isHr(bot) ? { playwright: playwright(cwd) } : {}) },
     ...(isHr(bot) ? { tools: HR_TOOLS } : {}),
     agents: delegates.length ? agentDefinitions(delegates) : undefined,
-    hooks: { ...playbookReminder(bot), PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }] },
+    hooks: { ...playbookReminder(bot), PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }], PostToolUse: [{ hooks: [settle] }] },
     canUseTool,
     env: sdkEnv(),
   }
@@ -1094,7 +1116,9 @@ async function deliver(
     : from ? teammatePrompt(getBot(from)?.name ?? from, from, text)
     : backAtMac ? `${macNote}\n\n${text}`
     : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
-  const prompt = setAside ? `${NEW_CONVERSATION_NOTE}\n\n${message}` : message
+  // A slash command would take the note as its argument.
+  const note = from || fresh || text.startsWith('/') ? null : settleNote(listItems(), botId)
+  const prompt = [setAside && NEW_CONVERSATION_NOTE, message, note].filter(Boolean).join('\n\n')
   if (!live.push(userMessage(prompt, attachments))) {
     const error = "Couldn't deliver that message; please resend."
     save(botId, { kind: 'error', id: newId(), text: error, at: now() })

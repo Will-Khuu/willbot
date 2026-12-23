@@ -44,6 +44,7 @@ export const api = {
   workspace: (botId: string) =>
     call<{ name: string; folder: string; files: RecentFile[] }>(`/api/workspace?botId=${encodeURIComponent(botId)}`),
   bots: () => call<BotView[]>('/api/bots'),
+  orderBots: (order: string[]) => call<BotView[]>('/api/bots', { method: 'PATCH', json: { order } }),
   marketplace: () => call<CatalogCard[]>('/api/marketplace'),
   hire: (id: string) => call<Bot>(`/api/marketplace/${id}/hire`, { method: 'POST' }),
   patchBot: (

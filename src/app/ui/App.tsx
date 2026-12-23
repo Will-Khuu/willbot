@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { chatMarkdown } from '@/lib/chatlog'
+import { applyOrder } from '@/lib/roster'
 import type { Answers, BotView, Capabilities, ChatItem, Effort, MemoryEntry, Model, StreamEvent } from '@/lib/types'
 import type { Usage } from '@/lib/usage'
 import { api, localError } from './api'
@@ -266,6 +267,11 @@ export function App() {
             setSelectedId(id)
             setSettingsView(null)
             if (!isWide()) setPanelOpen(false)
+          }}
+          account={caps && !('error' in caps) ? caps.account : undefined}
+          onReorder={(order) => {
+            setBots((cur) => applyOrder(cur, order))
+            void run(() => api.orderBots(order))()
           }}
           onPin={(id, pinned) => void run(() => api.patchBot(id, { pinned }))()}
           marketplaceOpen={marketplaceOpen}

@@ -44,6 +44,8 @@ export type BotView = Bot & {
   delegatedBy: BotId | null
   last: LastLine | null
   lastReplyAt: string | null
+  // Approvals and questions waiting in its chat, plus tracked items that need the user.
+  needs: number
   // The marketplace picture, or null for initials.
   avatar: string | null
   // Hired from an entry that is no longer in the catalog, so it has no playbooks.
@@ -171,7 +173,9 @@ export type ModelOption = { name: string; efforts: Effort[] }
 export type ModelCatalog = Partial<Record<NonNullable<Model> | 'fable' | 'default', ModelOption>>
 // onlyFor is empty when the plugin loads for every employee.
 export type PluginInfo = { name: string; onlyFor: BotId[] }
-export type Capabilities = { plugins: PluginInfo[]; skills: string[]; connectors: Connector[]; models: ModelCatalog } | { error: string }
+// The Claude account employees run on.
+export type Account = { email?: string; organization?: string; plan?: string }
+export type Capabilities = { plugins: PluginInfo[]; skills: string[]; connectors: Connector[]; models: ModelCatalog; account?: Account } | { error: string }
 
 // Saved tests for an employee's playbooks. expectPlaybook is a file name in
 // playbooks/ ("tracker-lookup.md"), or null when the employee should answer

@@ -96,7 +96,7 @@ export function UsageMeter({ usage, now }: { usage: Usage | null; now: number })
   const details = usage ? detailsOf(usage, now) : []
 
   return (
-    <div className="usageWrap" tabIndex={details.length ? 0 : undefined} aria-describedby={details.length ? 'usage-pop' : undefined}>
+    <div className="popWrap usageWrap" tabIndex={details.length ? 0 : undefined} aria-describedby={details.length ? 'usage-pop' : undefined}>
       <section className="usage" aria-label="Plan usage">
         {rows.length === 0 ? (
           <p className="usageNote">Plan usage shows after the first message.</p>

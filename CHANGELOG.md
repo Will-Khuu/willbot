@@ -2,6 +2,14 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.6.0
+
+- A red number on an employee's picture shows how many things need you. Answering a card clears it, and employees are reminded to close anything your reply settles.
+- Drag employees up or down to put them in your own order.
+- Point at your name in the bottom left to see your Claude account and plan.
+- When an employee grills you, its questions come as cards you can click. They wait 4 hours for an answer.
+- The Handbook and Plugins pages are hidden for now. Employees still follow your saved handbook and use their plugins.
+
 ## 0.5.0
 
 - Start a new chat with any employee. Click the pencil at the top of the chat. It keeps its job, memory, files and routines.

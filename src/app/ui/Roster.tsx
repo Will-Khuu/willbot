@@ -1,14 +1,18 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type DragEvent, type KeyboardEvent } from 'react'
 import { listTime } from '@/lib/chatlog'
-import type { BotView } from '@/lib/types'
+import { moveBeside, neighbour, rosterOrder } from '@/lib/roster'
+import type { Account, BotView } from '@/lib/types'
 import type { Usage } from '@/lib/usage'
 import { NeedsYou } from './NeedsYou'
 import { Avatar } from './Avatar'
 import { Icon } from './icons'
 import { UpdateNote } from './UpdateNote'
 import { UsageMeter } from './UsageMeter'
+
+// Hidden for now. Employees still follow the saved handbook and use their plugins.
+const SHOW_HANDBOOK_AND_PLUGINS = false
 
 type Props = {
   bots: BotView[]
@@ -19,8 +23,10 @@ type Props = {
   usage: Usage | null
   now: number
   user: string | null
+  account: Account | undefined
   isUnread: (bot: BotView) => boolean
   onSelect: (id: string) => void
+  onReorder: (order: string[]) => void
   onPin: (id: string, pinned: boolean) => void
   marketplaceOpen: boolean
   onMarketplace: () => void
@@ -42,12 +48,68 @@ function preview(b: BotView, nameOf: (id: string) => string): { text: string; to
   return { text: last.text, tone: 'idle' }
 }
 
+function Me({ user, account }: { user: string | null; account: Account | undefined }) {
+  const name = user ?? 'You'
+  // A personal account's organization is only its email again.
+  const team = account?.email && account.organization?.includes(account.email) ? undefined : account?.organization
+  const rows = [['Email', account?.email], ['Organization', team], ['Plan', account?.plan]].filter(([, value]) => value)
+  return (
+    <div className="popWrap footRow meRow" tabIndex={0} aria-describedby="me-pop">
+      <span className="footIcon meAvatar">
+        <Icon name="person" size={16} />
+      </span>
+      <span className="footLabel">{name}</span>
+      <div id="me-pop" className="usagePop mePop" role="tooltip">
+        <p className="usagePopTitle">{name}</p>
+        {rows.length > 0 && (
+          <dl>
+            {rows.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function Roster(props: Props) {
   const { bots, selectedId, usage, now, isUnread } = props
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  // Sorting is stable, so each group keeps the team's own order.
-  const shown = bots.filter((b) => matches(b, q)).sort((a, b) => Number(b.pinned) - Number(a.pinned))
+  const shown = rosterOrder(bots.filter((b) => matches(b, q)))
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
+
+  const overRow = (e: DragEvent<HTMLElement>, id: string) => {
+    if (!dragged) return
+    const box = e.currentTarget.getBoundingClientRect()
+    const side = e.clientY < box.top + box.height / 2 ? 'before' : 'after'
+    const moves = moveBeside(bots, dragged, id, side) !== null
+    if (moves) e.preventDefault()
+    if (drop?.id !== id || drop.side !== side || !moves) setDrop(moves ? { id, side } : null)
+  }
+  const endDrag = () => {
+    setDragged(null)
+    setDrop(null)
+  }
+  const dropRow = (e: DragEvent<HTMLElement>) => {
+    e.preventDefault()
+    const order = dragged && drop && moveBeside(bots, dragged, drop.id, drop.side)
+    if (order) props.onReorder(order)
+    endDrag()
+  }
+  const moveByKey = (e: KeyboardEvent, id: string) => {
+    if (!e.altKey || q || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+    e.preventDefault()
+    const up = e.key === 'ArrowUp'
+    const beside = neighbour(bots, id, up ? -1 : 1)
+    const order = beside && moveBeside(bots, id, beside, up ? 'before' : 'after')
+    if (order) props.onReorder(order)
+  }
   const nameOf = (id: string) => bots.find((b) => b.id === id)?.name ?? id
 
   return (
@@ -87,15 +149,29 @@ export function Roster(props: Props) {
           const unread = isUnread(b)
           const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen && !props.marketplaceOpen
           return (
-            <li key={b.id} className="employeeItem">
+            <li
+              key={b.id}
+              className={['employeeItem', b.id === dragged && 'dragged', b.id === drop?.id && `drop-${drop.side}`].filter(Boolean).join(' ')}
+              draggable={!q}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('text/plain', b.name)
+                setDragged(b.id)
+              }}
+              onDragOver={(e) => overRow(e, b.id)}
+              onDrop={dropRow}
+              onDragEnd={endDrag}
+            >
               <button
                 className={`employeeRow${current ? ' selected' : ''}`}
                 aria-current={current ? 'page' : undefined}
-                aria-label={[b.name, b.pinned ? 'pinned' : null, b.status === 'idle' ? null : b.statusLine, unread ? 'new messages' : null].filter(Boolean).join(', ')}
+                aria-label={[b.name, b.pinned ? 'pinned' : null, b.status === 'idle' ? null : b.statusLine, b.needs ? `${b.needs} waiting for you` : null, unread ? 'new messages' : null].filter(Boolean).join(', ')}
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                 title={b.name}
+                onKeyDown={(e) => moveByKey(e, b.id)}
                 onClick={() => props.onSelect(b.id)}
               >
-                <Avatar id={b.template ?? b.id} name={b.name} src={b.avatar} status={b.status} />
+                <Avatar id={b.template ?? b.id} name={b.name} src={b.avatar} status={b.status} needs={b.needs} />
                 <span className="employeeText">
                   <span className="employeeTop">
                     <span className="employeeName">{b.name}</span>
@@ -124,39 +200,38 @@ export function Roster(props: Props) {
 
       <div className="sidebarFoot">
         <UpdateNote />
-        <button
-          className={`footRow${props.handbookOpen ? ' selected' : ''}`}
-          aria-current={props.handbookOpen ? 'page' : undefined}
-          title="Handbook"
-          onClick={props.onHandbook}
-        >
-          <span className="footIcon">
-            <Icon name="file" size={18} />
-          </span>
-          <span className="footLabel">Handbook</span>
-        </button>
+        {SHOW_HANDBOOK_AND_PLUGINS && (
+          <button
+            className={`footRow${props.handbookOpen ? ' selected' : ''}`}
+            aria-current={props.handbookOpen ? 'page' : undefined}
+            title="Handbook"
+            onClick={props.onHandbook}
+          >
+            <span className="footIcon">
+              <Icon name="file" size={18} />
+            </span>
+            <span className="footLabel">Handbook</span>
+          </button>
+        )}
         <button className={`footRow${props.phoneOpen ? ' selected' : ''}`} aria-current={props.phoneOpen ? 'page' : undefined} title="Phone (Telegram)" onClick={props.onPhone}>
           <span className="footIcon"><Icon name="phone" size={18} /></span>
           <span className="footLabel">Phone (Telegram)</span>
         </button>
-        <button
-          className={`footRow${props.pluginsOpen ? ' selected' : ''}`}
-          aria-current={props.pluginsOpen ? 'page' : undefined}
-          title="Plugins"
-          onClick={props.onPlugins}
-        >
-          <span className="footIcon">
-            <Icon name="plug" size={18} />
-          </span>
-          <span className="footLabel">Plugins</span>
-        </button>
+        {SHOW_HANDBOOK_AND_PLUGINS && (
+          <button
+            className={`footRow${props.pluginsOpen ? ' selected' : ''}`}
+            aria-current={props.pluginsOpen ? 'page' : undefined}
+            title="Plugins"
+            onClick={props.onPlugins}
+          >
+            <span className="footIcon">
+              <Icon name="plug" size={18} />
+            </span>
+            <span className="footLabel">Plugins</span>
+          </button>
+        )}
         <UsageMeter usage={usage} now={now} />
-        <div className="footRow meRow" title={props.user ?? 'You'}>
-          <span className="footIcon meAvatar">
-            <Icon name="person" size={16} />
-          </span>
-          <span className="footLabel">{props.user ?? 'You'}</span>
-        </div>
+        <Me user={props.user} account={props.account} />
       </div>
     </nav>
   )

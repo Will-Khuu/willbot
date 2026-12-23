@@ -49,7 +49,9 @@ async function probe(): Promise<Capabilities> {
       return m && { name: m.displayName, efforts: m.supportedEffortLevels ?? [] }
     }
     const defaultId = init.models.find((m) => m.value === 'default')?.resolvedModel
+    const { email, organization, subscriptionType } = init.account
     return {
+      account: { email, organization, plan: subscriptionType },
       models: {
         opus: option((m) => m.value === 'opus'),
         sonnet: option((m) => m.value === 'sonnet'),
