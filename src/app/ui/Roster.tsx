@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { listTime } from '@/lib/chatlog'
 import type { BotView } from '@/lib/types'
 import type { Usage } from '@/lib/usage'
@@ -22,7 +22,8 @@ type Props = {
   isUnread: (bot: BotView) => boolean
   onSelect: (id: string) => void
   onPin: (id: string, pinned: boolean) => void
-  onCreate: (name: string, job: string) => Promise<void>
+  marketplaceOpen: boolean
+  onMarketplace: () => void
   onPlugins: () => void
   onPhone: () => void
   onHandbook: () => void
@@ -41,88 +42,27 @@ function preview(b: BotView, nameOf: (id: string) => string): { text: string; to
   return { text: last.text, tone: 'idle' }
 }
 
-// Hidden while William adds every employee himself (docs/company-rollout.md). Set to true to bring it back.
-const SHOW_NEW_EMPLOYEE = false
-
 export function Roster(props: Props) {
   const { bots, selectedId, usage, now, isUnread } = props
-  const [creating, setCreating] = useState(false)
-  const [name, setName] = useState('')
-  const [job, setJob] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
   // Sorting is stable, so each group keeps the team's own order.
   const shown = bots.filter((b) => matches(b, q)).sort((a, b) => Number(b.pinned) - Number(a.pinned))
   const nameOf = (id: string) => bots.find((b) => b.id === id)?.name ?? id
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setSaving(true)
-    setError(null)
-    try {
-      await props.onCreate(name.trim(), job.trim())
-      setName('')
-      setJob('')
-      setCreating(false)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <nav className="sidebar" aria-label="Employees">
       <div className="sidebarHead">
-        {SHOW_NEW_EMPLOYEE && (
-          <button
-            className="iconButton"
-            aria-label={creating ? 'Cancel new employee' : 'New employee'}
-            data-tip={creating ? 'Cancel' : 'New employee'}
-            aria-expanded={creating}
-            onClick={() => setCreating((c) => !c)}
-          >
-            <Icon name={creating ? 'close' : 'plus'} />
-          </button>
-        )}
+        <button
+          className="iconButton"
+          aria-label="Hire an employee"
+          data-tip="Hire an employee"
+          aria-current={props.marketplaceOpen ? 'page' : undefined}
+          onClick={props.onMarketplace}
+        >
+          <Icon name="plus" />
+        </button>
       </div>
-
-      {SHOW_NEW_EMPLOYEE && creating && (
-        <form className="createForm" onSubmit={submit}>
-          <label className="fieldLabel" htmlFor="new-bot-name">
-            Name
-          </label>
-          <input
-            id="new-bot-name"
-            className="field"
-            value={name}
-            maxLength={40}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Notes Bot"
-            required
-            autoFocus
-          />
-          <label className="fieldLabel" htmlFor="new-bot-job">
-            Job
-          </label>
-          <textarea
-            id="new-bot-job"
-            className="field"
-            value={job}
-            maxLength={500}
-            rows={3}
-            onChange={(e) => setJob(e.target.value)}
-            placeholder="What should this employee do?"
-            required
-          />
-          {error && <p className="formError">{error}</p>}
-          <button className="primaryButton" type="submit" disabled={saving || !name.trim() || !job.trim()}>
-            {saving ? 'Hiring…' : 'Hire employee'}
-          </button>
-        </form>
-      )}
 
       <div className="searchBox">
         <Icon name="search" size={16} />
@@ -145,7 +85,7 @@ export function Roster(props: Props) {
         {shown.map((b) => {
           const line = preview(b, nameOf)
           const unread = isUnread(b)
-          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen
+          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen && !props.marketplaceOpen
           return (
             <li key={b.id} className="employeeItem">
               <button
@@ -155,7 +95,7 @@ export function Roster(props: Props) {
                 title={b.name}
                 onClick={() => props.onSelect(b.id)}
               >
-                <Avatar id={b.id} name={b.name} status={b.status} />
+                <Avatar id={b.template ?? b.id} name={b.name} src={b.avatar} status={b.status} />
                 <span className="employeeText">
                   <span className="employeeTop">
                     <span className="employeeName">{b.name}</span>

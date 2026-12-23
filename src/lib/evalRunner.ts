@@ -8,6 +8,9 @@ import {
   addResult, finishRun, GRADE_SCHEMA, graderPrompt, isRouted, NO_PLAYBOOK_TEXT, openedPlaybooks, parseGrade,
   REPLY_MAX, startRun, testPrompt, type ToolUse,
 } from './evals'
+import pkg from '../../package.json'
+import { entryOf } from './marketplace'
+import { playbookReminder, sessionPlugins } from './pluginOptions'
 import { noteRateLimit } from './runtime'
 import { listPlaybooks, skillDir } from './skill'
 import { ensureFolder, getBot, readEvals, readHandbook, updateEvals } from './store'
@@ -24,6 +27,8 @@ export function isRunning(botId: BotId): boolean {
 }
 
 function playbooksVersion(bot: Bot): string | null {
+  // Plugin playbooks change with will-bot, and a release folder has no git history.
+  if (entryOf(bot)) return `will-bot ${pkg.version}`
   try {
     return execFileSync('git', ['-C', skillDir(bot), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null
   } catch {
@@ -71,6 +76,8 @@ async function attempt(bot: Bot, test: EvalTest): Promise<Attempt> {
       tools: READ_ONLY_TOOLS,
       allowedTools: READ_ONLY_TOOLS,
       mcpServers: {},
+      hooks: playbookReminder(bot),
+      plugins: sessionPlugins(bot).plugins.map((p) => ({ ...p, skipMcpDiscovery: true })),
       strictMcpConfig: true,
       canUseTool: async () => ({ behavior: 'deny', message: 'Training test: read-only' }),
       abortController,

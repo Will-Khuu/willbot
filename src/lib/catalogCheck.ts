@@ -1,0 +1,88 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { z } from 'zod'
+import { ENTRY_ID } from './catalog'
+import { entryIds, readEntry } from './marketplace'
+
+// Strict checks on what ships to everyone. Tests run them, and `npm run
+// release` runs the tests, so a bad entry never reaches users.
+
+const PLUGIN_FILES = new Set(['.claude-plugin', '.mcp.json', 'skills', 'LICENSE'])
+const ENTRY_FILES = new Set([...PLUGIN_FILES, 'employee.json', 'avatar.png'])
+const ManifestSchema = z.strictObject({ name: z.string(), description: z.string().optional(), version: z.string().optional() })
+
+const EMAIL = /[\w.+-]+@(?!example\.com\b)[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b/i
+const HOME = /\/Users\/|\/home\/|[a-z]:\\+Users\\/i
+
+function filesIn(dir: string): string[] {
+  return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && e.name !== '.DS_Store')
+    .map((e) => path.join(e.parentPath, e.name))
+}
+
+function frontmatter(text: string): string {
+  return /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ''
+}
+
+function checkFiles(dir: string, allowed: ReadonlySet<string>): string[] {
+  const problems: string[] = []
+  for (const name of fs.readdirSync(dir)) {
+    if (name !== '.DS_Store' && !allowed.has(name)) problems.push(`${name} is not allowed here (no hooks, commands or agents)`)
+  }
+  for (const file of filesIn(dir)) {
+    if (file.endsWith('.png')) continue
+    const text = fs.readFileSync(file, 'utf8')
+    const name = path.relative(dir, file)
+    if (EMAIL.test(text)) problems.push(`${name} contains an email address`)
+    if (HOME.test(text)) problems.push(`${name} contains a home folder path`)
+    if (!file.endsWith('.md')) continue
+    if (/^hooks:/m.test(frontmatter(text))) problems.push(`${name} declares hooks`)
+    if (/!`/.test(text)) problems.push(`${name} runs a command when it loads`)
+  }
+  return problems
+}
+
+export function checkPlugin(dir: string, name: string, allowed: ReadonlySet<string> = PLUGIN_FILES): string[] {
+  const problems = checkFiles(dir, allowed)
+  try {
+    const manifest = ManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8')))
+    if (manifest.name !== name) problems.push(`plugin.json name must be "${name}"`)
+  } catch (e) {
+    problems.push(`plugin.json: ${(e as Error).message}`)
+  }
+  return problems
+}
+
+function checkPlaybooks(dir: string): string[] {
+  const skill = path.join(dir, 'skills', 'playbooks')
+  let text: string
+  try {
+    text = fs.readFileSync(path.join(skill, 'SKILL.md'), 'utf8')
+  } catch {
+    return ['skills/playbooks/SKILL.md is missing']
+  }
+  const problems: string[] = []
+  const head = frontmatter(text)
+  if (!/^name: playbooks$/m.test(head) || !/^description: \S/m.test(head)) {
+    problems.push('SKILL.md needs "name: playbooks" and a description')
+  }
+  const named = new Set([...text.matchAll(/playbooks\/([\w-]+\.md)/g)].map((m) => m[1]!))
+  const folder = path.join(skill, 'playbooks')
+  const present = new Set(fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith('.md')) : [])
+  if (present.size === 0) problems.push('it has no playbooks')
+  for (const file of named) if (!present.has(file)) problems.push(`SKILL.md names playbooks/${file}, which does not exist`)
+  for (const file of present) if (!named.has(file)) problems.push(`SKILL.md never names playbooks/${file}`)
+  return problems
+}
+
+export function checkEntry(root: string, id: string): string[] {
+  const dir = path.join(root, id)
+  const problems = ENTRY_ID.test(id) ? [] : [`"${id}" is not a valid id`]
+  try {
+    const { readsFolderOf } = readEntry(root, id)
+    if (readsFolderOf && !entryIds(root).includes(readsFolderOf)) problems.push(`readsFolderOf names "${readsFolderOf}", which does not exist`)
+  } catch (e) {
+    problems.push(`employee.json: ${(e as Error).message}`)
+  }
+  return [...problems, ...checkPlugin(dir, id, ENTRY_FILES), ...checkPlaybooks(dir)]
+}

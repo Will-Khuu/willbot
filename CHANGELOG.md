@@ -2,6 +2,12 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.4.0
+
+- Hire premade employees. Click + at the top of the sidebar to see who's available.
+- Employees now hand unfinished work to each other with everything the next one needs.
+- The job-search employees now follow playbooks, including any you already hired.
+
 ## 0.3.1
 
 - Talk reads replies more smoothly, without small gaps in the middle.

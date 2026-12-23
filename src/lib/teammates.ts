@@ -23,3 +23,9 @@ export function teammatePrompt(fromName: string, fromId: BotId, text: string): s
     text,
   ].join('\n')
 }
+
+// Delegated work runs inside the Chief's session, where a teammate's own plugin
+// is not loaded. Those teammates get a message and work in their own session.
+export function splitTeam<T>(team: readonly T[], hasPlugin: (member: T) => boolean): { delegates: T[]; messaged: T[] } {
+  return { delegates: team.filter((b) => !hasPlugin(b)), messaged: team.filter(hasPlugin) }
+}

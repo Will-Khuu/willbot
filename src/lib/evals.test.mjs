@@ -101,3 +101,8 @@ test('a playbook opened on Windows counts', () => {
   const file_path = 'C:\\Users\\sam\\will-bot-data\\bots\\steve\\.claude\\skills\\playbooks\\playbooks\\hand-off.md'
   assert.deepEqual(evals.openedPlaybooks([{ name: 'Read', input: { file_path } }]), ['hand-off.md'])
 })
+
+test('a playbook opened from a marketplace plugin counts', () => {
+  const file_path = '/opt/will-bot/marketplace/job-scout/skills/playbooks/playbooks/find-postings.md'
+  assert.deepEqual(evals.openedPlaybooks([{ name: 'Read', input: { file_path } }]), ['find-postings.md'])
+})

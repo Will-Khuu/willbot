@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TEAMMATE_HOPS, nextHops, teammatePrompt } from './teammates.ts'
+import { MAX_TEAMMATE_HOPS, nextHops, splitTeam, teammatePrompt } from './teammates.ts'
 
 test('a message from the user or a routine starts a new chain', () => {
   assert.equal(nextHops(null), 0)
@@ -24,4 +24,11 @@ test('the prompt names the sender and keeps the text intact', () => {
   assert.match(p, /teammate "Research \\"Bot\\"" \(id research\), not from the user/)
   assert.match(p, /message_teammate/)
   assert.ok(p.endsWith('\n\nline 1\nline 2'))
+})
+
+test('employees with their own plugin are messaged, the rest are delegated to', () => {
+  const team = [{ id: 'research', template: null }, { id: 'scout', template: 'job-scout' }]
+  const { delegates, messaged } = splitTeam(team, (b) => b.template !== null)
+  assert.deepEqual(delegates.map((b) => b.id), ['research'])
+  assert.deepEqual(messaged.map((b) => b.id), ['scout'])
 })

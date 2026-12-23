@@ -72,11 +72,12 @@ export function NeedsYou({ bots, now, onSelect }: Props) {
   const row = (item: ListedItem, waits = false) => {
     const overdue = isOverdue(item, today)
     const due = dueLabel(item, new Date(now))
+    const owner = bots.find((b) => b.id === item.botId)
     const safeLink = item.link && /^https?:\/\//i.test(item.link) ? item.link : null
     return (
       <li className="needsRow" key={item.id}>
         <button className="needsOpen" title={item.title} onClick={() => onSelect(item.botId)}>
-          <Avatar id={item.botId} name={item.employee} size={26} />
+          <Avatar id={owner?.template ?? item.botId} name={item.employee} src={owner?.avatar} size={26} />
           <span>
             <span className="needsTitle">{item.title}</span>
             <span className={overdue && !waits ? 'needsDue overdue' : 'needsDue'}>

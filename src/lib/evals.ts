@@ -7,7 +7,8 @@ import { GradeSchema, type EvalFile, type EvalResult, type EvalRun, type EvalTes
 export const MAX_EVAL_RUNS = 50
 export const REPLY_MAX = 4000
 const REASON_MAX = 200
-const PLAYBOOK_DIR = '/.claude/skills/playbooks/playbooks/'
+// Matches an employee's own folder (.claude/skills/…) and a plugin (<id>/skills/…).
+const PLAYBOOK_DIR = '/skills/playbooks/playbooks/'
 
 export type EvalTestInput = Pick<EvalTest, 'input' | 'expectPlaybook' | 'lookFor'>
 export type ToolUse = { name: string; input: unknown }

@@ -1,0 +1,5 @@
+{
+  "name": "job-scout",
+  "description": "Checks job boards every weekday and reports new matches.",
+  "version": "1.0.0"
+}

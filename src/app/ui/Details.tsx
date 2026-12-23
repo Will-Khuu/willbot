@@ -202,6 +202,9 @@ export function Details(props: Props) {
               </button>
             )}
           </div>
+          {bot.pluginMissing && (
+            <p className="formError">This employee is no longer in the marketplace, so it is working without its playbooks.</p>
+          )}
           {editingJob ? (
             <form className="stack" onSubmit={saveJob}>
               <label htmlFor="job-field" className="visuallyHidden">

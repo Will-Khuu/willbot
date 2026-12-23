@@ -1,0 +1,5 @@
+{
+  "name": "application-tracker",
+  "description": "Keeps one table of every application and what happens next.",
+  "version": "1.0.0"
+}

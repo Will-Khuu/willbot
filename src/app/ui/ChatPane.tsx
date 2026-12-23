@@ -314,7 +314,7 @@ export function ChatPane(props: Props) {
   return (
     <main className={`chat${dragging ? ' dropping' : ''}`} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <header className="paneHead chatHead">
-        <Avatar id={bot.id} name={bot.name} size={28} />
+        <Avatar id={bot.template ?? bot.id} name={bot.name} src={bot.avatar} size={28} />
         <div className="chatTitle">
           <h2 className="chatName">{bot.name}</h2>
           <div className={`chatStatus ${bot.status}`}>{bot.statusLine}</div>
@@ -376,7 +376,7 @@ export function ChatPane(props: Props) {
         <div className="messagesInner">
           {items.length === 0 && !props.loading && (
             <div className="emptyChat">
-              <Avatar id={bot.id} name={bot.name} size={64} />
+              <Avatar id={bot.template ?? bot.id} name={bot.name} src={bot.avatar} size={64} />
               <p className="emptyName">{bot.name}</p>
               <p className="mutedText">
                 {bot.builtin === 'chief' ? 'Ask for a summary or hand out a task.' : `Tell ${bot.name} what you need.`}

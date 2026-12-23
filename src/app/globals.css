@@ -561,18 +561,6 @@ textarea.field {
   padding: 0 var(--space-3);
 }
 
-.createForm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0 var(--space-3) var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
-}
-
 .searchBox {
   display: flex;
   align-items: center;
@@ -2530,6 +2518,120 @@ button.footRow:hover {
   color: var(--muted);
 }
 
+.avatarPicture {
+  display: block;
+  object-fit: cover;
+}
+
+.marketInner {
+  max-width: 880px;
+}
+
+.marketTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.marketSearch {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.marketFilter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.marketChip {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--ink-2);
+  font-size: var(--text-ui);
+}
+
+.marketChip[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.marketGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.marketCard {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  text-align: left;
+  transition: border-color var(--fast) var(--ease);
+}
+
+.marketCard:hover {
+  border-color: var(--muted);
+}
+
+.marketCard:focus-visible,
+.marketChip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.marketName {
+  font-size: var(--text-msg);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.marketSummary {
+  font-size: var(--text-ui);
+  color: var(--ink-2);
+}
+
+.marketMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: auto;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.marketHero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.marketHero > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.marketRowText {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-ui);
+  color: var(--ink-2);
+}
+
 .pluginMeta {
   flex: none;
   width: 60px;
@@ -2657,13 +2759,12 @@ button.footRow:hover {
     padding: 0;
   }
 
-  .createForm {
-    position: fixed;
-    top: var(--head-h);
-    left: 80px;
-    z-index: 20;
-    width: min(300px, calc(100vw - 96px));
-    box-shadow: var(--shadow-pop);
+  .marketHero {
+    flex-wrap: wrap;
+  }
+
+  .marketHero > button {
+    flex-basis: 100%;
   }
 
   .messages,

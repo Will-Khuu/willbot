@@ -49,7 +49,7 @@ test('a correction with a real playbook is logged and becomes a saved test', asy
   )
   const log = fs.readFileSync(path.join(bot.folder, 'corrections.md'), 'utf8')
   assert.match(log, /^# Corrections/)
-  assert.match(log, /\*\*What William wanted:\*\* Ask where the specific role stands/)
+  assert.match(log, /\*\*What the user wanted:\*\* Ask where the specific role stands/)
   assert.match(log, /\*\*Saved as a test:\*\* yes/)
 })
 
