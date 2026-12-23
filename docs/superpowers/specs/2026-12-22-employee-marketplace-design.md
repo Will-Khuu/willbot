@@ -81,6 +81,14 @@ The Windows form of the rule is untested and must be checked on a Windows comput
 
 Catalog plugins may contain skills and MCP servers, but not hooks, because hooks run commands without the user seeing them.
 
+## Messaging and handoffs
+
+Every employee, from the marketplace or not, can message and hand work to any other with `list_teammates` and `message_teammate`, as today. The current limits stay: a chain stops after 6 messages in a row, and a paused employee, or one working for the Chief, can't be messaged.
+
+- The recipient works in its own session, so it has its own plugin and playbooks.
+- It doesn't see the sender's chat, so a handoff message includes the request, what is done, what is left and the paths of any files.
+- A catalog playbook may name another catalog employee to hand off to. If that employee isn't on the team, the sender tells the user, who can hire it from the marketplace.
+
 ## Work from the Chief
 
 Work the Chief delegates with the Agent tool runs inside the Chief's session, where the teammate's plugin is not loaded. Employees with a catalog plugin are therefore left out of the Chief's Agent team. His prompt lists them separately and tells him to use `message_teammate`.
@@ -134,6 +142,7 @@ The last check catches slips. William still reviews each entry for private infor
 ## Testing
 
 - **Unit:** catalog validation, hire rules, undo after a failed hire, playbook lookup for both kinds of employee, and the Chief's two team lists.
+- **Handoffs:** marketplace to marketplace, marketplace to custom, custom to marketplace, and a handoff to someone not on the team.
 - **In the app, on a Mac:** hire from the gallery, reply to the welcome, see a playbook open without a prompt, run a saved test, and have the Chief pass on work.
 - **Existing data:** an employee hired earlier from a job-search template keeps its chat and gains its playbooks.
 - **On Windows:** the plugin loads and playbooks open without a prompt.
