@@ -6,6 +6,7 @@ What people see after will-bot updates itself. Write each line for them, not for
 
 - Hire premade employees. Click + at the top of the sidebar to see who's available.
 - AMS Marketing drafts emails, posts and event kits for AMS, and has a second reader check each one.
+- AMS Reporting builds reports from JD Edwards data, asks for your login in a terminal window it never sees into, and has a second checker recalculate the numbers.
 - Employees now hand unfinished work to each other with everything the next one needs.
 - The job-search employees now follow playbooks, including any you already hired.
 - Dr Egg is now HR. He checks on your team every Monday and writes only if something needs fixing. Or ask him how the team's doing.

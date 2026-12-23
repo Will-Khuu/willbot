@@ -1,0 +1,5 @@
+{
+  "name": "ams-reporting",
+  "description": "Reports for AMS (Asset Management Solutions) from JD Edwards EnterpriseOne data. A person types the login for each export in a terminal window.",
+  "version": "1.0.0"
+}
