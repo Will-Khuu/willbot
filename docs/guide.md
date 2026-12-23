@@ -50,11 +50,34 @@ The first start creates four employees.
 - **Chief of Staff** coordinates the others and gives you short summaries. Its team is every other employee that is not paused. It delegates with Claude Code's Agent tool, using an employee's id as the subagent type. A teammate runs inside the Chief's session with its own job, memory, model and browser setting.
 - **Research Bot** researches a topic on the web and writes a brief with sources to its folder. For bigger questions it uses the deep-research skill to run parallel subagents and check citations.
 - **Builder Bot** makes small code changes in its folder. Its browser and model router are on.
-- **Dr Egg** designs new employees. It asks you a few preference questions, then hires them with its `hire` tool. It talks casually, in short lowercase messages, and turns the router on for every employee unless you want one fixed model. Can hire is on.
+- **Dr Egg** is HR. He checks how the other employees are doing, tells you what is wrong and suggests a fix. See [Dr Egg](#dr-egg).
+
+### Dr Egg
+
+Ask Dr Egg "how's the team doing?" at any time. Every Monday at 9:00 AM his **Weekly checkup** routine also checks everyone by itself. The checks are plain code, so a healthy week makes no model call and only shows "All well" in the routine's history. If something new is wrong, or something is still broken, he writes a short report in his chat. **Run now** works the same way.
+
+| He reports | When |
+| --- | --- |
+| A failing routine | Its last 2 runs ended in an error, or its precheck couldn't run |
+| A routine that keeps being skipped | Its last 3 scheduled runs were blocked, or 2 for a weekly routine. "Nothing to do" doesn't count |
+| A watch that turned itself off | After 5 runs with no reply from you |
+| Errors | 2 or more in a chat within 7 days, outside routines |
+| Unanswered cards | 2 or more expired within 7 days, or a Needs you item is over 7 days old |
+| Falling test scores | 2 or more fewer tests passed than in the run before, or the same test failed twice |
+| Repeated corrections | 3 in 30 days, or 2 for the same playbook |
+| An account that needs sign-in | For marketplace employees that list it as required |
+| A missing plugin or working folder | As soon as it is gone |
+| An unused employee | After 21 days with no messages and no routine on. He reports it once; the Chief is exempt |
+
+He only watches. will-bot refuses him commands, file changes, subagents, messages to other employees, prechecks and any browser. He can read files, search the web, use your connected claude.ai accounts, and manage his own memory, routines and tracked items. Because of this the Chief messages him instead of running him inside its own session.
+
+A weekly checkup alone doesn't keep your computer awake. If it was asleep on Monday morning, the checkup runs when it wakes.
+
+If you had will-bot before this change, Dr Egg moves to HR on the next start and says so in his chat. A job text you edited stays as it is.
 
 ### Marketplace
 
-Click **+** at the top of the sidebar to hire a premade employee. Its page shows its job, the accounts it needs and its routines. After you click **Hire**, its chat opens with a message that says what it needs from you. Its routines stay off until you turn them on. You can hire each one once.
+Click **+** at the top of the sidebar to hire a premade employee. This is the only way to add one. Employees you made yourself in an older version stay on your team. Its page shows its job, the accounts it needs and its routines. After you click **Hire**, its chat opens with a message that says what it needs from you. Its routines stay off until you turn them on. You can hire each one once.
 
 The first four are for a job search: **Job Scout**, **Application Tracker**, **Interview Coach** and **Follow-up Drafter**. The Follow-up Drafter writes drafts and never sends them.
 
@@ -91,7 +114,6 @@ Set these in the right panel. The screen button in the chat header shows or hide
 - **Also has access to.** Extra folders, described under Folders and context.
 - **Model.** Default uses your Claude Code model. Haiku, Sonnet and Opus pick that model. A change applies to the live session at once. With the router on, the field shows Router and is locked.
 - **Pick the model per task (pstack table).** Turns on the model router, described below. On by default; turn it off to keep one fixed model.
-- **Can hire new employees.** Gives the employee a `hire` tool that adds an employee with a name, job, model, browser and router setting. You confirm each hire on a card; the new employee then shows in the roster, and the Chief's team includes it. The team still stops at 20. Off by default, on for Dr Egg. A change reopens the session.
 - **Browser.** Adds the Playwright MCP server (`@playwright/mcp@0.0.84`, headless, isolated profile), writing its output to `<folder>/.playwright`. Off by default, on for Builder Bot.
 - **Job and memory.** Both are part of the prompt. An edit reopens the session: at once if it is idle, else when its turn and background work end.
 
@@ -180,7 +202,7 @@ A routine is a saved message that will-bot sends to an employee on a schedule. A
 - **Schedules.** Daily, Weekdays (Monday to Friday) or Weekly at a time, or every 1, 2, 3, 4, 6, 8 or 12 hours. Times are in your computer's local time and keep their clock time across daylight saving changes. "Every N hours" counts from the last run, or from when you created the routine.
 - **Same as a message from you.** The chat shows "Routine · Evening summary", then the message. The router, approvals, questions and the task list behave as they do for any message. If the employee is working, the message joins the turn.
 - **Only while will-bot runs.** The server checks every 30 seconds, so routines need will-bot running and the Mac awake. Run it in the background (below) so it is always up while you are logged in. A run that came due while will-bot was stopped or the Mac slept runs once as soon as will-bot is back, and the employee is told it is running late. A backlog never runs more than once.
-- **Keeping the Mac awake.** While at least one routine is enabled, will-bot keeps your Mac awake while plugged in so routines run on time. It stops when no routine is on. On battery or when you close the lid, the Mac sleeps as normal.
+- **Keeping the Mac awake.** While at least one routine other than Dr Egg's checkup is enabled, will-bot keeps your Mac awake while plugged in so routines run on time. It stops when no other routine is on. On battery or when you close the lid, the Mac sleeps as normal.
 - **One server runs routines.** A lock in `data/scheduler.lock` lets only one will-bot server run them, so a second copy (for example a dev server) cannot fire them twice.
 - **Skips.** A routine does not run while you have taken over the employee, while the employee is working for the Chief, while the employee has a pending approval or question card, while a plan limit with a known reset time holds, or while a billing variable is set. The row says why, and the routine waits for its next time.
 - **Run now** sends it at once through the same checks except the pending-card skip and leaves the schedule as it was. The switch turns a routine off without deleting it.
@@ -248,6 +270,7 @@ Everything is plain files in will-bot's data folder, written `data/` in this gui
 - `data/routines.json` holds every routine with its schedule, precheck, next run and last outcome.
 - `data/routine-watch.json` holds each watch routine's last output.
 - `data/routine-runs.json` holds each routine's last 20 runs.
+- `data/migrations.json` lists the one-time updates will-bot has made to your data.
 - `data/telegram.json` holds the Telegram bot token, the paired chat and the card settings.
 - `<working folder>/.will-bot/attachments/` holds the files you attach. will-bot never deletes them.
 
@@ -257,8 +280,9 @@ Employees run with your Claude Code permissions and settings, exactly like a Cla
 
 - **Permission mode.** If your settings name a `permissions.defaultMode`, sessions use it. If they do not, sessions run in auto mode, as your desktop sessions do. Whenever Claude Code wants a human, the chat shows the card.
 - **Take over.** A PreToolUse hook denies every tool call from a paused or deleted employee, including one working inside the Chief's session. It also denies the Chief's delegation to a paused or deleted employee.
-- **Will-bot's own tools.** Only the employee you are talking to can use `remember`, `hire` and `message_teammate`. No subagent can, whether a teammate or a generic one, because a subagent may be acting on what it read. `hire` checks the Can hire switch on every call, so turning it off takes effect at once.
-- **Hire confirmation.** Every hire shows a card with the name, job, model, browser and router, in every permission mode. The employee is created only when you approve. Other employees' names and jobs reach a prompt only as quoted data, never as instructions.
+- **Will-bot's own tools.** Only the employee you are talking to can use `remember` and `message_teammate`. No subagent can, whether a teammate or a generic one, because a subagent may be acting on what it read.
+- **Quoted data.** Other employees' names and jobs reach a prompt only as quoted data, never as instructions.
+- **Dr Egg only watches.** He gets a fixed list of tools, checked again on every call, so a tool added to Claude Code later is refused until will-bot allows it.
 - **Plan files.** A plan card reads the plan file only from Claude Code's `plans` folder (`~/.claude/plans`, or under `CLAUDE_CONFIG_DIR`), after resolving links, and only under 200 KB. Otherwise it shows the plan text or the tool input. Every card's text is cut to 8 KB.
 - **Plan billing only.** Employees refuse to run while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, or `CLAUDE_CODE_USE_FOUNDRY` is set, or while an `apiKeyHelper` is configured. The check covers the server's environment and the `env` block of your Claude Code settings: user settings, plus the project and local settings of the employee's folder. The banner checks your home folder's settings and names what it found. The app only checks whether these are set and never reads their values.
 - **Environment.** Sessions get the server's environment, as your terminal would give it to `claude`, minus the billing variables and the ones Next and npm set for the server itself (`NODE_ENV`, `NODE_OPTIONS`, `PORT`, `INIT_CWD`, `npm_*`, `NEXT_*`, `__NEXT_*`, `TURBOPACK*`). So SSH agent, proxy and tool variables reach employees, and so does any secret in the shell that starts the server.

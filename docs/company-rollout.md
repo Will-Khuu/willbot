@@ -73,7 +73,7 @@ This already works for one user (see the guide's "Corrections and reviews" secti
 
 ## Adding a new agent
 
-Users hire premade agents from the marketplace, which holds only what William publishes in this public repo. They can't add custom agents from the sidebar. Dr Egg's hire tool still works for an employee whose Can hire setting is on. Company-only agents still need HQ, described below.
+Users hire premade agents from the marketplace, which holds only what William publishes in this public repo. They can't add custom agents. Company-only agents still need HQ, described below.
 
 ### With HQ
 
@@ -91,7 +91,7 @@ Later updates to that agent's playbooks reach everyone who has it the same way.
 
 Apart from the public marketplace, there is no way to push an agent to someone else's will-bot. On their machine, William would:
 
-1. Create the agent (API or Dr Egg).
+1. Add the agent to that will-bot's `data/bots.json` while it is stopped. The app hires only from the marketplace.
 2. Copy its playbooks into `.claude/skills/playbooks/` in its working folder.
 3. Add its tests and the weekly review routine.
 

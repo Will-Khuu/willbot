@@ -27,10 +27,12 @@ The routine is **Weekly checkup**, Mondays at 9:00 AM.
 
 1. When it is due, will-bot applies its usual checks, such as a paused employee or a reached plan limit.
 2. Code runs the health checks. This makes no model call.
-3. If nothing needs reporting, the run is recorded as "All well" in the routine's history. Nothing is sent and no session opens.
+3. If nothing needs reporting, the run is recorded as "All well" in the routine's history, or as incomplete if something couldn't be checked. Nothing is sent and no session opens.
 4. Otherwise the findings go to Dr Egg with the routine's prompt. He writes a short report in his chat.
 
 **Run now** follows the same steps, so it also costs nothing for a healthy team. Today Run now skips prechecks, so this routine needs its own path.
+
+The checkup alone doesn't keep the computer awake, unlike other routines. If the computer was asleep, it runs on waking.
 
 Each routine gets a new stored field, `check`, which is `null` or `'team-health'`. Only will-bot sets it. It is not in the routine form, the routine tools or the API's input.
 
@@ -70,11 +72,13 @@ A report is sent when a finding is new in the last 7 days, or when something is 
 
 He gets one new read-only tool, `team_health`, which returns all current findings. He uses it when you ask about the team.
 
-will-bot enforces "never changes anyone" by removing these from his session:
+will-bot enforces "never changes anyone" by allowing him only a fixed list of tools. He doesn't get:
 
-- `Bash`, `Write`, `Edit` and `NotebookEdit`, since employees are stored in files
+- anything that runs a command or writes a file, since employees are stored in files
 - the Agent tool, whose copies could do the same
 - `message_teammate`, since a message makes another employee act
+- a browser or other local MCP server, which could open will-bot itself
+- routine prechecks, which are shell commands
 
 He keeps memory, chat history search, his own routines and tracked items, reading files and web search. Reading outside his folder still asks you first. The cost is that he can no longer do general work such as writing files.
 

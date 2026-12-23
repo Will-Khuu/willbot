@@ -7,6 +7,8 @@ What people see after will-bot updates itself. Write each line for them, not for
 - Hire premade employees. Click + at the top of the sidebar to see who's available.
 - Employees now hand unfinished work to each other with everything the next one needs.
 - The job-search employees now follow playbooks, including any you already hired.
+- Dr Egg is now HR. He checks on your team every Monday and writes only if something needs fixing. Or ask him how the team's doing.
+- New employees now come only from the marketplace. Dr Egg no longer hires, and the "Can hire" setting is gone. Employees you already have stay.
 
 ## 0.3.1
 
