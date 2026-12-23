@@ -243,6 +243,7 @@ ul {
 }
 
 .headActions {
+  position: relative;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -2233,8 +2234,13 @@ button.footRow:hover {
   color: var(--danger);
 }
 
+/* Opens from the right end of the header buttons, so it fits a narrow window. */
+.headActions .rowMenu {
+  position: static;
+}
+
 .pastChats {
-  width: min(340px, calc(100vw - 32px));
+  width: min(340px, calc(100vw - 100px));
   max-height: min(420px, 60vh);
   overflow-y: auto;
 }
@@ -2799,6 +2805,19 @@ button.footRow:hover {
 
   .chatStatus {
     display: none;
+  }
+
+  .chatName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chatHead .headActions {
+    gap: 0;
+  }
+
+  .chatHead .iconButton {
+    width: 32px;
   }
 }
 
