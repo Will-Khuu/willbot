@@ -58,6 +58,7 @@ import {
 } from './store'
 import { HireError, hireEmployee, type HireInput } from './hire'
 import { entryOf, listCatalog } from './marketplace'
+import { sessionPlugins } from './pluginOptions'
 import { botFolders, findAttachments } from './workspace'
 import { MODELS, type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
 
@@ -113,6 +114,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
       "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       `You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
+      'When you pass unfinished work to another employee, use the employee-kit:handoff skill to write the message. A quick question needs only a plain message.',
       `Use the ${MESSAGE_PHONE} tool when the user asks to be texted, when a routine says to, `
         + 'or to answer a message the user sent from their phone. Never use it for unrequested progress updates.',
     )
@@ -644,6 +646,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       snapshot: false,
     },
     settingSources: ['user', 'project', 'local'],
+    ...sessionPlugins(bot),
     cwd,
     additionalDirectories,
     resume: (start === 'resume' && chat.sessionId) || undefined,

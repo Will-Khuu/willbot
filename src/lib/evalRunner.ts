@@ -8,6 +8,7 @@ import {
   addResult, finishRun, GRADE_SCHEMA, graderPrompt, isRouted, NO_PLAYBOOK_TEXT, openedPlaybooks, parseGrade,
   REPLY_MAX, startRun, testPrompt, type ToolUse,
 } from './evals'
+import { sessionPlugins } from './pluginOptions'
 import { noteRateLimit } from './runtime'
 import { listPlaybooks, skillDir } from './skill'
 import { ensureFolder, getBot, readEvals, readHandbook, updateEvals } from './store'
@@ -71,6 +72,7 @@ async function attempt(bot: Bot, test: EvalTest): Promise<Attempt> {
       tools: READ_ONLY_TOOLS,
       allowedTools: READ_ONLY_TOOLS,
       mcpServers: {},
+      plugins: sessionPlugins(bot).plugins.map((p) => ({ ...p, skipMcpDiscovery: true })),
       strictMcpConfig: true,
       canUseTool: async () => ({ behavior: 'deny', message: 'Training test: read-only' }),
       abortController,

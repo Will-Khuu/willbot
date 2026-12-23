@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test src/lib/*.test.mjs",
     "background": "scripts/background.sh",
+    "check-plugins": "node scripts/check-plugins.mjs",
     "release": "scripts/release.sh"
   },
   "dependencies": {
