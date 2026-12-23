@@ -40,6 +40,15 @@ test('a router turned off stays off', () => {
   assert.equal(store.getBot('research').router, false)
 })
 
+test('an employee saved before pinning reads as unpinned, and a pin is kept', () => {
+  store.listBots()
+  const saved = JSON.parse(fs.readFileSync(botsFile, 'utf8'))
+  fs.writeFileSync(botsFile, JSON.stringify(saved.map(({ pinned, ...bot }) => bot)))
+  for (const bot of store.listBots()) assert.equal(bot.pinned, false, bot.id)
+  store.updateBot('builder', { pinned: true })
+  assert.deepEqual(store.listBots().filter((b) => b.pinned).map((b) => b.id), ['builder'])
+})
+
 test('a fact about the user lands in the handbook once', () => {
   store.appendAboutMe('Prefers  short replies.', 'chief')
   assert.deepEqual(store.readHandbook().aboutMe.map((e) => e.text), ['Prefers short replies.'])

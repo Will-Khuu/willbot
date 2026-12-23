@@ -21,6 +21,7 @@ type Props = {
   user: string | null
   isUnread: (bot: BotView) => boolean
   onSelect: (id: string) => void
+  onPin: (id: string, pinned: boolean) => void
   onCreate: (name: string, job: string) => Promise<void>
   onPlugins: () => void
   onPhone: () => void
@@ -52,7 +53,8 @@ export function Roster(props: Props) {
   const [saving, setSaving] = useState(false)
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  const shown = q ? bots.filter((b) => matches(b, q)) : bots
+  // Sorting is stable, so each group keeps the team's own order.
+  const shown = bots.filter((b) => matches(b, q)).sort((a, b) => Number(b.pinned) - Number(a.pinned))
   const nameOf = (id: string) => bots.find((b) => b.id === id)?.name ?? id
 
   const submit = async (e: FormEvent) => {
@@ -145,11 +147,11 @@ export function Roster(props: Props) {
           const unread = isUnread(b)
           const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen
           return (
-            <li key={b.id}>
+            <li key={b.id} className="employeeItem">
               <button
                 className={`employeeRow${current ? ' selected' : ''}`}
                 aria-current={current ? 'page' : undefined}
-                aria-label={[b.name, b.status === 'idle' ? null : b.statusLine, unread ? 'new messages' : null].filter(Boolean).join(', ')}
+                aria-label={[b.name, b.pinned ? 'pinned' : null, b.status === 'idle' ? null : b.statusLine, unread ? 'new messages' : null].filter(Boolean).join(', ')}
                 title={b.name}
                 onClick={() => props.onSelect(b.id)}
               >
@@ -157,6 +159,7 @@ export function Roster(props: Props) {
                 <span className="employeeText">
                   <span className="employeeTop">
                     <span className="employeeName">{b.name}</span>
+                    {b.pinned && <Icon name="pin" size={14} className="pinnedMark" />}
                     {b.last && <span className="employeeTime">{listTime(b.last.at, new Date(now))}</span>}
                   </span>
                   <span className="employeeBottom">
@@ -164,6 +167,14 @@ export function Roster(props: Props) {
                     {unread && <span className="unreadDot" />}
                   </span>
                 </span>
+              </button>
+              <button
+                className="pinButton"
+                aria-label={`${b.pinned ? 'Unpin' : 'Pin'} ${b.name}`}
+                title={b.pinned ? 'Unpin' : 'Pin to top'}
+                onClick={() => props.onPin(b.id, !b.pinned)}
+              >
+                <Icon name={b.pinned ? 'unpin' : 'pin'} size={16} />
               </button>
             </li>
           )
