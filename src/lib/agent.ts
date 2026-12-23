@@ -49,7 +49,7 @@ import {
   rt,
   type LiveSession,
 } from './runtime'
-import { HOP_LIMIT_REASON, nextHops, teammatePrompt } from './teammates'
+import { HOP_LIMIT_REASON, nextHops, splitTeam, teammatePrompt } from './teammates'
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
@@ -93,7 +93,7 @@ const PLUGIN_RULE = [
   '- Check it loaded: `claude plugin list` in that folder shows it. Then tell the user to press Restart session on that employee.',
 ]
 
-export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[] }): string {
+export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[]; messaged?: Bot[] }): string {
   const entry = entryOf(bot)
   const memory = readMemory(bot.id)
   const lines = [
@@ -135,6 +135,17 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
       rosterData(opts.team),
     )
   }
+  if (opts.messaged?.length) {
+    lines.push(
+      '',
+      `These teammates work only in their own chat, where their playbooks load. Give them work with ${MESSAGE_TEAMMATE}, never the Agent tool. Their reply reaches you later as a new message, so tell the user who has the work and don't wait.`,
+      `Teammates to message (${ROSTER_NOTE}):`,
+      rosterData(opts.messaged),
+    )
+  }
+  if (bot.builtin === 'chief') {
+    lines.push('When nobody on the team fits a task, tell the user they can hire someone from the marketplace with the + button.')
+  }
   lines.push('', 'Memory:', ...(memory.length ? memory.map((m) => `- ${m.date}: ${m.text}`) : ['(nothing saved yet)']))
   return lines.join('\n')
 }
@@ -166,7 +177,7 @@ function hireCard(h: HireInput) {
 }
 
 // Handlers ask directly because auto mode's classifier may answer a permission-layer 'ask' itself.
-function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm) {
+function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfirm) {
   const hire = tool(
     'hire',
     'Add a new employee to will-bot. The user confirms it first; then it appears in the roster with its own session, memory and working folder.',
@@ -245,7 +256,7 @@ function willbotServer(bot: Bot, team: ReadonlySet<BotId>, confirm: CardConfirm)
       ),
       ...(bot.hire ? [hire] : []),
       ...teammateTools(bot),
-      ...routineTools(bot, team, confirm),
+      ...routineTools(bot, managed, confirm),
       ...itemTools(bot),
       ...learningTools(bot),
     ],
@@ -475,7 +486,11 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   const names = new Map(all.map((b) => [b.id, b.name]))
   const nameOf = (id: string) => names.get(id) ?? id
   const teamBots = bot.builtin === 'chief' ? all.filter((b) => b.id !== bot.id && !b.paused) : []
-  const team = new Set(teamBots.map((b) => b.id))
+  const { delegates, messaged } = splitTeam(teamBots, (b) => entryOf(b) !== null)
+  // Who can work inside this session, for the guard and for attributing subagents.
+  const team = new Set(delegates.map((b) => b.id))
+  // The Chief still manages routines for the whole team.
+  const managed = new Set(teamBots.map((b) => b.id))
   const [cwd, ...extraFolders] = botFolders(bot)
   // Teammates run inside the Chief's session, so it needs their folders too.
   const teamFolders = teamBots.flatMap((b) => {
@@ -643,7 +658,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',
-      append: employeeBlock(bot, { canRemember: true, team: teamBots }),
+      append: employeeBlock(bot, { canRemember: true, team: delegates, messaged }),
       snapshot: false,
     },
     settingSources: ['user', 'project', 'local'],
@@ -652,8 +667,8 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     additionalDirectories,
     resume: (start === 'resume' && chat.sessionId) || undefined,
     model: model ?? bot.model ?? undefined,
-    mcpServers: { willbot: willbotServer(bot, team, confirm), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
-    agents: teamBots.length ? agentDefinitions(teamBots) : undefined,
+    mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
+    agents: delegates.length ? agentDefinitions(delegates) : undefined,
     hooks: { PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }] },
     canUseTool,
     env: sdkEnv(),
