@@ -2,6 +2,13 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.7.0
+
+- Chats are quieter. The steps an employee takes fold into one line, such as "3 steps". Click it to see them.
+- Ordinary requests now run on Sonnet, which uses less of your plan. Hard ones still use a stronger model, and you can always pick one yourself.
+- A playbook can choose its model by naming a row in your pstack table. The guide shows how.
+- The line about which model was picked no longer shows in the chat.
+
 ## 0.6.0
 
 - A red number on an employee's picture shows how many things need you. Answering a card clears it, and employees are reminded to close anything your reply settles.
