@@ -9,8 +9,9 @@ import { syncKeepAwake } from './keepAwake'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { addVersion, currentHandbook, restoreVersion } from './handbook'
 import { EMPTY_EVAL_FILE } from './evals'
+import { EGG_JOB, HR_ID } from './hr'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
-import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
+import { appendRun, keepsAwake, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
 import {
   BotsFileSchema,
   ChatSchema,
@@ -36,6 +37,7 @@ const ITEMS_FILE = dataPath('items.json')
 const ROUTINES_FILE = dataPath('routines.json')
 const RUN_HISTORY_FILE = dataPath('routine-runs.json')
 const WATCH_FILE = dataPath('routine-watch.json')
+const MIGRATIONS_FILE = dataPath('migrations.json')
 const HANDBOOK_FILE = dataPath('handbook.json')
 const WatchEntrySchema = z.object({ output: z.string(), hash: z.string().regex(/^[a-f0-9]{64}$/), at: z.string() })
 const WatchFileSchema = z.record(z.string(), WatchEntrySchema)
@@ -46,15 +48,6 @@ type ChatSummary = { last: LastLine | null; lastReplyAt: string | null }
 
 type Seed = Pick<Bot, 'id' | 'name' | 'job' | 'builtin'>
 
-const EGG_JOB = [
-  'Designs and hires new will-bot employees.',
-  'Asks me two or three quick preference questions first (what the employee is for, model, browser), then hires it with the hire tool.',
-  'Writes each job as one or two plain sentences.',
-  'Every employee gets the router on unless I ask for one fixed model. Coding employees work to the poteto-mode bar.',
-  'For a job search, offers the job-search starter pack with the job-scout, application-tracker, interview-coach, and followup-drafter templates.',
-  'Talks casually, a little mad-scientist, in short lowercase messages.',
-].join(' ')
-
 const SEED: Seed[] = [
   { id: 'chief', name: 'Chief of Staff', job: 'Coordinates the other employees and gives me short summaries.', builtin: 'chief' },
   {
@@ -64,7 +57,7 @@ const SEED: Seed[] = [
     builtin: null,
   },
   { id: 'builder', name: 'Builder Bot', job: 'Makes small code changes in its folder.', builtin: null },
-  { id: 'egg', name: 'Dr Egg', job: EGG_JOB, builtin: null },
+  { id: HR_ID, name: 'Dr Egg', job: EGG_JOB, builtin: null },
 ]
 
 function defaultFolder(id: BotId): string {
@@ -80,7 +73,6 @@ function newBot(seed: Seed, createdAt: string): Bot {
     model: null,
     browser: seed.id === 'builder',
     router: true,
-    hire: seed.id === 'egg',
     paused: false,
     pinned: false,
     createdAt,
@@ -121,8 +113,26 @@ export function listBots(): Bot[] {
     folder: b.folder ?? defaultFolder(b.id),
     browser: b.browser ?? b.id === 'builder',
     router: b.router ?? true,
-    hire: b.hire ?? false,
   }))
+}
+
+// False until the first start creates the starter employees.
+export function hasTeam(): boolean {
+  return fs.existsSync(BOTS_FILE)
+}
+
+// One-time changes to existing data, by name and when they finished.
+function readMigrations(): Record<string, string> {
+  const raw = readText(MIGRATIONS_FILE)
+  return raw === null ? {} : z.record(z.string(), z.string()).parse(JSON.parse(raw))
+}
+
+export function isMigrated(name: string): boolean {
+  return Object.hasOwn(readMigrations(), name)
+}
+
+export function markMigrated(name: string, now: Date): void {
+  writeAtomic(MIGRATIONS_FILE, JSON.stringify({ ...readMigrations(), [name]: now.toISOString() }, null, 2) + '\n')
 }
 
 function saveBots(bots: Bot[]): void {
@@ -133,7 +143,7 @@ export function getBot(id: BotId): Bot | null {
   return listBots().find((b) => b.id === id) ?? null
 }
 
-export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'hire' | 'template'>>
+export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'template'>>
 
 // Returns null when the team is full.
 export function createBot(name: string, job: string, settings: BotSettings = {}): Bot | null {
@@ -146,7 +156,7 @@ export function createBot(name: string, job: string, settings: BotSettings = {})
   return bot
 }
 
-export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'hire' | 'pinned'>>
+export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned'>>
 
 export function updateBot(id: BotId, patch: BotPatch): Bot | null {
   const bots = listBots()
@@ -287,7 +297,7 @@ function evalsFile(id: BotId): string {
   return dataPath('evals', `${id}.json`)
 }
 
-function loadEvals(id: BotId): EvalFile {
+export function loadEvals(id: BotId): EvalFile {
   const raw = readText(evalsFile(id))
   return raw === null ? EMPTY_EVAL_FILE : EvalFileSchema.parse(JSON.parse(raw))
 }
@@ -336,17 +346,18 @@ export function readRoutines(): Routine[] {
 
 export function saveRoutines(routines: Routine[]): void {
   writeAtomic(ROUTINES_FILE, JSON.stringify(routines, null, 2) + '\n')
-  const wanted = holdSchedulerLock() && routines.some((routine) => routine.enabled)
+  const wanted = holdSchedulerLock() && keepsAwake(routines)
   syncKeepAwake(wanted)
+}
+
+export function loadRunHistory(): Record<string, RoutineRun[]> {
+  const raw = readText(RUN_HISTORY_FILE)
+  return raw === null ? {} : RunHistoryFileSchema.parse(JSON.parse(raw))
 }
 
 function readRunHistoryFile(): Record<string, RoutineRun[]> {
   try {
-    const raw = readText(RUN_HISTORY_FILE)
-    if (raw === null) return {}
-    const parsed = RunHistoryFileSchema.safeParse(JSON.parse(raw))
-    if (!parsed.success) throw parsed.error
-    return parsed.data
+    return loadRunHistory()
   } catch (e) {
     console.error('will-bot: failed to read routine history', e)
     return {}

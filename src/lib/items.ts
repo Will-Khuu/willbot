@@ -1,6 +1,8 @@
 import { z } from 'zod'
 
 const DAY_MS = 86_400_000
+// Starts the chat label of an automatic follow-up on tracked items.
+export const FOLLOW_UP = 'Follow-up: '
 export const ITEM_STATUSES = ['needs_you', 'waiting', 'doing', 'done', 'dropped'] as const
 export const ItemSchema = z.object({
   id: z.string(), botId: z.string(),
