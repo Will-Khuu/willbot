@@ -1,6 +1,7 @@
+import type { CatalogCard } from '@/lib/catalog'
 import type { FileHit, Upload } from '@/lib/context'
 import type { EvalTestInput } from '@/lib/evals'
-import type { Answers, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model } from '@/lib/types'
+import type { Answers, Bot, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model } from '@/lib/types'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
@@ -44,6 +45,8 @@ export const api = {
     call<{ name: string; folder: string; files: RecentFile[] }>(`/api/workspace?botId=${encodeURIComponent(botId)}`),
   bots: () => call<BotView[]>('/api/bots'),
   createBot: (name: string, job: string) => call<BotView>('/api/bots', { method: 'POST', json: { name, job } }),
+  marketplace: () => call<CatalogCard[]>('/api/marketplace'),
+  hire: (id: string) => call<Bot>(`/api/marketplace/${id}/hire`, { method: 'POST' }),
   patchBot: (
     id: string,
     patch: {

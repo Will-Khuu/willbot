@@ -45,6 +45,10 @@ export type BotView = Bot & {
   delegatedBy: BotId | null
   last: LastLine | null
   lastReplyAt: string | null
+  // The marketplace picture, or null for initials.
+  avatar: string | null
+  // Hired from an entry that is no longer in the catalog, so it has no playbooks.
+  pluginMissing: boolean
 }
 
 export const ApprovalStateSchema = z.enum(['pending', 'allowed', 'denied', 'expired'])
