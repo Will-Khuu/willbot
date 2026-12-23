@@ -80,7 +80,6 @@ function newBot(seed: Seed, createdAt: string): Bot {
     model: null,
     browser: seed.id === 'builder',
     router: true,
-    hire: seed.id === 'egg',
     paused: false,
     pinned: false,
     createdAt,
@@ -121,7 +120,6 @@ export function listBots(): Bot[] {
     folder: b.folder ?? defaultFolder(b.id),
     browser: b.browser ?? b.id === 'builder',
     router: b.router ?? true,
-    hire: b.hire ?? false,
   }))
 }
 
@@ -133,7 +131,7 @@ export function getBot(id: BotId): Bot | null {
   return listBots().find((b) => b.id === id) ?? null
 }
 
-export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'hire' | 'template'>>
+export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'template'>>
 
 // Returns null when the team is full.
 export function createBot(name: string, job: string, settings: BotSettings = {}): Bot | null {
@@ -146,7 +144,7 @@ export function createBot(name: string, job: string, settings: BotSettings = {})
   return bot
 }
 
-export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'hire' | 'pinned'>>
+export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned'>>
 
 export function updateBot(id: BotId, patch: BotPatch): Bot | null {
   const bots = listBots()

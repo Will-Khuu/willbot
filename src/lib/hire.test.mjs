@@ -8,11 +8,9 @@ import { loadLib } from './testing.mjs'
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wb-hire-')))
 fs.cpSync('marketplace', path.join(tmp, 'marketplace'), { recursive: true })
 const store = await loadLib('store.ts', tmp)
-const { hireEmployee, hireFromCatalog, pickNewest } = await loadLib('hire.ts', tmp)
+const { hireFromCatalog, pickNewest } = await loadLib('hire.ts', tmp)
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 beforeEach(() => fs.rmSync(path.join(tmp, 'data'), { recursive: true, force: true }))
-
-const custom = (name) => ({ name, job: 'Helps.', model: null, browser: false, router: true, entry: null })
 
 test('hiring creates the employee, its routines switched off and its welcome', () => {
   const { bot, relinked } = hireFromCatalog('job-scout')
@@ -64,7 +62,7 @@ test('unknown and unlisted employees cannot be hired', () => {
 })
 
 test('a full team refuses a hire', () => {
-  while (store.listBots().length < store.MAX_BOTS) hireEmployee(custom('Helper'))
+  while (store.listBots().length < store.MAX_BOTS) store.createBot('Helper', 'Helps.')
   assert.throws(() => hireFromCatalog('job-scout'), { status: 400, message: /full/ })
 })
 
@@ -79,12 +77,6 @@ test('a failed hire leaves no employee and no folder link behind', (t) => {
   assert.deepEqual(store.getBot(drafter.id).extraFolders, [])
 })
 
-test('a custom employee has no template, routines or welcome', () => {
-  const { bot } = hireEmployee(custom('Notes'))
-  assert.equal(bot.template, null)
-  assert.deepEqual(store.readChat(bot.id).items, [])
-})
-
 test('pickNewest goes by hire date, not order or name', () => {
   const older = { id: 'a', template: 'x', createdAt: '2026-12-01T00:00:00Z' }
   const newest = { id: 'b', template: 'x', createdAt: '2026-12-03T00:00:00Z' }
@@ -96,4 +88,10 @@ test('old stored employees default to no template', async () => {
   const { StoredBotSchema } = await loadLib('types.ts')
   const old = { id: 'tracker', name: 'Tracker', job: 'Tracks.', paused: false, builtin: null, createdAt: '2026-12-01T00:00:00.000Z' }
   assert.equal(StoredBotSchema.parse(old).template, null)
+})
+
+test('a Can hire setting saved by an older version is ignored', async () => {
+  const { StoredBotSchema } = await loadLib('types.ts')
+  const old = { id: 'egg', name: 'Dr Egg', job: 'Hires.', hire: true, paused: false, builtin: null, createdAt: '2026-12-01T00:00:00.000Z' }
+  assert.equal('hire' in StoredBotSchema.parse(old), false)
 })

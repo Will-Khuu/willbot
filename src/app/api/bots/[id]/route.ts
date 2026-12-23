@@ -16,7 +16,6 @@ const PatchBot = z
     model: ModelSchema.optional(),
     browser: z.boolean().optional(),
     router: z.boolean().optional(),
-    hire: z.boolean().optional(),
     pinned: z.boolean().optional(),
   })
   .strict()
@@ -34,7 +33,7 @@ export async function PATCH(req: Request, { params }: IdParams) {
   // Router off: back to the configured model at once. Router on takes effect with the next message.
   else if (body.router === false && bot.router && updated) await applyModel(bot.id, updated.model)
   // Extra folders keep the session's project, so the conversation resumes.
-  const reopen = [body.name, body.job, body.browser, body.hire, body.extraFolders].some((v) => v !== undefined)
+  const reopen = [body.name, body.job, body.browser, body.extraFolders].some((v) => v !== undefined)
   if (reopen) markStale(bot.id)
   // A pin only moves the roster row, so the Chief's session can stay open.
   const pinOnly = Object.keys(body).every((k) => k === 'pinned')

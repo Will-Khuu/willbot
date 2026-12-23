@@ -30,7 +30,6 @@ type Props = {
   onSaveModel: (model: Model) => Promise<void>
   onSaveBrowser: (browser: boolean) => Promise<void>
   onSaveRouter: (router: boolean) => Promise<void>
-  onSaveHire: (hire: boolean) => Promise<void>
   onDelete: () => Promise<void>
 }
 
@@ -165,7 +164,7 @@ export function Details(props: Props) {
   }
 
   const names = caps && !('error' in caps) ? caps.models : {}
-  const tools = caps && [...setupChips(caps, bot.id), ...(bot.browser ? ['Browser'] : []), ...(bot.hire ? ['Hiring'] : []), 'Memory']
+  const tools = caps && [...setupChips(caps, bot.id), ...(bot.browser ? ['Browser'] : []), 'Memory']
 
   return (
     <aside id="details" className={`panel${open ? ' open' : ''}`} aria-label={`${bot.name} details`} hidden={!open}>
@@ -344,10 +343,6 @@ export function Details(props: Props) {
             <label className="toggle">
               <span>Browser (Playwright, headless)</span>
               <input type="checkbox" role="switch" checked={bot.browser} onChange={(e) => void props.onSaveBrowser(e.target.checked)} />
-            </label>
-            <label className="toggle">
-              <span>Can hire new employees</span>
-              <input type="checkbox" role="switch" checked={bot.hire} onChange={(e) => void props.onSaveHire(e.target.checked)} />
             </label>
           </div>
         </section>

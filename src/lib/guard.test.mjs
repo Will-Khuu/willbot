@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CREATE_ROUTINE, DELETE_ROUTINE, guardToolCall, HIRE, LIST_ROUTINES, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SESSION_SCHEDULER_REASON, UPDATE_ROUTINE } from './guard.ts'
+import { CREATE_ROUTINE, DELETE_ROUTINE, guardToolCall, LIST_ROUTINES, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SESSION_SCHEDULER_REASON, UPDATE_ROUTINE } from './guard.ts'
 
 const employees = {
-  chief: { name: 'Chief of Staff', paused: false, hire: true },
-  research: { name: 'Research Bot', paused: false, hire: false },
-  builder: { name: 'Builder Bot', paused: true, hire: false },
+  chief: { name: 'Chief of Staff', paused: false },
+  research: { name: 'Research Bot', paused: false },
+  builder: { name: 'Builder Bot', paused: true },
 }
 const lookup = (id) => employees[id] ?? null
 const team = new Set(['research', 'builder', 'gone'])
@@ -61,20 +61,6 @@ test('only the session owner may message a teammate, never a subagent', () => {
   assert.equal(guardToolCall(call({ toolName: MESSAGE_PHONE }), lookup), null)
   assert.match(guardToolCall(call({ toolName: MESSAGE_PHONE, agentId: 'a1', agentType: 'Explore' }), lookup), /not a subagent/)
   assert.equal(guardToolCall(call({ toolName: LIST_TEAMMATES, agentId: 'a1', agentType: 'research' }), lookup), null)
-})
-
-test('only the session owner may hire, never a subagent', () => {
-  assert.equal(guardToolCall(call({ toolName: HIRE }), lookup), null)
-  assert.match(guardToolCall(call({ toolName: HIRE, agentId: 'a1', agentType: 'general-purpose' }), lookup), /not a subagent/)
-  assert.match(guardToolCall(call({ toolName: HIRE, agentId: 'a1', agentType: 'research' }), lookup), /not a subagent/)
-})
-
-test('hire reads the switch on every call', () => {
-  const live = { ...employees, chief: { ...employees.chief } }
-  const liveLookup = (id) => live[id] ?? null
-  assert.equal(guardToolCall(call({ toolName: HIRE }), liveLookup), null)
-  live.chief.hire = false
-  assert.match(guardToolCall(call({ toolName: HIRE }), liveLookup), /turned off/)
 })
 
 test("Claude Code's session schedulers are redirected to routines for every employee", () => {
