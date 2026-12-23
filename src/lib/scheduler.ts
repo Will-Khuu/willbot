@@ -1,4 +1,4 @@
-import { checkBackAfter, checkBacksDue, localToday, overdueNudgesDue, waitingDate, type Item } from './items'
+import { FOLLOW_UP, checkBackAfter, checkBacksDue, localToday, overdueNudgesDue, waitingDate, type Item } from './items'
 import { randomUUID } from 'node:crypto'
 import { save, sendMessage } from './agent'
 import { needsReport, reportText, type HealthReport } from './health'
@@ -324,7 +324,7 @@ function runFollowups(now: Date, billed: ReadonlySet<BotId>): void {
     try {
       save(botId, {
         kind: 'routine', id: randomUUID(), botId, routineId: checks[0]?.id ?? nudges[0]!.id,
-        name: `Follow-up: ${titles}`, at: now.toISOString(),
+        name: `${FOLLOW_UP}${titles}`, at: now.toISOString(),
       })
       sendMessage(bot, messages.join('\n\n'), [], null, { fresh: true })
       const current = readItems().map((item) => {

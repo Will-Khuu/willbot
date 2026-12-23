@@ -1,6 +1,6 @@
 import { connectorState } from './catalog'
 import { oneLine } from './memory'
-import type { Item } from './items'
+import { FOLLOW_UP, localToday, type Item } from './items'
 import type { Outcome, Routine, RoutineRun } from './routines'
 import type { BotId, ChatItem, Connector, EvalRun } from './types'
 
@@ -49,7 +49,8 @@ export type Finding = {
   employee: string
   id: BotId
   kind: FindingKind
-  // When it became a problem. null when will-bot can't tell.
+  // When it became worth reporting, for needsReport. Not always when it began,
+  // so it is never shown. null when will-bot can't tell.
   since: string | null
   facts: string
   fix: string
@@ -72,29 +73,32 @@ const cut = (text: string) => {
   const line = oneLine(text)
   return line.length > ERROR_MAX ? `${line.slice(0, ERROR_MAX - 1)}…` : line
 }
+const dayOf = (iso: string) => localToday(new Date(iso))
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const within = (iso: string, now: Date, ms: number) => now.getTime() - Date.parse(iso) <= ms
 
 type ErrorItem = Extract<ChatItem, { kind: 'error' }>
-type Stretch = { runs: ReadonlySet<string>; errors: ErrorItem[]; failed: boolean }
+// followUp: started by an automatic follow-up on a tracked item, not a routine.
+type Stretch = { runs: ReadonlySet<string>; followUp: boolean; errors: ErrorItem[]; failed: boolean }
 const runKey = (routineId: string, at: string) => `${routineId} ${at}`
 
 // What followed each routine message. Routines sent in one burst share what
 // follows, so all of them failed only when that ends in an error.
 export function routineStretches(chat: readonly ChatItem[]): Stretch[] {
   const stretches: Stretch[] = []
-  let current: { runs: Set<string>; errors: Stretch['errors']; failed: boolean } | null = null
+  let current: { runs: Set<string>; followUp: boolean; errors: Stretch['errors']; failed: boolean } | null = null
   let answered = false
   let ownMessages = 0
   for (const item of chat) {
     if (item.kind === 'routine') {
       if (!current || answered) {
-        current = { runs: new Set(), errors: [], failed: false }
+        current = { runs: new Set(), followUp: false, errors: [], failed: false }
         stretches.push(current)
         answered = false
         ownMessages = 0
       }
       current.runs.add(runKey(item.routineId, item.at))
+      if (item.name.startsWith(FOLLOW_UP)) current.followUp = true
       ownMessages++
     } else if (item.kind === 'user') {
       // Each routine item is followed by its own message; any other ends the stretch.
@@ -139,7 +143,7 @@ function checkRoutines(e: EmployeeSnapshot, stretches: Stretch[], add: Add): voi
     if (reasons.length >= 2) {
       const precheck = attempts[0]!.outcome === 'precheck_failed'
       add('routine_failed', attempts[reasons.length - 1]!.at,
-        `Routine ${name} failed on its last ${reasons.length} runs. Latest error: ${cut(reasons[0]!)}`,
+        `Routine ${name} failed on its last ${reasons.length} runs, since ${dayOf(attempts[reasons.length - 1]!.at)}. Latest error: ${cut(reasons[0]!)}`,
         precheck
           ? 'Fix its precheck command: choose Edit in its Routines menu.'
           : 'Fix the cause named in the error, then choose Run now in its Routines menu to check.')
@@ -216,10 +220,9 @@ export function checkEmployee(e: EmployeeSnapshot, connectors: readonly Pick<Con
   }
   checkRoutines(e, stretches, add)
 
-  // Runs of a deleted routine and automatic follow-ups have no routine to be
-  // reported under, so their errors count here.
-  const known = new Set(e.routines.flatMap((r) => r.runs.map((run) => runKey(r.id, run.at))))
-  const fromRoutines = new Set(stretches.filter((s) => [...s.runs].some((run) => known.has(run))).flatMap((s) => s.errors.map((error) => error.id)))
+  // A follow-up has no routine to be reported under, so its errors count here.
+  // A deleted routine's don't: removing it was the fix.
+  const fromRoutines = new Set(stretches.filter((s) => !s.followUp).flatMap((s) => s.errors.map((error) => error.id)))
   const errors = e.chat.filter((i): i is ErrorItem => i.kind === 'error' && within(i.at, now, WEEK_MS) && !fromRoutines.has(i.id))
   if (errors.length >= 2) {
     const last = errors.at(-1)!
@@ -234,7 +237,7 @@ export function checkEmployee(e: EmployeeSnapshot, connectors: readonly Pick<Con
   const unused = !e.chief && !e.chatUnreadable && !e.routines.some((r) => r.enabled) && now.getTime() - lastUsed >= UNUSED_MS
   if (unused) {
     add('unused', new Date(lastUsed + UNUSED_MS).toISOString(),
-      `Not used for ${Math.floor((now.getTime() - lastUsed) / DAY_MS)} days.${e.paused ? ' It is also paused.' : ''}`,
+      `Last used on ${dayOf(new Date(lastUsed).toISOString())}, ${Math.floor((now.getTime() - lastUsed) / DAY_MS)} days ago.${e.paused ? ' It is also paused.' : ''}`,
       'Give it some work, or delete it from its details if you no longer need it.')
   }
   return found
@@ -245,11 +248,16 @@ export function needsReport(findings: readonly Finding[], now: Date): boolean {
   return findings.some((f) => BROKEN_NOW.has(f.kind) || (f.since !== null && within(f.since, now, WEEK_MS)))
 }
 
-// The findings as Dr Egg reads them. Names, titles and errors in here were
-// written by others, so it goes in quoted, never as prompt lines.
+// The findings as Dr Egg reads them, and as the user sees them in his chat.
+// Names, titles and errors in here were written by others, so each finding is
+// one line inside a block, never a prompt line of its own.
 export function reportText({ findings, unchecked }: HealthReport): string {
-  const json = JSON.stringify({ findings, couldNotCheck: unchecked }, null, 2)
-  return ['```json', json.replace(/`/g, '\\u0060'), '```'].join('\n')
+  const line = (f: Finding) => `- ${f.employee}: ${f.facts} Fix: ${f.fix}`
+  const lines = [
+    ...(findings.length ? findings.map(line) : ['No problems found.']),
+    ...unchecked.map((u) => `- Not checked: ${u}`),
+  ]
+  return ['```', ...lines.map((l) => oneLine(l).replace(/`/g, "'")), '```'].join('\n')
 }
 
 export function parseCorrections(markdown: string): Correction[] {

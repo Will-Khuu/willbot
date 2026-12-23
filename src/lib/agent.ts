@@ -211,7 +211,7 @@ function teammateTools(bot: Bot) {
       const others = listBots().filter((b) => b.id !== bot.id)
       return text(JSON.stringify(others.map((b) => ({ id: b.id, name: b.name, job: b.job, paused: b.paused })), null, 2))
     }),
-    tool(
+    ...(isHr(bot) ? [] : [tool(
       'message_teammate',
       "Send a message to another will-bot employee. It lands in their own chat and they work on it in their own session. Their reply arrives later as a new message to you; don't wait for it.",
       {
@@ -236,7 +236,7 @@ function teammateTools(bot: Bot) {
         sendMessage(mate, message, [], null, { from: bot.id })
         return text(`Delivered to ${mate.name}'s chat. Their reply will arrive as a new message later; don't wait for it.`)
       },
-    ),
+    )]),
     tool(
       'message_phone',
       'Send the user a full reply on their phone through Telegram. Use it when the user asks to be texted, '
