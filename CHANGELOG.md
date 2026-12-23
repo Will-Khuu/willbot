@@ -2,6 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.4.2
+
+- On Windows, when a routine's precheck runs out of time, everything it started now stops too. Before, some of it could keep running in the background.
+
 ## 0.4.1
 
 - AMS Reporting builds reports from JD Edwards data, asks for your login in a terminal window it never sees into, and has a second checker recalculate the numbers. It needs Python 3.8 or later on your computer.
