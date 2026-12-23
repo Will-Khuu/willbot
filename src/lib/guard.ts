@@ -1,3 +1,4 @@
+import { hrDenies, isHr } from './hr'
 import type { BotId } from './types'
 
 export const REMEMBER = 'mcp__willbot__remember'
@@ -64,6 +65,9 @@ export function guardToolCall(call: ToolCall, lookup: (id: BotId) => Employee | 
     }
   }
   if (SESSION_SCHEDULERS.has(call.toolName)) return SESSION_SCHEDULER_REASON
+  // His subagents too, whatever started them.
+  const hrBlocked = isHr({ id: call.ownerId }) ? hrDenies(call.toolName, call.input) : null
+  if (hrBlocked) return hrBlocked
   // A subagent works from whatever it read, so it may not write memory,
   // message teammates, or set up unattended runs.
   if (call.toolName === REMEMBER && call.agentId) return 'Only the employee the user is talking to can remember, not a subagent.'

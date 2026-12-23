@@ -28,6 +28,9 @@ import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
 import { actorOf, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { handbookPrompt } from './handbook'
+import { reportText } from './health'
+import { teamHealth } from './healthData'
+import { HR_PROMPT, HR_TOOLS, isHr, TEAM_HEALTH } from './hr'
 import { itemTools, ITEM_ACTIVITY } from './itemTools'
 import { plansDir, readFileInside } from './folders'
 import { notify } from './notify'
@@ -101,7 +104,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
     '',
     ...handbookPrompt(readHandbook(), 'the user'),
     ...QUALITY_BAR,
-    ...PLUGIN_RULE,
+    ...(isHr(bot) ? [HR_PROMPT] : PLUGIN_RULE),
   ]
   if (opts.canRemember) {
     lines.push(
@@ -111,8 +114,8 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
       `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
       "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
-      `You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
-      'When you pass unfinished work to another employee, use the employee-kit:handoff skill to write the message. A quick question needs only a plain message.',
+      ...(isHr(bot) ? [] : [`You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
+        'When you pass unfinished work to another employee, use the employee-kit:handoff skill to write the message. A quick question needs only a plain message.']),
       `Use the ${MESSAGE_PHONE} tool when the user asks to be texted, when a routine says to, `
         + 'or to answer a message the user sent from their phone. Never use it for unrequested progress updates.',
     )
@@ -184,6 +187,7 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
           return text(local.length ? JSON.stringify(local, null, 2) : `No messages contain all of: ${query}`)
         },
       ),
+      ...(isHr(bot) ? [teamHealthTool] : []),
       ...teammateTools(bot),
       ...routineTools(bot, managed, confirm),
       ...itemTools(bot),
@@ -191,6 +195,14 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
     ],
   })
 }
+
+const teamHealthTool = tool(
+  'team_health',
+  "Check every other employee now: failing or skipped routines, errors, unanswered cards, test scores, corrections, accounts, missing plugins and folders, and who hasn't been used. Read-only. Returns each problem with a suggested fix, and what couldn't be checked. No findings means everyone is fine.",
+  {},
+  async () => text(reportText(await teamHealth())),
+  { annotations: { readOnlyHint: true } },
+)
 
 function teammateTools(bot: Bot) {
   const fail = (t: string) => ({ ...text(t), isError: true })
@@ -315,6 +327,7 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   [SEARCH_HISTORY]: (i) => `Searched past chat for "${short(str(i, 'query'), 40)}"`,
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,
   [LIST_TEAMMATES]: () => 'Listed teammates',
+  [TEAM_HEALTH]: () => 'Checked the team',
   [MESSAGE_PHONE]: (i) => `Messaged your phone: ${short(str(i, 'text'), 60)}`,
   mcp__willbot__log_correction: (i) => `Logged a correction: ${short(str(i, 'wanted'), 60)}`,
   mcp__willbot__run_my_tests: () => 'Ran its saved tests',
@@ -414,7 +427,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   const names = new Map(all.map((b) => [b.id, b.name]))
   const nameOf = (id: string) => names.get(id) ?? id
   const teamBots = bot.builtin === 'chief' ? all.filter((b) => b.id !== bot.id && !b.paused) : []
-  const { delegates, messaged } = splitTeam(teamBots, (b) => entryOf(b) !== null)
+  const { delegates, messaged } = splitTeam(teamBots, (b) => entryOf(b) !== null || isHr(b))
   // Who can work inside this session, for the guard and for attributing subagents.
   const team = new Set(delegates.map((b) => b.id))
   // The Chief still manages routines for the whole team.
@@ -488,6 +501,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     // message to the user's own phone, which they asked for.
     const noCard = ROUTINE_TOOLS.has(call.toolName) || ITEM_TOOLS.has(call.toolName)
       || call.toolName === MESSAGE_TEAMMATE || call.toolName === MESSAGE_PHONE || call.toolName === LIST_TEAMMATES
+      || call.toolName === TEAM_HEALTH
     if (noCard) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
     }
@@ -594,7 +608,8 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     additionalDirectories,
     resume: (start === 'resume' && chat.sessionId) || undefined,
     model: model ?? bot.model ?? undefined,
-    mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
+    mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser && !isHr(bot) ? { playwright: playwright(cwd) } : {}) },
+    ...(isHr(bot) ? { tools: HR_TOOLS } : {}),
     agents: delegates.length ? agentDefinitions(delegates) : undefined,
     hooks: { ...playbookReminder(bot), PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }] },
     canUseTool,

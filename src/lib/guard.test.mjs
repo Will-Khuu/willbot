@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CREATE_ROUTINE, DELETE_ROUTINE, guardToolCall, LIST_ROUTINES, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SESSION_SCHEDULER_REASON, UPDATE_ROUTINE } from './guard.ts'
+import { loadLib } from './testing.mjs'
+
+const { CREATE_ROUTINE, DELETE_ROUTINE, guardToolCall, LIST_ROUTINES, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SESSION_SCHEDULER_REASON, UPDATE_ROUTINE } = await loadLib('guard.ts')
+const { HR_TOOLS } = await loadLib('hr.ts')
 
 const employees = {
   chief: { name: 'Chief of Staff', paused: false },
@@ -85,4 +88,25 @@ test('routine tools are for the session owner, never a subagent', () => {
 test('a paused or deleted employee cannot manage routines', () => {
   assert.match(guardToolCall(call({ ownerId: 'builder', team: new Set(), toolName: CREATE_ROUTINE }), lookup), /paused/)
   assert.match(guardToolCall(call({ ownerId: 'nobody', team: new Set(), toolName: CREATE_ROUTINE }), lookup), /deleted/)
+})
+
+const hrCall = (toolName, input = {}, over = {}) => guardToolCall(call({ ownerId: 'egg', team: new Set(), toolName, input, ...over }), (id) => (id === 'egg' ? { name: 'Dr Egg', paused: false } : null))
+
+test('Dr Egg can look, ask and remember', () => {
+  for (const toolName of [...HR_TOOLS, 'mcp__willbot__team_health', REMEMBER, CREATE_ROUTINE, 'mcp__claude_ai_Gmail__search']) {
+    assert.equal(hrCall(toolName), null, toolName)
+  }
+})
+
+test('Dr Egg cannot run, write, delegate, message a teammate or drive a browser', () => {
+  const refused = ['Bash', 'PowerShell', 'Monitor', 'Workflow', 'Write', 'Edit', 'NotebookEdit', 'Agent', 'Task', 'SendMessage', 'SomeFutureTool',
+    MESSAGE_TEAMMATE, 'mcp__playwright__browser_navigate', 'mcp__filesystem__write_file']
+  for (const toolName of refused) assert.match(hrCall(toolName), /only watches/, toolName)
+  assert.match(hrCall('Bash', {}, { agentId: 'a1', agentType: 'Explore' }), /only watches/)
+})
+
+test('Dr Egg cannot set a precheck, which is a shell command', () => {
+  assert.match(hrCall(CREATE_ROUTINE, { precheck: { command: 'rm x' } }), /precheck/)
+  assert.match(hrCall(UPDATE_ROUTINE, { precheck: { command: 'rm x' } }), /precheck/)
+  assert.equal(hrCall(UPDATE_ROUTINE, { precheck: null }), null)
 })

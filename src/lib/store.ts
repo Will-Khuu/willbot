@@ -9,6 +9,7 @@ import { syncKeepAwake } from './keepAwake'
 import { lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { addVersion, currentHandbook, restoreVersion } from './handbook'
 import { EMPTY_EVAL_FILE } from './evals'
+import { EGG_JOB, HR_ID } from './hr'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
 import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
 import {
@@ -46,15 +47,6 @@ type ChatSummary = { last: LastLine | null; lastReplyAt: string | null }
 
 type Seed = Pick<Bot, 'id' | 'name' | 'job' | 'builtin'>
 
-const EGG_JOB = [
-  'Designs and hires new will-bot employees.',
-  'Asks me two or three quick preference questions first (what the employee is for, model, browser), then hires it with the hire tool.',
-  'Writes each job as one or two plain sentences.',
-  'Every employee gets the router on unless I ask for one fixed model. Coding employees work to the poteto-mode bar.',
-  'For a job search, offers the job-search starter pack with the job-scout, application-tracker, interview-coach, and followup-drafter templates.',
-  'Talks casually, a little mad-scientist, in short lowercase messages.',
-].join(' ')
-
 const SEED: Seed[] = [
   { id: 'chief', name: 'Chief of Staff', job: 'Coordinates the other employees and gives me short summaries.', builtin: 'chief' },
   {
@@ -64,7 +56,7 @@ const SEED: Seed[] = [
     builtin: null,
   },
   { id: 'builder', name: 'Builder Bot', job: 'Makes small code changes in its folder.', builtin: null },
-  { id: 'egg', name: 'Dr Egg', job: EGG_JOB, builtin: null },
+  { id: HR_ID, name: 'Dr Egg', job: EGG_JOB, builtin: null },
 ]
 
 function defaultFolder(id: BotId): string {
@@ -285,7 +277,7 @@ function evalsFile(id: BotId): string {
   return dataPath('evals', `${id}.json`)
 }
 
-function loadEvals(id: BotId): EvalFile {
+export function loadEvals(id: BotId): EvalFile {
   const raw = readText(evalsFile(id))
   return raw === null ? EMPTY_EVAL_FILE : EvalFileSchema.parse(JSON.parse(raw))
 }
@@ -338,13 +330,14 @@ export function saveRoutines(routines: Routine[]): void {
   syncKeepAwake(wanted)
 }
 
+export function loadRunHistory(): Record<string, RoutineRun[]> {
+  const raw = readText(RUN_HISTORY_FILE)
+  return raw === null ? {} : RunHistoryFileSchema.parse(JSON.parse(raw))
+}
+
 function readRunHistoryFile(): Record<string, RoutineRun[]> {
   try {
-    const raw = readText(RUN_HISTORY_FILE)
-    if (raw === null) return {}
-    const parsed = RunHistoryFileSchema.safeParse(JSON.parse(raw))
-    if (!parsed.success) throw parsed.error
-    return parsed.data
+    return loadRunHistory()
   } catch (e) {
     console.error('will-bot: failed to read routine history', e)
     return {}
