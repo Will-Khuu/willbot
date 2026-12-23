@@ -3,7 +3,7 @@ import { getCapabilities } from './capabilities'
 import { checkEmployee, parseCorrections, type EmployeeSnapshot, type HealthReport } from './health'
 import { isHr } from './hr'
 import { entryOf } from './marketplace'
-import { listBots, loadEvals, loadRunHistory, readChat, readItems, readRoutines } from './store'
+import { listBots, loadEvals, loadRunHistory, readItems, readRoutines, readTimeline } from './store'
 import type { Bot, Capabilities, ChatItem, Connector } from './types'
 
 function readCorrections(folder: string): string {
@@ -32,7 +32,7 @@ export async function teamHealth(now: Date = new Date(), capabilities: () => Pro
   const routines = attempt('the routines', readRoutines, [])
   const history = attempt('the routine history', loadRunHistory, {})
   const items = attempt('the tracked items', readItems, [])
-  const chats = new Map(team.map((b) => [b.id, attempt<ChatItem[] | null>(`${b.name}'s chat`, () => readChat(b.id).items, null)]))
+  const chats = new Map(team.map((b) => [b.id, attempt<ChatItem[] | null>(`${b.name}'s chat`, () => readTimeline(b.id), null)]))
   const cards = [...chats.values()].flatMap((items) => items ?? []).filter((i) => i.kind === 'approval' || i.kind === 'question')
 
   const snapshot = (b: Bot): EmployeeSnapshot => {

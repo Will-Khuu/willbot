@@ -6,7 +6,7 @@ import { dataPath } from './dataDir'
 import { publish } from './runtime'
 import { assertItemCaps, ItemsFileSchema, newItem, patchItem, prune, type Item, type ItemInput, type ItemPatch } from './items'
 import { syncKeepAwake } from './keepAwake'
-import { lastLine, lastReplyAt, type LastLine } from './chatlog'
+import { chatTitle, lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { addVersion, currentHandbook, restoreVersion } from './handbook'
 import { EMPTY_EVAL_FILE } from './evals'
 import { EGG_JOB, HR_ID } from './hr'
@@ -22,6 +22,7 @@ import {
   type BotId,
   type Chat,
   type ChatItem,
+  type PastChat,
   type EvalFile,
   type Handbook,
   type HandbookVersion,
@@ -180,6 +181,8 @@ export function deleteBot(id: BotId): void {
   saveItems(readItems().filter((item) => item.botId !== id))
   saveBots(listBots().filter((b) => b.id !== id))
   fs.rmSync(chatFile(id), { force: true })
+  fs.rmSync(dataPath('chats', id), { recursive: true, force: true })
+  fs.rmSync(dataPath('sessions', id), { recursive: true, force: true })
   fs.rmSync(memoryFile(id), { force: true })
   fs.rmSync(evalsFile(id), { force: true })
   const routines = readRoutines()
@@ -230,6 +233,98 @@ export function setSessionId(id: BotId, sessionId: string | null): void {
   const chat = readChat(id)
   if (chat.sessionId === sessionId) return
   writeChat({ ...chat, sessionId })
+}
+
+// The chat an employee is in is chats/<employee>.json. Its other chats are
+// complete copies in chats/<employee>/<chat id>.json, and move back when opened.
+const CHAT_ID = /^[0-9a-f-]{36}$/
+
+function pastFile(id: BotId, chatId: string): string {
+  return dataPath('chats', id, `${chatId}.json`)
+}
+
+type PastFile = { mtimeMs: number; info: PastChat; sessionId: string | null }
+const pastFiles = new Map<string, PastFile>()
+
+// Every saved chat but the current one. complete is false when one can't be read.
+function readPast(id: BotId): { chats: PastFile[]; complete: boolean } {
+  const dir = dataPath('chats', id)
+  if (!fs.existsSync(dir)) return { chats: [], complete: true }
+  const current = readChat(id).id
+  const chats: PastFile[] = []
+  let complete = true
+  for (const name of fs.readdirSync(dir)) {
+    const chatId = name.replace(/\.json$/, '')
+    // The current chat is also here when a switch stopped halfway.
+    if (!name.endsWith('.json') || !CHAT_ID.test(chatId) || chatId === current) continue
+    const file = pastFile(id, chatId)
+    try {
+      const { mtimeMs } = fs.statSync(file)
+      let past = pastFiles.get(file)
+      if (past?.mtimeMs !== mtimeMs) {
+        const { items, sessionId } = ChatSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')))
+        past = { mtimeMs, sessionId, info: { id: chatId, title: chatTitle(items), at: items.at(-1)?.at ?? new Date(mtimeMs).toISOString() } }
+        pastFiles.set(file, past)
+      }
+      chats.push(past)
+    } catch (e) {
+      complete = false
+      console.error(`will-bot: could not read a past chat of ${id}`, e)
+    }
+  }
+  return { chats, complete }
+}
+
+// Most recently used first.
+export function pastChats(id: BotId): PastChat[] {
+  return readPast(id).chats.map((c) => c.info).sort((a, b) => b.at.localeCompare(a.at))
+}
+
+// Null when a chat can't be read, so nobody treats its session as unused.
+export function sessionIdsInUse(id: BotId): Set<string> | null {
+  const { chats, complete } = readPast(id)
+  return complete ? new Set([readChat(id).sessionId, ...chats.map((c) => c.sessionId)].filter((s) => s !== null)) : null
+}
+
+// Everything said in every chat, oldest first. An employee is in one chat at a
+// time, so this is the order it happened.
+export function readTimeline(id: BotId): ChatItem[] {
+  const past = readPast(id).chats.flatMap(({ info }) => ChatSchema.parse(JSON.parse(fs.readFileSync(pastFile(id, info.id), 'utf8'))).items)
+  const { items } = readChat(id)
+  return past.length ? [...past, ...items].sort((a, b) => a.at.localeCompare(b.at)) : items
+}
+
+// A chat with nothing but the hire welcome has nothing to keep.
+function isUntouched(chat: Chat): boolean {
+  return chat.items.every((i) => i.kind === 'assistant' && i.welcome)
+}
+
+function putAway(chat: Chat): void {
+  if (isUntouched(chat)) return
+  const chatId = chat.id ?? randomUUID()
+  writeAtomic(pastFile(chat.botId, chatId), JSON.stringify({ ...chat, id: chatId }, null, 2) + '\n')
+}
+
+// False when the current chat is still untouched, so it already is a new one.
+export function newChat(id: BotId): boolean {
+  const chat = readChat(id)
+  if (isUntouched(chat)) return false
+  putAway(chat)
+  writeChat({ id: randomUUID(), botId: id, sessionId: null, items: [] })
+  return true
+}
+
+// False when there is no such past chat. The current one is saved before it is
+// replaced, so stopping at any point loses neither.
+export function openChat(id: BotId, chatId: string): boolean {
+  const raw = CHAT_ID.test(chatId) ? readText(pastFile(id, chatId)) : null
+  const current = readChat(id)
+  if (raw === null || chatId === current.id) return false
+  const next = { ...ChatSchema.parse(JSON.parse(raw)), id: chatId }
+  putAway(current)
+  writeChat(next)
+  fs.rmSync(pastFile(id, chatId), { force: true })
+  return true
 }
 
 function memoryFile(id: BotId): string {

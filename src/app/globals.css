@@ -2233,6 +2233,29 @@ button.footRow:hover {
   color: var(--danger);
 }
 
+.pastChats {
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+}
+
+.pastNote {
+  padding: var(--space-2) var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.pastTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pastChats .menuHint {
+  flex: none;
+}
+
 .memoryList {
   display: flex;
   flex-direction: column;

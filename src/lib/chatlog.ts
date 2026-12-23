@@ -30,6 +30,21 @@ export function lastLine(items: readonly ChatItem[]): LastLine | null {
   return null
 }
 
+const TITLE_MAX = 80
+
+// What the user first asked for, else the routine or message that opened the chat.
+export function chatTitle(items: readonly ChatItem[]): string {
+  const own = items.find((i) => i.kind === 'user' && !i.from && i.text.trim() && !isRoutineMessage(items, i))
+  const any = own ?? items.find((i) => i.kind === 'routine') ?? items.find((i) => (i.kind === 'user' || i.kind === 'assistant') && i.text.trim())
+  const text = !any ? '' : any.kind === 'routine' ? `Routine: ${any.name}` : 'text' in any ? oneLine(any.text) : ''
+  return text.length > TITLE_MAX ? `${text.slice(0, TITLE_MAX - 1).trimEnd()}…` : text || 'Untitled chat'
+}
+
+// A routine marks the message right after it as its own.
+function isRoutineMessage(items: readonly ChatItem[], item: ChatItem): boolean {
+  return items[items.indexOf(item) - 1]?.kind === 'routine'
+}
+
 export function lastReplyAt(items: readonly ChatItem[]): string | null {
   return items.findLast((i) => i.kind === 'assistant')?.at ?? null
 }
