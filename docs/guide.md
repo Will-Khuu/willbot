@@ -175,9 +175,20 @@ An employee can run its own tests with `run_my_tests`. A weekly review routine u
 
 A router employee picks its model for each message from your pstack role table, so one file drives both Claude Code and will-bot.
 
-- **Classifier.** Before a message reaches the session, one small Haiku call sorts it into a task kind: trivial, investigation, feature, refactoring, bug-fix, perf-issue or judgment. It sees the message and the last two chat messages, and runs with no tools, settings or saved session. So routing costs one small Haiku call per message for router employees. The employee shows as working while it routes.
-- **Role table.** Each kind maps to a role line in `~/.claude/pstack-models.md`: feature and refactoring to `feature, refactoring`, bug-fix and perf-issue to their own lines, investigation to `how explorer`, judgment to `judgment and prose`. Trivial always runs on Haiku. The first model in the line picks Opus, Sonnet or Haiku. Fable runs on Opus, since Fable needs credits, and the saved pick says so. A missing file or line falls back to the installed pstack plugin's `models.json`, then to Opus. The file is read on every message, so edits apply at once.
-- **Sticky.** A harder kind upgrades the model at once. An easier kind downgrades only when the message starts a new task: the last message is over 30 minutes old, or there is none.
+- **Classifier.** Before a message reaches the session, one small Haiku call picks the playbook the message calls for, if any, and sorts it into a task kind: trivial, everyday, investigation, feature, refactoring, bug-fix, perf-issue or judgment. It sees the message, the last two chat messages and the employee's list of playbooks, and runs with no tools, settings or saved session. So routing costs one small Haiku call per message for router employees. The employee shows as working while it routes.
+- **Playbooks.** A playbook names a row of your role table in the lines at the top of its file, and requests that call for it run on that row's model. A playbook that names no row, or a row that doesn't exist, runs on Sonnet. The classifier knows when to use a playbook from its row in the table in the playbooks skill's `SKILL.md`, or else from its title.
+
+  ```markdown
+  ---
+  role: judgment and prose
+  ---
+
+  # Build a report
+  ```
+
+- **No playbook.** Any ordinary request is "everyday" and runs on Sonnet. Trivial messages run on Haiku. Only a message that clearly calls for a harder kind uses the role table.
+- **Role table.** Each kind maps to a role line in `~/.claude/pstack-models.md`: feature and refactoring to `feature, refactoring`, bug-fix and perf-issue to their own lines, investigation to `how explorer`, judgment to `judgment and prose`. The first model in the line picks Opus, Sonnet or Haiku, and an effort such as `@xhigh` is ignored. Fable runs on Opus, since Fable needs credits, and the saved pick says so. A missing file or line falls back to the installed pstack plugin's `models.json`, then to Opus. The file is read on every message, so edits apply at once.
+- **Sticky.** A harder request upgrades the model at once. An easier one downgrades only when the message starts a new task: the classifier says it is unrelated to the recent chat, the last message is over 30 minutes old, or there is none. A message sent while the employee is working never downgrades, since that would also change the model for the work under way.
 - **Failure.** If the classifier fails or takes over 8 seconds, the model stays as it was and the saved pick says "Router unavailable". Stop and Take over cancel routing, and the message is not sent.
 - **Manual pick.** The composer's model menu picks Haiku, Sonnet or Opus for one message, for any employee. It skips the classifier and resets to Auto after sending. Auto means the router for a router employee and the configured model for anyone else.
 

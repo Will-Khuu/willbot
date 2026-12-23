@@ -1,3 +1,7 @@
+---
+role: judgment and prose
+---
+
 # Build a report
 
 1. **Settle the brief** with the `ams-reporting:grilling` skill: the decision it supports, who reads it, each measure's definition, the period and the filters.

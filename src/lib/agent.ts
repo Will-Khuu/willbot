@@ -39,7 +39,7 @@ import { notify } from './notify'
 import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
 import { parseQuestions } from './questions'
 import { abortSignalOf, ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools'
-import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, type Alias, type Route } from './router'
+import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, resolvePlaybook, type Alias, type Route } from './router'
 import {
   AsyncQueue,
   awaitDecision,
@@ -55,6 +55,7 @@ import {
 } from './runtime'
 import { HOP_LIMIT_REASON, nextHops, splitTeam, teammatePrompt } from './teammates'
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
+import { playbooksForRouter } from './skill'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
   appendAboutMe, appendMemory, ensureFolder, getBot, listBots, listItems,
@@ -962,7 +963,7 @@ function classifierContext(items: ChatItem[]): string {
   const lines = items.flatMap((i) =>
     i.kind === 'user' ? [`User: ${i.text}`] : i.kind === 'assistant' ? [`Assistant: ${i.text}`] : [],
   )
-  return lines.slice(-2).join('\n').slice(-400)
+  return lines.slice(-2).map((l) => (l.length > 600 ? `${l.slice(0, 200)} … ${l.slice(-400)}` : l)).join('\n')
 }
 
 // The chat before a message. lastUserAt is null when the message opens a new
@@ -973,20 +974,26 @@ type Prior = { items: ChatItem[]; lastUserAt: string | null }
 // their configured model (null).
 async function chooseRoute(bot: Bot, text: string, pick: Alias | null, prior: Prior, signal: AbortSignal): Promise<Route | null> {
   if (!pick && !bot.router) return null
+  const lastRoute = prior.items.findLast((i): i is RouteItem => i.kind === 'route')
   // Before any route, the session ran on the employee's model or the user's
   // Claude Code default; the sticky rule must start from that, not from nothing.
   const current =
     rt.sessions.get(bot.id)?.model ??
-    prior.items.findLast((i): i is RouteItem => i.kind === 'route')?.model ??
+    lastRoute?.model ??
     aliasOf(bot.model ?? userDefaultModel() ?? '') ??
     null
-  const newTask = isNewTask(prior.lastUserAt, Date.now())
+  const live = rt.sessions.get(bot.id)
+  // Changing the model changes it for the turn under way too, so a message sent mid-turn never steps down.
+  const busy = usable(live) && isWorking(live.state)
+  const newTask = !busy && isNewTask(prior.lastUserAt, Date.now())
   if (pick) return decideRoute(current, { by: 'pick', model: pick }, newTask)
-  const classification = await classify(classifierContext(prior.items), text, signal)
+  const playbooks = playbooksForRouter(bot)
+  const classification = await classify(classifierContext(prior.items), text, playbooks, newTask ? null : (lastRoute?.playbook ?? null), signal)
   if (!classification) return decideRoute(current, { by: 'unavailable' }, newTask)
   const { user, defaults } = loadRoleTables(readOrNull, path.join(os.homedir(), '.claude'))
-  const resolved = resolveModel(classification.kind, user, defaults)
-  return decideRoute(current, { by: 'router', classification, resolved }, newTask)
+  const playbook = playbooks.find((p) => p.file === classification.playbook)
+  const resolved = playbook ? resolvePlaybook(playbook, user, defaults) : resolveModel(classification.kind, user, defaults)
+  return decideRoute(current, { by: 'router', classification, resolved }, newTask || (!busy && classification.newTask))
 }
 
 const SET_MODEL_TIMEOUT_MS = 10_000
