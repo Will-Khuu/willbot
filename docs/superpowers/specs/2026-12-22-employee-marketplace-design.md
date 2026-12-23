@@ -89,6 +89,22 @@ Every employee, from the marketplace or not, can message and hand work to any ot
 - It doesn't see the sender's chat, so a handoff message includes the request, what is done, what is left and the paths of any files.
 - A catalog playbook may name another catalog employee to hand off to. If that employee isn't on the team, the sender tells the user, who can hire it from the marketplace.
 
+### The handoff skill
+
+Every employee gets a `handoff` skill, adapted from [mattpocock/skills](https://github.com/mattpocock/skills/blob/4536c43243015826ff5a107fa6379f3f2419ae6c/skills/productivity/handoff/SKILL.md) (MIT, copyright 2026 Matt Pocock). It ships in a small plugin inside will-bot, `employee-kit/`, which every session loads the same way as a catalog plugin. That covers existing, custom, starter and marketplace employees, including the Chief, and updates with will-bot. The license text ships beside it.
+
+Kept from the original: the date and time with a warning to check anything that may have changed, suggested skills, links to existing files instead of copies, and tailoring to what the recipient will do.
+
+Changed for will-bot:
+
+| Original | will-bot version | Why |
+| --- | --- | --- |
+| Only a person can start it | Employees can use it themselves | They hand off work without being told to |
+| Saved in the computer's temporary folder | Sent as the text of `message_teammate` | The recipient would need permission to open the file, and temporary files get deleted |
+| Removes all personal information | Removes passwords, keys and other secrets, and keeps only the personal details the task needs | A recruiter's name or email may be the point of the handoff |
+
+The prompt tells employees to use it when passing on unfinished work. A quick question to a teammate stays a plain message. If the user runs it without naming a teammate, the employee asks who it is for.
+
 ## Work from the Chief
 
 Work the Chief delegates with the Agent tool runs inside the Chief's session, where the teammate's plugin is not loaded. Employees with a catalog plugin are therefore left out of the Chief's Agent team. His prompt lists them separately and tells him to use `message_teammate`.
@@ -143,6 +159,7 @@ The last check catches slips. William still reviews each entry for private infor
 
 - **Unit:** catalog validation, hire rules, undo after a failed hire, playbook lookup for both kinds of employee, and the Chief's two team lists.
 - **Handoffs:** marketplace to marketplace, marketplace to custom, custom to marketplace, and a handoff to someone not on the team.
+- **Handoff skill:** it loads for existing, custom, starter and marketplace employees, an employee uses it unprompted for unfinished work, and no permission card appears.
 - **In the app, on a Mac:** hire from the gallery, reply to the welcome, see a playbook open without a prompt, run a saved test, and have the Chief pass on work.
 - **Existing data:** an employee hired earlier from a job-search template keeps its chat and gains its playbooks.
 - **On Windows:** the plugin loads and playbooks open without a prompt.
