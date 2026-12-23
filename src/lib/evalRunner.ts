@@ -8,6 +8,8 @@ import {
   addResult, finishRun, GRADE_SCHEMA, graderPrompt, isRouted, NO_PLAYBOOK_TEXT, openedPlaybooks, parseGrade,
   REPLY_MAX, startRun, testPrompt, type ToolUse,
 } from './evals'
+import pkg from '../../package.json'
+import { entryOf } from './marketplace'
 import { sessionPlugins } from './pluginOptions'
 import { noteRateLimit } from './runtime'
 import { listPlaybooks, skillDir } from './skill'
@@ -25,6 +27,8 @@ export function isRunning(botId: BotId): boolean {
 }
 
 function playbooksVersion(bot: Bot): string | null {
+  // Plugin playbooks change with will-bot, and a release folder has no git history.
+  if (entryOf(bot)) return `will-bot ${pkg.version}`
   try {
     return execFileSync('git', ['-C', skillDir(bot), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null
   } catch {

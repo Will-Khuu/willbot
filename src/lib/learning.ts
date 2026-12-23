@@ -18,7 +18,7 @@ export function correctionEntry(c: Correction, date: string, savedAsTest: boolea
     '',
     `- **Request:** ${c.request}`,
     `- **What I did:** ${c.did}`,
-    `- **What William wanted:** ${c.wanted}`,
+    `- **What the user wanted:** ${c.wanted}`,
     `- **Playbook:** ${c.playbook ?? 'none fits (may need a new playbook)'}`,
     `- **Saved as a test:** ${savedAsTest ? 'yes' : 'no'}`,
   ]
@@ -26,7 +26,7 @@ export function correctionEntry(c: Correction, date: string, savedAsTest: boolea
   return lines.join('\n') + '\n\n'
 }
 
-const HEADER = '# Corrections\n\nEvery time William corrected me, newest last. Each one with a playbook is also a saved test.\n\n'
+const HEADER = '# Corrections\n\nEvery time the user corrected me, newest last. Each one with a playbook is also a saved test.\n\n'
 
 function appendCorrection(bot: Bot, entry: string): void {
   const file = `${bot.folder}/corrections.md`
@@ -51,13 +51,13 @@ export function learningTools(bot: Bot) {
   return [
     tool(
       'log_correction',
-      'Log a correction from William: he said you did something wrong or wanted it done differently. '
+      'Log a correction from the user: they said you did something wrong or wanted it done differently. '
         + 'It is appended to corrections.md in your folder and, when a playbook fits, saved as a test so the mistake is checked from now on. '
         + 'Call it once per correction, then fix the work.',
       {
-        request: z.string().trim().min(1).max(2000).describe("William's original request, in his words."),
+        request: z.string().trim().min(1).max(2000).describe("The user's original request, in their words."),
         did: z.string().trim().min(1).max(1000).describe('What you did that was wrong.'),
-        wanted: z.string().trim().min(1).max(1000).describe('What a good answer does instead, as William described it. This becomes the test\'s pass criteria.'),
+        wanted: z.string().trim().min(1).max(1000).describe('What a good answer does instead, as the user described it. This becomes the test\'s pass criteria.'),
         playbook: z.string().trim().max(100).nullable().default(null).describe('The playbook file that should have handled it, e.g. "recruiter-message.md". Null if none fits.'),
         suggested_fix: z.string().trim().max(3000).nullable().default(null).describe('The playbook edit that would have prevented it, as before → after. Null if none.'),
       },
@@ -75,7 +75,7 @@ export function learningTools(bot: Bot) {
     ),
     tool(
       'run_my_tests',
-      'Run all your saved tests now and wait for the results (about 15 seconds per test). Use it for your weekly review or after William edits your playbooks.',
+      'Run all your saved tests now and wait for the results (about 15 seconds per test). Use it for your weekly review or after your playbooks change.',
       {},
       async () => {
         const { runEvals } = await import('./evalRunner')
