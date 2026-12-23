@@ -9,6 +9,7 @@ import { Roster } from './Roster'
 import { ChatPane } from './ChatPane'
 import { Details, type PanelTarget } from './Details'
 import { Plugins } from './Plugins'
+import { Marketplace } from './Marketplace'
 import { Handbook } from './Handbook'
 import { Phone } from './Phone'
 import { useUnread } from './seen'
@@ -37,10 +38,11 @@ export function App() {
   const [billingVar, setBillingVar] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelFocus, setPanelFocus] = useState<{ target: PanelTarget; n: number }>({ target: 'top', n: 0 })
-  const [settingsView, setSettingsView] = useState<'plugins' | 'phone' | 'handbook' | null>(null)
+  const [settingsView, setSettingsView] = useState<'plugins' | 'phone' | 'handbook' | 'marketplace' | null>(null)
   const pluginsOpen = settingsView === 'plugins'
   const phoneOpen = settingsView === 'phone'
   const handbookOpen = settingsView === 'handbook'
+  const marketplaceOpen = settingsView === 'marketplace'
   const [caps, setCaps] = useState<Capabilities | null>(null)
   const [user, setUser] = useState<string | null>(null)
   const [usage, setUsage] = useState<Usage | null>(null)
@@ -251,17 +253,28 @@ export function App() {
             if (!isWide()) setPanelOpen(false)
           }}
           onPin={(id, pinned) => void run(() => api.patchBot(id, { pinned }))()}
-          onCreate={async (name, job) => {
-            const created = await api.createBot(name, job)
-            await refreshBots()
-            setSelectedId(created.id)
-            setSettingsView(null)
-          }}
+          marketplaceOpen={marketplaceOpen}
+          onMarketplace={() => setSettingsView('marketplace')}
           onPlugins={() => setSettingsView('plugins')}
           onPhone={() => setSettingsView('phone')}
           onHandbook={() => setSettingsView('handbook')}
         />
-        {phoneOpen ? (
+        {marketplaceOpen ? (
+          <Marketplace
+            caps={caps}
+            teamSize={bots.length}
+            onHired={async (id) => {
+              await refreshBots()
+              setSelectedId(id)
+              setSettingsView(null)
+            }}
+            onOpen={(id) => {
+              setSelectedId(id)
+              setSettingsView(null)
+            }}
+            onBack={() => setSettingsView(null)}
+          />
+        ) : phoneOpen ? (
           <Phone onBack={() => setSettingsView(null)} />
         ) : handbookOpen ? (
           <Handbook nameOf={nameOf} onBack={() => setSettingsView(null)} />
