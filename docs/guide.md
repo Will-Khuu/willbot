@@ -52,9 +52,15 @@ The first start creates four employees.
 - **Builder Bot** makes small code changes in its folder. Its browser and model router are on.
 - **Dr Egg** designs new employees. It asks you a few preference questions, then hires them with its `hire` tool. It talks casually, in short lowercase messages, and turns the router on for every employee unless you want one fixed model. Can hire is on.
 
-### Starter packs
+### Marketplace
 
-Ask Dr Egg for a job search and it offers the job-search pack: **Job Scout**, **Application Tracker**, **Interview Coach** and **Follow-up Drafter**. The Follow-up Drafter writes drafts and never sends them. Each hire still needs your approval card, and each pack employee's routines start off until you turn them on.
+Click **+** at the top of the sidebar to hire a premade employee. Its page shows its job, the accounts it needs and its routines. After you click **Hire**, its chat opens with a message that says what it needs from you. Its routines stay off until you turn them on. You can hire each one once.
+
+The first four are for a job search: **Job Scout**, **Application Tracker**, **Interview Coach** and **Follow-up Drafter**. The Follow-up Drafter writes drafts and never sends them.
+
+A marketplace employee's playbooks come with will-bot and improve when will-bot updates. Its chat, memory, files, job, settings and routines stay as you have them. You can't edit its playbooks. Correct it in chat instead, and it remembers what you prefer.
+
+Employees are folders in `marketplace/`. To add one, copy an existing folder, change its files and run `npm test`, which checks that it is complete and contains no email address or home folder path. The repo is public, so also read it yourself for anything private. Before a release, run `npm run check-plugins` on a Mac and on Windows. To retire one, set `"listed": false` in its `employee.json`; never delete its folder, because people who hired it still use it.
 
 ### Messaging each other
 
@@ -72,6 +78,10 @@ Approvals and questions are announced, but you answer them on the screen. Code a
 ## Pinning employees
 
 Point at an employee in the roster and click the pin to keep it at the top. Click again to unpin. Pinned employees keep their usual order among themselves, and pins stay after a restart or update. The narrow roster has no pin button, but pinned employees still come first.
+
+To pass on unfinished work, employees use a built-in handoff skill. It sends the request, what is done, what is left and where the files are, because the recipient can't see the sender's chat. The skill is adapted from [Matt Pocock's](https://github.com/mattpocock/skills) (MIT).
+
+The Chief also messages marketplace employees, instead of running them inside its own session, so their answers arrive a little later.
 
 ## Per-employee settings
 
@@ -115,11 +125,11 @@ The team handbook holds **How we work**, your methodology in free text, and **Ab
 
 ## Tests
 
-Tests check an employee's playbooks skill (`.claude/skills/playbooks/` in its working folder). Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.
+Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks/` in its working folder, or in its plugin for a marketplace employee. Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.
 
 **Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the employee opened the expected playbook (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes.
 
-**Run history** shows each run's pass count, the playbooks skill's git commit, its cost and its time, so you can see whether a playbook edit made the employee better or worse. Click a run for each test's result and reply. A run cut off by a restart shows as interrupted.
+**Run history** shows each run's pass count, the playbooks skill's git commit, its cost and its time, so you can see whether a playbook edit made the employee better or worse. A marketplace employee shows the will-bot version instead of a commit. Click a run for each test's result and reply. A run cut off by a restart shows as interrupted.
 
 ## Corrections and reviews
 

@@ -73,7 +73,7 @@ This already works for one user (see the guide's "Corrections and reviews" secti
 
 ## Adding a new agent
 
-Users can't create agents. The New employee button in the sidebar is hidden (`SHOW_NEW_EMPLOYEE` in `src/app/ui/Roster.tsx`). Dr Egg's hire tool still works for an employee whose Can hire setting is on.
+Users hire premade agents from the marketplace, which holds only what William publishes in this public repo. They can't add custom agents from the sidebar. Dr Egg's hire tool still works for an employee whose Can hire setting is on. Company-only agents still need HQ, described below.
 
 ### With HQ
 
@@ -89,9 +89,9 @@ Later updates to that agent's playbooks reach everyone who has it the same way.
 
 ### Before HQ
 
-There is no way to push an agent to someone else's will-bot. On their machine, William would:
+Apart from the public marketplace, there is no way to push an agent to someone else's will-bot. On their machine, William would:
 
-1. Create the agent (API, Dr Egg, or with the New employee button switched back on).
+1. Create the agent (API or Dr Egg).
 2. Copy its playbooks into `.claude/skills/playbooks/` in its working folder.
 3. Add its tests and the weekly review routine.
 

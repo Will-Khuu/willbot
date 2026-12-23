@@ -61,7 +61,7 @@ Hands tasks to the right teammate and gives you short summaries.
 </td>
 <td align="center" width="33%">
 <h3>🥚 Hiring</h3>
-Dr Egg designs new employees. Every hire waits for your approval.
+Hire premade employees from the marketplace, or have Dr Egg design one.
 </td>
 </tr>
 <tr>
@@ -88,8 +88,8 @@ Picks Haiku, Sonnet or Opus for each message from your own role table.
 Shows your 5-hour and weekly plan limits, and pauses work when you hit one.
 </td>
 <td align="center" width="33%">
-<h3>💼 Job-search pack</h3>
-Job Scout, Application Tracker, Interview Coach and Follow-up Drafter in one request.
+<h3>💼 Marketplace</h3>
+Premade employees with their own playbooks, starting with a job-search team.
 </td>
 </tr>
 </table>
@@ -103,7 +103,7 @@ Job Scout, Application Tracker, Interview Coach and Follow-up Drafter in one req
 | ❌ You juggle several terminal sessions and lose track of who's doing what. | ✅ One roster shows each employee, what it's working on and what it needs from you. |
 | ❌ An agent waits on an approval while you're out, and the task stalls. | ✅ The card reaches your phone after 3 minutes away, and one tap unblocks it. |
 | ❌ Scheduled agents burn your plan checking for work that isn't there. | ✅ A precheck skips the run without starting a session. |
-| ❌ Every new agent needs a prompt written from scratch. | ✅ Dr Egg writes the job, and starter packs hire a whole team at once. |
+| ❌ Every new agent needs a prompt written from scratch. | ✅ Hire a ready-made employee from the marketplace, or have Dr Egg write the job. |
 | ❌ You can't tell why an automation didn't run. | ✅ Each routine keeps its last 20 runs, with the reason for every skip. |
 
 <br/>
@@ -253,7 +253,7 @@ The full reference, covering settings, sessions, routines, safety and where data
 - ✅ Routine prechecks
 - ✅ Telegram approvals and questions, only when you're away
 - ✅ Chat with the Chief and employees from Telegram
-- ✅ Job-search starter pack
+- ✅ Employee marketplace, starting with a job-search team
 - ✅ Watch routines that run only when a command's output changes
 - ✅ Needs-you inbox
 - ⚪ Nightly memory tidy-up
