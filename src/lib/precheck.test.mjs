@@ -81,24 +81,24 @@ test('a signal fails the precheck', { skip: process.platform === 'win32' }, asyn
   }
 })
 
-test('timeout kills the shell and its sleep grandchild within two seconds', { timeout: 2000 }, async () => {
+// The grandchild proves it is alive by writing, since a process number from
+// Git's shell on Windows isn't the one Windows uses, and Windows reuses its own.
+test('timeout kills the shell and its grandchild', { timeout: 20_000 }, async () => {
+  const beats = path.join(cwd, 'beats')
+  const size = () => fs.statSync(beats).size
+  const timeoutMs = process.platform === 'win32' ? 3000 : 500
   const started = Date.now()
-  const result = await check('sleep 30 & echo $! > sleep.pid; printf waiting; wait', { timeoutMs: 200 })
+  const result = await check("sh -c 'i=0; while [ $((i += 1)) -lt 300 ]; do printf . >> beats; sleep 0.1; done' & printf waiting; wait", { timeoutMs })
   assert.deepEqual(result, { verdict: 'error', detail: 'Timed out after 5s.\nwaiting' })
-  assert.ok(Date.now() - started < 1800)
-  const pid = Number(fs.readFileSync(path.join(cwd, 'sleep.pid'), 'utf8').trim())
-  assert.ok(pid > 0)
-  // The result returns before the OS necessarily reaps the killed grandchild.
-  for (let attempts = 0; attempts < 25; attempts++) {
-    try {
-      process.kill(pid, 0)
-    } catch (error) {
-      assert.equal(error.code, 'ESRCH')
-      return
-    }
-    await delay(20)
+  assert.ok(Date.now() - started < timeoutMs + 1500)
+  assert.ok(size() > 0, 'the grandchild never started')
+  // The result returns before the kill finishes.
+  const deadline = Date.now() + 8000
+  for (let before = -1; before !== size();) {
+    assert.ok(Date.now() < deadline, 'the grandchild is still running')
+    before = size()
+    await delay(1000)
   }
-  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
 })
 
 test('several MB of output resolves with only the last 500 characters', async () => {
