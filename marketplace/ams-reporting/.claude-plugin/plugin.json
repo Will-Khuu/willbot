@@ -1,0 +1,5 @@
+{
+  "name": "ams-reporting",
+  "description": "Reports for AMS (Asset Management Solutions) from JD Edwards EnterpriseOne data that a person exports. It never connects to JDE.",
+  "version": "1.0.0"
+}
