@@ -231,7 +231,7 @@ A routine is a saved message that will-bot sends to an employee on a schedule. A
 
 ## Activity details
 
-Each activity line opens to show what the tool was given and what it returned: the shell command, the file path, the URL, or the MCP tool input. Edits and writes show removed lines with `- ` and added lines with `+ `. A failed call is marked "Error". Input and output are each cut to 4,000 characters at a line break and saved in the chat file.
+An employee's steps are folded into one line in the chat, for example "3 steps". Click it to see them. Each step opens to show what the tool was given and what it returned: the shell command, the file path, the URL, or the MCP tool input. Edits and writes show removed lines with `- ` and added lines with `+ `. A failed call is marked "Error". Input and output are each cut to 4,000 characters at a line break and saved in the chat file.
 
 ## Questions and plans
 

@@ -68,6 +68,28 @@ function ActivityLine({ item }: { item: ActivityItem }) {
   )
 }
 
+// Steps stay folded into one quiet line; who is set for a teammate's steps.
+function Steps({ id, entries, who }: { id: string; entries: ActivityItem[]; who: string | null }) {
+  const [open, setOpen] = useState(false)
+  const list = `steps-${id}`
+  return (
+    <div className={open ? 'card activityCard' : undefined}>
+      <button className="stepsButton" aria-expanded={open} aria-controls={list} onClick={() => setOpen((o) => !o)}>
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+        {who && `${who} · `}
+        {entries.length === 1 ? '1 step' : `${entries.length} steps`}
+      </button>
+      {open && (
+        <ul id={list} className="activityList">
+          {entries.map((entry) => (
+            <ActivityLine key={entry.id} item={entry} />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 const TASK_MARK: Record<TaskStatus, { icon: IconName | null; text: string }> = {
   completed: { icon: 'check', text: 'Done' },
   in_progress: { icon: 'more', text: 'In progress' },
@@ -405,21 +427,8 @@ export function ChatPane(props: Props) {
               )
             }
             if (row.kind === 'activity') {
-              return (
-                <div key={row.id} className="card activityCard">
-                  <div className="cardHead">
-                    <Icon name="spark" size={14} />
-                    <span>
-                      {nameOf(row.botId)} · {row.entries.length === 1 ? '1 step' : `${row.entries.length} steps`}
-                    </span>
-                  </div>
-                  <ul className="activityList">
-                    {row.entries.map((entry) => (
-                      <ActivityLine key={entry.id} item={entry} />
-                    ))}
-                  </ul>
-                </div>
-              )
+              const who = row.botId === bot.id ? null : nameOf(row.botId)
+              return <Steps key={row.id} id={row.id} entries={row.entries} who={who} />
             }
             const item = row.item
             switch (item.kind) {
