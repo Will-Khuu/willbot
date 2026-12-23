@@ -8,6 +8,7 @@ import { TaskEntrySchema } from './tasks'
 export type { Answers, Question } from './questions'
 
 export type BotId = string
+export const MAX_BOTS = 20
 
 export const MODELS = ['haiku', 'sonnet', 'opus'] as const
 export const ModelSchema = z.enum(MODELS).nullable()
@@ -60,7 +61,15 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     phone: z.literal(true).optional(),
     at: z.string(),
   }),
-  z.object({ kind: z.literal('assistant'), id: z.string(), botId: z.string(), text: z.string(), at: z.string() }),
+  z.object({
+    kind: z.literal('assistant'),
+    id: z.string(),
+    botId: z.string(),
+    text: z.string(),
+    // The fixed first message of a marketplace employee, written at hire.
+    welcome: z.literal(true).optional(),
+    at: z.string(),
+  }),
   z.object({
     kind: z.literal('activity'),
     id: z.string(),

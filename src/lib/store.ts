@@ -16,6 +16,7 @@ import {
   ChatSchema,
   EvalFileSchema,
   HandbookFileSchema,
+  MAX_BOTS,
   type Bot,
   type BotId,
   type Chat,
@@ -26,6 +27,8 @@ import {
   type MemoryEntry,
 } from './types'
 import { UsageSchema, type Usage } from './usage'
+
+export { MAX_BOTS }
 
 const BOTS_FILE = dataPath('bots.json')
 const USAGE_FILE = dataPath('usage.json')
@@ -38,7 +41,6 @@ const WatchEntrySchema = z.object({ output: z.string(), hash: z.string().regex(/
 const WatchFileSchema = z.record(z.string(), WatchEntrySchema)
 type WatchEntry = z.infer<typeof WatchEntrySchema>
 const BOT_ID = /^[a-z0-9-]{1,40}$/
-export const MAX_BOTS = 20
 
 type ChatSummary = { last: LastLine | null; lastReplyAt: string | null }
 
