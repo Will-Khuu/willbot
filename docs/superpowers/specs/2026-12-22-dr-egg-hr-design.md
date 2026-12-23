@@ -1,6 +1,6 @@
 # Dr Egg as HR
 
-Date: 2026-12-22. Status: waiting for William's review.
+Date: 2026-12-22. Status: approved by William on 2026-12-22.
 
 ## Goal
 
