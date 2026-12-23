@@ -5,6 +5,7 @@ What people see after will-bot updates itself. Write each line for them, not for
 ## 0.4.0
 
 - Hire premade employees. Click + at the top of the sidebar to see who's available.
+- AMS Marketing drafts emails, posts and event kits for AMS, and has a second reader check each one.
 - Employees now hand unfinished work to each other with everything the next one needs.
 - The job-search employees now follow playbooks, including any you already hired.
 
