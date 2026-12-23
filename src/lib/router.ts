@@ -153,12 +153,6 @@ export function decideRoute(current: Alias | null, choice: RouteChoice, newTask:
   return { taskKind: classification.kind, model: proposed, reason: classification.reason + fable, changed: proposed !== current }
 }
 
-export function routeLine(route: Pick<Route, 'taskKind' | 'model' | 'reason' | 'changed'>): string {
-  const label = MODEL_LABELS[route.model]
-  if (!route.taskKind) return `${label} · ${route.reason}`
-  return `${route.changed ? '' : 'Kept '}${label} · ${route.taskKind}: ${route.reason}`
-}
-
 function oneLine(text: string, max: number): string {
   const t = text.replace(/\s+/g, ' ').trim()
   return t.length > max ? `${t.slice(0, max - 1)}…` : t

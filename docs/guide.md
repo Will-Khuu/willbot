@@ -176,12 +176,12 @@ An employee can run its own tests with `run_my_tests`. A weekly review routine u
 A router employee picks its model for each message from your pstack role table, so one file drives both Claude Code and will-bot.
 
 - **Classifier.** Before a message reaches the session, one small Haiku call sorts it into a task kind: trivial, investigation, feature, refactoring, bug-fix, perf-issue or judgment. It sees the message and the last two chat messages, and runs with no tools, settings or saved session. So routing costs one small Haiku call per message for router employees. The employee shows as working while it routes.
-- **Role table.** Each kind maps to a role line in `~/.claude/pstack-models.md`: feature and refactoring to `feature, refactoring`, bug-fix and perf-issue to their own lines, investigation to `how explorer`, judgment to `judgment and prose`. Trivial always runs on Haiku. The first model in the line picks Opus, Sonnet or Haiku. Fable runs on Opus, since Fable needs credits, and the route line says so. A missing file or line falls back to the installed pstack plugin's `models.json`, then to Opus. The file is read on every message, so edits apply at once.
+- **Role table.** Each kind maps to a role line in `~/.claude/pstack-models.md`: feature and refactoring to `feature, refactoring`, bug-fix and perf-issue to their own lines, investigation to `how explorer`, judgment to `judgment and prose`. Trivial always runs on Haiku. The first model in the line picks Opus, Sonnet or Haiku. Fable runs on Opus, since Fable needs credits, and the saved pick says so. A missing file or line falls back to the installed pstack plugin's `models.json`, then to Opus. The file is read on every message, so edits apply at once.
 - **Sticky.** A harder kind upgrades the model at once. An easier kind downgrades only when the message starts a new task: the last message is over 30 minutes old, or there is none.
-- **Failure.** If the classifier fails or takes over 8 seconds, the model stays as it was and the route line says "Router unavailable". Stop and Take over cancel routing, and the message is not sent.
+- **Failure.** If the classifier fails or takes over 8 seconds, the model stays as it was and the saved pick says "Router unavailable". Stop and Take over cancel routing, and the message is not sent.
 - **Manual pick.** The composer's model menu picks Haiku, Sonnet or Opus for one message, for any employee. It skips the classifier and resets to Auto after sending. Auto means the router for a router employee and the configured model for anyone else.
 
-Each route shows as one muted line under your message, for example "Opus · feature: add a settings page" or "Kept Opus · trivial: mid-task, no downgrade".
+The chat does not show which model was picked. Each pick and its reason are saved in the chat file, as an item of kind `route`.
 
 ## Task list
 

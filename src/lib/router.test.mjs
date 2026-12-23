@@ -11,7 +11,6 @@ import {
   parseModelsJson,
   parseRoleTable,
   resolveModel,
-  routeLine,
 } from './router.ts'
 
 const TABLE_MD = `# pstack model configuration
@@ -94,7 +93,6 @@ test('upgrades any time', () => {
 test('does not downgrade mid-task', () => {
   const r = decideRoute('opus', route('trivial', 'haiku'), false)
   assert.deepEqual(r, { taskKind: 'trivial', model: 'opus', reason: 'mid-task, no downgrade', changed: false })
-  assert.equal(routeLine(r), 'Kept Opus · trivial: mid-task, no downgrade')
 })
 
 test('downgrades when a new task starts', () => {
@@ -110,7 +108,6 @@ test('downgrades when a new task starts', () => {
 test('a manual pick always wins, even downward mid-task', () => {
   const r = decideRoute('opus', { by: 'pick', model: 'haiku' }, false)
   assert.deepEqual(r, { taskKind: null, model: 'haiku', reason: 'You picked this model', changed: true })
-  assert.equal(routeLine(r), 'Haiku · You picked this model')
 })
 
 test('fable in the table runs on opus and says why', () => {
@@ -126,7 +123,6 @@ test('an unavailable router keeps the current model', () => {
     reason: 'Router unavailable, kept Sonnet',
     changed: false,
   })
-  assert.equal(routeLine(decideRoute('sonnet', { by: 'unavailable' }, true)), 'Sonnet · Router unavailable, kept Sonnet')
   assert.equal(decideRoute(null, { by: 'unavailable' }, true).model, 'opus')
 })
 

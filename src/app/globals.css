@@ -1227,21 +1227,16 @@ button.footRow:hover {
   font-weight: 600;
 }
 
-.routeLine,
-.routineDivider {
-  margin: var(--space-1) 0;
-  font-size: var(--text-sm);
-  color: var(--muted);
-  text-align: center;
-}
-
 .routineDivider {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--text-sm);
   font-weight: 600;
+  color: var(--muted);
+  text-align: center;
 }
 
 .errorCard {

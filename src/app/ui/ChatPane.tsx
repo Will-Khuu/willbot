@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { dividerTime, needsDivider } from '@/lib/chatlog'
 import { isImageMime, type Attachment } from '@/lib/context'
-import { routeLine } from '@/lib/router'
 import { taskCounts, type TaskStatus } from '@/lib/tasks'
 import type { ActivityItem, Answers, ApprovalItem, BotView, ChatItem, Effort, Model, ModelCatalog, QuestionItem, TasksItem } from '@/lib/types'
 import { attachmentUrl } from './api'
@@ -15,7 +14,7 @@ import { FileCard } from './FileCard'
 import { Icon, type IconName } from './icons'
 
 type Row =
-  | { kind: 'item'; item: Exclude<ChatItem, { kind: 'activity' | 'tasks' }> }
+  | { kind: 'item'; item: Exclude<ChatItem, { kind: 'activity' | 'tasks' | 'route' }> }
   | { kind: 'activity'; id: string; botId: string; entries: ActivityItem[] }
   | { kind: 'divider'; id: string; at: string }
 
@@ -23,7 +22,7 @@ function toRows(items: ChatItem[]): Row[] {
   const rows: Row[] = []
   let prevAt: string | null = null
   for (const item of items) {
-    if (item.kind === 'tasks') continue
+    if (item.kind === 'tasks' || item.kind === 'route') continue
     if (needsDivider(prevAt, item.at)) rows.push({ kind: 'divider', id: `divider-${item.id}`, at: item.at })
     prevAt = item.at
     const last = rows.at(-1)
@@ -476,12 +475,6 @@ export function ChatPane(props: Props) {
                     who={nameOf(item.botId)}
                     onAnswer={(answers) => props.onAnswer(item.id, answers)}
                   />
-                )
-              case 'route':
-                return (
-                  <div key={item.id} className="routeLine">
-                    {routeLine(item)}
-                  </div>
                 )
               case 'routine':
                 return (
