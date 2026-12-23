@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CREATE_ROUTINE, DELETE_ROUTINE, guardToolCall, HIRE, LIST_ROUTINES, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SESSION_SCHEDULER_REASON, UPDATE_ROUTINE } from './guard.ts'
+import { loadLib } from './testing.mjs'
+
+const { CREATE_ROUTINE, DELETE_ROUTINE, guardToolCall, LIST_ROUTINES, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SESSION_SCHEDULER_REASON, UPDATE_ROUTINE } = await loadLib('guard.ts')
+const { HR_TOOLS } = await loadLib('hr.ts')
 
 const employees = {
-  chief: { name: 'Chief of Staff', paused: false, hire: true },
-  research: { name: 'Research Bot', paused: false, hire: false },
-  builder: { name: 'Builder Bot', paused: true, hire: false },
+  chief: { name: 'Chief of Staff', paused: false },
+  research: { name: 'Research Bot', paused: false },
+  builder: { name: 'Builder Bot', paused: true },
 }
 const lookup = (id) => employees[id] ?? null
 const team = new Set(['research', 'builder', 'gone'])
@@ -63,20 +66,6 @@ test('only the session owner may message a teammate, never a subagent', () => {
   assert.equal(guardToolCall(call({ toolName: LIST_TEAMMATES, agentId: 'a1', agentType: 'research' }), lookup), null)
 })
 
-test('only the session owner may hire, never a subagent', () => {
-  assert.equal(guardToolCall(call({ toolName: HIRE }), lookup), null)
-  assert.match(guardToolCall(call({ toolName: HIRE, agentId: 'a1', agentType: 'general-purpose' }), lookup), /not a subagent/)
-  assert.match(guardToolCall(call({ toolName: HIRE, agentId: 'a1', agentType: 'research' }), lookup), /not a subagent/)
-})
-
-test('hire reads the switch on every call', () => {
-  const live = { ...employees, chief: { ...employees.chief } }
-  const liveLookup = (id) => live[id] ?? null
-  assert.equal(guardToolCall(call({ toolName: HIRE }), liveLookup), null)
-  live.chief.hire = false
-  assert.match(guardToolCall(call({ toolName: HIRE }), liveLookup), /turned off/)
-})
-
 test("Claude Code's session schedulers are redirected to routines for every employee", () => {
   for (const toolName of ['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup']) {
     assert.equal(guardToolCall(call({ toolName }), lookup), SESSION_SCHEDULER_REASON, toolName)
@@ -99,4 +88,25 @@ test('routine tools are for the session owner, never a subagent', () => {
 test('a paused or deleted employee cannot manage routines', () => {
   assert.match(guardToolCall(call({ ownerId: 'builder', team: new Set(), toolName: CREATE_ROUTINE }), lookup), /paused/)
   assert.match(guardToolCall(call({ ownerId: 'nobody', team: new Set(), toolName: CREATE_ROUTINE }), lookup), /deleted/)
+})
+
+const hrCall = (toolName, input = {}, over = {}) => guardToolCall(call({ ownerId: 'egg', team: new Set(), toolName, input, ...over }), (id) => (id === 'egg' ? { name: 'Dr Egg', paused: false } : null))
+
+test('Dr Egg can look, ask and remember', () => {
+  for (const toolName of [...HR_TOOLS, 'mcp__willbot__team_health', REMEMBER, CREATE_ROUTINE, 'mcp__claude_ai_Gmail__search']) {
+    assert.equal(hrCall(toolName), null, toolName)
+  }
+})
+
+test('Dr Egg cannot run, write, delegate, message a teammate or drive a browser', () => {
+  const refused = ['Bash', 'PowerShell', 'Monitor', 'Workflow', 'Write', 'Edit', 'NotebookEdit', 'Agent', 'Task', 'SendMessage', 'SomeFutureTool',
+    MESSAGE_TEAMMATE, 'mcp__playwright__browser_navigate', 'mcp__filesystem__write_file']
+  for (const toolName of refused) assert.match(hrCall(toolName), /only watches/, toolName)
+  assert.match(hrCall('Bash', {}, { agentId: 'a1', agentType: 'Explore' }), /only watches/)
+})
+
+test('Dr Egg cannot set a precheck, which is a shell command', () => {
+  assert.match(hrCall(CREATE_ROUTINE, { precheck: { command: 'rm x' } }), /precheck/)
+  assert.match(hrCall(UPDATE_ROUTINE, { precheck: { command: 'rm x' } }), /precheck/)
+  assert.equal(hrCall(UPDATE_ROUTINE, { precheck: null }), null)
 })

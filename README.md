@@ -32,7 +32,7 @@ will-bot is a chat app on your Mac or Windows computer for a small team of AI em
 
 | 1. Hire | 2. Hand out work | 3. Step away |
 | --- | --- | --- |
-| Dr Egg designs a new employee with a name, job and model, and you approve the hire. | Message an employee or the Chief. They work in real Claude Code sessions, in their own folders. | Routines keep running. Approvals and questions reach your phone, and employees text you when you ask. |
+| Click **+** and pick a ready-made employee from the marketplace. | Message an employee or the Chief. They work in real Claude Code sessions, in their own folders. | Routines keep running. Approvals and questions reach your phone, and employees text you when you ask. |
 
 <br/>
 
@@ -60,8 +60,8 @@ Each one is a long-lived Claude Code session with its own job, memory, folder an
 Hands tasks to the right teammate and gives you short summaries.
 </td>
 <td align="center" width="33%">
-<h3>🥚 Hiring</h3>
-Hire premade employees from the marketplace, or have Dr Egg design one.
+<h3>🥚 HR</h3>
+Dr Egg checks on the team every week and tells you what needs fixing.
 </td>
 </tr>
 <tr>
@@ -103,7 +103,7 @@ Premade employees with their own playbooks, starting with a job-search team.
 | ❌ You juggle several terminal sessions and lose track of who's doing what. | ✅ One roster shows each employee, what it's working on and what it needs from you. |
 | ❌ An agent waits on an approval while you're out, and the task stalls. | ✅ The card reaches your phone after 3 minutes away, and one tap unblocks it. |
 | ❌ Scheduled agents burn your plan checking for work that isn't there. | ✅ A precheck skips the run without starting a session. |
-| ❌ Every new agent needs a prompt written from scratch. | ✅ Hire a ready-made employee from the marketplace, or have Dr Egg write the job. |
+| ❌ Every new agent needs a prompt written from scratch. | ✅ Hire a ready-made employee from the marketplace, playbooks included. |
 | ❌ You can't tell why an automation didn't run. | ✅ Each routine keeps its last 20 runs, with the reason for every skip. |
 
 <br/>
@@ -113,7 +113,7 @@ Premade employees with their own playbooks, starting with a job-search team.
 | | |
 | --- | --- |
 | **Real Claude Code underneath.** | Employees get Claude Code's own prompt, your settings, plugins, skills, connectors and permission mode, exactly as `claude` would. |
-| **You stay in charge.** | Take over any employee at any moment. Hires, risky tool calls and unattended commands all wait for your approval. |
+| **You stay in charge.** | Take over any employee at any moment. Risky tool calls and unattended commands wait for your approval. |
 | **Quiet by default.** | Your phone gets decisions while you're away, answers to phone texts, and texts you or a routine requested. |
 | **Your plan, your computer.** | It uses your Claude plan login, refuses to run on API keys by accident, and binds to 127.0.0.1. |
 
@@ -209,7 +209,7 @@ Open **Phone (Telegram)** at the bottom of the roster. Create a bot with @BotFat
 **A:** Routines run while will-bot is running and your computer is awake. A run missed during sleep happens once when it wakes.
 
 **Q: What can an employee do without asking me?**<br/>
-**A:** Whatever your Claude Code permission mode allows. Hires, and commands a routine will run on its own, always show an approval card.
+**A:** Whatever your Claude Code permission mode allows. Commands a routine will run on its own always show an approval card.
 
 **Q: Is my data sent anywhere?**<br/>
 **A:** Chats, memory and settings stay as plain files on your computer, in `will-bot-data` in your home folder. Model calls go to Claude, as in any Claude Code session. With Telegram on, cards go through Telegram, and by default only their one-line summary.

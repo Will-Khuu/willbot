@@ -56,7 +56,6 @@ export const api = {
       model?: Model
       browser?: boolean
       router?: boolean
-      hire?: boolean
       pinned?: boolean
     },
   ) =>

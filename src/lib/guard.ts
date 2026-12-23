@@ -1,8 +1,8 @@
+import { hrDenies, isHr } from './hr'
 import type { BotId } from './types'
 
 export const REMEMBER = 'mcp__willbot__remember'
 export const SEARCH_HISTORY = 'mcp__willbot__search_history'
-export const HIRE = 'mcp__willbot__hire'
 export const LIST_TEAMMATES = 'mcp__willbot__list_teammates'
 export const MESSAGE_TEAMMATE = 'mcp__willbot__message_teammate'
 export const MESSAGE_PHONE = 'mcp__willbot__message_phone'
@@ -22,7 +22,7 @@ const SESSION_SCHEDULERS: ReadonlySet<string> = new Set(['CronCreate', 'CronDele
 export const SESSION_SCHEDULER_REASON =
   'will-bot closes idle sessions, so session schedules are lost. Use will-bot routines instead: mcp__willbot__create_routine / list_routines / update_routine / delete_routine.'
 
-export type Employee = { name: string; paused: boolean; hire: boolean }
+export type Employee = { name: string; paused: boolean }
 export type ToolCall = {
   // The employee whose session this is.
   ownerId: BotId
@@ -65,7 +65,10 @@ export function guardToolCall(call: ToolCall, lookup: (id: BotId) => Employee | 
     }
   }
   if (SESSION_SCHEDULERS.has(call.toolName)) return SESSION_SCHEDULER_REASON
-  // A subagent works from whatever it read, so it may not write memory, hire,
+  // His subagents too, whatever started them.
+  const hrBlocked = isHr({ id: call.ownerId }) ? hrDenies(call.toolName, call.input) : null
+  if (hrBlocked) return hrBlocked
+  // A subagent works from whatever it read, so it may not write memory,
   // message teammates, or set up unattended runs.
   if (call.toolName === REMEMBER && call.agentId) return 'Only the employee the user is talking to can remember, not a subagent.'
   if (call.toolName === MESSAGE_TEAMMATE && call.agentId) {
@@ -79,10 +82,6 @@ export function guardToolCall(call: ToolCall, lookup: (id: BotId) => Employee | 
   }
   if (ROUTINE_TOOLS.has(call.toolName) && call.agentId) {
     return 'Only the employee the user is talking to can manage routines, not a subagent.'
-  }
-  if (call.toolName === HIRE) {
-    if (call.agentId) return 'Only the employee the user is talking to can hire, not a subagent.'
-    if (!lookup(call.ownerId)?.hire) return 'Hiring is turned off for this employee.'
   }
   return null
 }

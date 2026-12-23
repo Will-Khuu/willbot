@@ -42,20 +42,20 @@ Design principle: employees work exactly like a Claude Code session. will-bot's 
 
 ## 6. Core concepts
 
-- **Employee.** `{ id, name, job, folder, extraFolders, model, router, browser, hire, paused, builtin }` in `data/bots.json`.
+- **Employee.** `{ id, name, job, folder, extraFolders, model, router, browser, paused, builtin }` in `data/bots.json`.
 - **Session.** One live Claude Code session per employee, held open while in use and closed after 15 minutes idle. It uses Claude Code's own system prompt plus an employee block (name, job, memory, team), and the user's settings, plugins and connectors. Conversations resume across restarts.
 - **Memory.** `data/memory/<id>.md`, one dated line per entry, editable in the UI. The employee adds to it with a `remember` tool.
 - **Chat.** `data/chats/<id>.json`: messages, activity, cards and the session id.
 - **Routine.** A saved message sent to an employee on a schedule, in `data/routines.json`.
 - **Chief of Staff.** A built-in employee whose teammates are available to it as subagents.
-- **Dr Egg.** A built-in employee that designs and hires new employees, each hire confirmed by the user.
+- **Dr Egg.** A built-in employee that watches the other employees' health and suggests fixes. He can't change anyone.
 
 ## 7. Starter employees
 
 1. **Chief of Staff** coordinates the others and gives short summaries.
 2. **Research Bot** researches on the web and writes briefs with sources.
 3. **Builder Bot** does coding work. It is the user's pstack employee, with the browser and model router on.
-4. **Dr Egg** asks a few preference questions, then proposes new employees for the user to approve.
+4. The user hires a premade employee from the marketplace. **Dr Egg** checks on the team every week and reports problems.
 
 The team is capped at 20 employees.
 
@@ -134,7 +134,7 @@ The team is capped at 20 employees.
 Employees run with the user's Claude Code permissions and settings, exactly like a Claude Code session. will-bot adds only what its own features need:
 
 - **Take over and delete** block a paused or removed employee's tool calls immediately.
-- **will-bot's own tools.** `remember`, `hire` and the routine tools are refused for subagents, so content an employee reads cannot use them through a helper agent. Every hire needs the user's approval on a card.
+- **will-bot's own tools.** `remember` and the routine tools are refused for subagents, so content an employee reads cannot use them through a helper agent.
 - **Billing guard,** as in section 4.
 - **Localhost only.** The server binds to 127.0.0.1. It refuses requests with a foreign Host or Origin, and cross-site requests via Sec-Fetch-Site. Writes must be JSON.
 - **Untrusted text.** Employee names cannot inject into the folder picker's AppleScript. Plan cards read only Claude Code's plans folder. Card bodies are capped at 8 KB.

@@ -26,16 +26,17 @@ import { isImageMime, promptText, type Attachment } from './context'
 import { contextTokens, outgrown } from './contextSize'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
-import { actorOf, guardToolCall, HIRE, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
+import { actorOf, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { handbookPrompt } from './handbook'
+import { reportText } from './health'
+import { teamHealth } from './healthData'
+import { HR_PROMPT, HR_TOOLS, isHr, TEAM_HEALTH } from './hr'
 import { itemTools, ITEM_ACTIVITY } from './itemTools'
 import { plansDir, readFileInside } from './folders'
 import { notify } from './notify'
 import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
-import { BotNameSchema } from './names'
 import { parseQuestions } from './questions'
 import { abortSignalOf, ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools'
-import { scheduleWords } from './routines'
 import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, type Alias, type Route } from './router'
 import {
   AsyncQueue,
@@ -54,10 +55,9 @@ import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
   appendAboutMe, appendMemory, ensureFolder, getBot, listBots,
-  MAX_BOTS, resetWatchFires, readChat, readHandbook, readMemory, setSessionId, upsertChatItem,
+  resetWatchFires, readChat, readHandbook, readMemory, setSessionId, upsertChatItem,
 } from './store'
-import { HireError, hireEmployee, type HireInput } from './hire'
-import { entryOf, listCatalog } from './marketplace'
+import { entryOf } from './marketplace'
 import { playbookReminder, sessionPlugins } from './pluginOptions'
 import { botFolders, findAttachments } from './workspace'
 import { MODELS, type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
@@ -104,7 +104,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
     '',
     ...handbookPrompt(readHandbook(), 'the user'),
     ...QUALITY_BAR,
-    ...PLUGIN_RULE,
+    ...(isHr(bot) ? [HR_PROMPT] : PLUGIN_RULE),
   ]
   if (opts.canRemember) {
     lines.push(
@@ -114,17 +114,10 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
       `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
       "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
-      `You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
-      'When you pass unfinished work to another employee, use the employee-kit:handoff skill to write the message. A quick question needs only a plain message.',
+      ...(isHr(bot) ? [] : [`You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
+        'When you pass unfinished work to another employee, use the employee-kit:handoff skill to write the message. A quick question needs only a plain message.']),
       `Use the ${MESSAGE_PHONE} tool when the user asks to be texted, when a routine says to, `
         + 'or to answer a message the user sent from their phone. Never use it for unrequested progress updates.',
-    )
-  }
-  if (opts.canRemember && bot.hire) {
-    lines.push(
-      `You can add employees to will-bot with the ${HIRE} tool, up to ${MAX_BOTS} in all. Ask the user what they want before hiring, with AskUserQuestion when there are choices. The user confirms every hire.`,
-      `Current employees (${ROSTER_NOTE}):`,
-      rosterData(listBots().filter((b) => b.id !== bot.id)),
     )
   }
   if (opts.team?.length) {
@@ -161,68 +154,8 @@ function text(t: string) {
   return { content: [{ type: 'text' as const, text: t }] }
 }
 
-function hireCard(h: HireInput) {
-  const onOff = (v: boolean) => (v ? 'on' : 'off')
-  return [
-    `Name: ${h.name}`,
-    `Job: ${h.job}`,
-    `Model: ${h.model ?? 'your Claude Code default'}`,
-    `Browser: ${onOff(h.browser)}`,
-    `Router: ${onOff(h.router)}`,
-    ...(h.entry ? [
-      `From the marketplace: ${h.entry.name}`,
-      ...h.entry.routines.map((routine) => `Routine: ${routine.name} · ${scheduleWords(routine.schedule)} · off`),
-    ] : []),
-  ].join('\n')
-}
-
 // Handlers ask directly because auto mode's classifier may answer a permission-layer 'ask' itself.
 function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfirm) {
-  const hire = tool(
-    'hire',
-    'Add a new employee to will-bot. The user confirms it first; then it appears in the roster with its own session, memory and working folder.',
-    {
-      template: z.string().optional().describe(`Marketplace employee supplying name, job, settings, playbooks and routines, which start off: ${listCatalog().filter((e) => e.listed).map((e) => `${e.id} (${e.name})`).join(', ')}.`),
-      name: BotNameSchema.optional().describe('Short display name, for example "Inbox Bot". Required unless a template supplies it.'),
-      job: z.string().trim().min(1).max(500).optional().describe('One or two plain sentences: what the employee does and how. Required unless a template supplies it.'),
-      model: z.enum(MODELS).nullable().default(null).describe('null uses the user\'s Claude Code model.'),
-      browser: z.boolean().optional().describe('Give it a headless Playwright browser. Defaults to the template setting, or false.'),
-      router: z.boolean().optional().describe('Pick its model per task from the pstack table. Defaults to true; set false only when the user wants one fixed model.'),
-    },
-    async (input, extra) => {
-      const failed = (message: string) => ({ ...text(message), isError: true })
-      const entry = input.template ? (listCatalog().find((e) => e.id === input.template && e.listed) ?? null) : null
-      if (input.template && !entry) return failed(`No marketplace employee has the id ${JSON.stringify(input.template)}.`)
-      const name = input.name ?? entry?.name
-      const job = input.job ?? entry?.job
-      if (!name || !job) return failed('Provide a name and job, or choose a template to supply them.')
-      const h: HireInput = {
-        name,
-        job,
-        model: input.model ?? entry?.settings.model ?? null,
-        browser: input.browser ?? entry?.settings.browser ?? false,
-        router: input.router ?? entry?.settings.router ?? true,
-        entry,
-      }
-      const decision = await confirm({
-        action: `${bot.name} wants to hire ${h.name}`,
-        detail: null,
-        body: hireCard(h),
-      }, abortSignalOf(extra) ?? new AbortController().signal)
-      if (decision.behavior !== 'allow') return failed(decision.message)
-      try {
-        const { bot: created, relinked } = hireEmployee(h)
-        for (const id of relinked) markStale(id)
-        markChiefStale()
-        if (entry?.routines.length) publish(created.id, { type: 'routines' })
-        const routines = entry?.routines.map((r) => r.name).join(', ')
-        return text(`Hired ${created.name} (id ${created.id}).${routines ? `\nRoutines added (off): ${routines}.` : ''}`)
-      } catch (e) {
-        if (e instanceof HireError) return failed(e.message)
-        throw e
-      }
-    },
-  )
   return createSdkMcpServer({
     name: 'willbot',
     version: '0.1.0',
@@ -254,7 +187,7 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
           return text(local.length ? JSON.stringify(local, null, 2) : `No messages contain all of: ${query}`)
         },
       ),
-      ...(bot.hire ? [hire] : []),
+      ...(isHr(bot) ? [teamHealthTool] : []),
       ...teammateTools(bot),
       ...routineTools(bot, managed, confirm),
       ...itemTools(bot),
@@ -263,6 +196,14 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
   })
 }
 
+const teamHealthTool = tool(
+  'team_health',
+  "Check every other employee now: failing or skipped routines, errors, unanswered cards, test scores, corrections, accounts, missing plugins and folders, and who hasn't been used. Read-only. Returns each problem with a suggested fix, and what couldn't be checked. No findings means everyone is fine.",
+  {},
+  async () => text(reportText(await teamHealth())),
+  { annotations: { readOnlyHint: true } },
+)
+
 function teammateTools(bot: Bot) {
   const fail = (t: string) => ({ ...text(t), isError: true })
   return [
@@ -270,7 +211,7 @@ function teammateTools(bot: Bot) {
       const others = listBots().filter((b) => b.id !== bot.id)
       return text(JSON.stringify(others.map((b) => ({ id: b.id, name: b.name, job: b.job, paused: b.paused })), null, 2))
     }),
-    tool(
+    ...(isHr(bot) ? [] : [tool(
       'message_teammate',
       "Send a message to another will-bot employee. It lands in their own chat and they work on it in their own session. Their reply arrives later as a new message to you; don't wait for it.",
       {
@@ -295,7 +236,7 @@ function teammateTools(bot: Bot) {
         sendMessage(mate, message, [], null, { from: bot.id })
         return text(`Delivered to ${mate.name}'s chat. Their reply will arrive as a new message later; don't wait for it.`)
       },
-    ),
+    )]),
     tool(
       'message_phone',
       'Send the user a full reply on their phone through Telegram. Use it when the user asks to be texted, '
@@ -384,9 +325,9 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   ExitPlanMode: () => 'Shared a plan',
   [REMEMBER]: (i) => `${i.about_user === true ? 'Added to handbook' : 'Remembered'}: ${short(str(i, 'note'), 60)}`,
   [SEARCH_HISTORY]: (i) => `Searched past chat for "${short(str(i, 'query'), 40)}"`,
-  [HIRE]: (i) => `Asked to hire ${short(str(i, 'name'), 40)}`,
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,
   [LIST_TEAMMATES]: () => 'Listed teammates',
+  [TEAM_HEALTH]: () => 'Checked the team',
   [MESSAGE_PHONE]: (i) => `Messaged your phone: ${short(str(i, 'text'), 60)}`,
   mcp__willbot__log_correction: (i) => `Logged a correction: ${short(str(i, 'wanted'), 60)}`,
   mcp__willbot__run_my_tests: () => 'Ran its saved tests',
@@ -486,7 +427,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   const names = new Map(all.map((b) => [b.id, b.name]))
   const nameOf = (id: string) => names.get(id) ?? id
   const teamBots = bot.builtin === 'chief' ? all.filter((b) => b.id !== bot.id && !b.paused) : []
-  const { delegates, messaged } = splitTeam(teamBots, (b) => entryOf(b) !== null)
+  const { delegates, messaged } = splitTeam(teamBots, (b) => entryOf(b) !== null || isHr(b))
   // Who can work inside this session, for the guard and for attributing subagents.
   const team = new Set(delegates.map((b) => b.id))
   // The Chief still manages routines for the whole team.
@@ -555,12 +496,12 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     if (reason) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
     }
-    // The hire tool shows its own card; a second one from Claude Code would ask
-    // twice. Routines need no card: the user asks employees to automate things.
+    // Routines need no card: the user asks employees to automate things.
     // Teammate messages need none either; the hop limit bounds them. Nor does a
     // message to the user's own phone, which they asked for.
-    const noCard = call.toolName === HIRE || ROUTINE_TOOLS.has(call.toolName) || ITEM_TOOLS.has(call.toolName)
+    const noCard = ROUTINE_TOOLS.has(call.toolName) || ITEM_TOOLS.has(call.toolName)
       || call.toolName === MESSAGE_TEAMMATE || call.toolName === MESSAGE_PHONE || call.toolName === LIST_TEAMMATES
+      || call.toolName === TEAM_HEALTH
     if (noCard) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
     }
@@ -667,7 +608,8 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     additionalDirectories,
     resume: (start === 'resume' && chat.sessionId) || undefined,
     model: model ?? bot.model ?? undefined,
-    mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser ? { playwright: playwright(cwd) } : {}) },
+    mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser && !isHr(bot) ? { playwright: playwright(cwd) } : {}) },
+    ...(isHr(bot) ? { tools: HR_TOOLS } : {}),
     agents: delegates.length ? agentDefinitions(delegates) : undefined,
     hooks: { ...playbookReminder(bot), PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }] },
     canUseTool,
