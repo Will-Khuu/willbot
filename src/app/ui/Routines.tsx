@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
-  EVERY_HOURS, OUTCOME_TEXT, PrecheckSchema, WATCH_CAP_REASON, dayWord, runWords, scheduleWords,
+  EVERY_HOURS, OUTCOME_TEXT, PrecheckSchema, WATCH_CAP_REASON, dayWord, keepsAwake, runWords, scheduleWords,
   type Precheck, type Routine, type RoutineRun, type Schedule,
 } from '@/lib/routines'
 import type { BotView } from '@/lib/types'
@@ -23,7 +23,7 @@ function nextText(r: Routine): string | null {
 }
 
 function hasPrecheckDetail(run: RoutineRun): boolean {
-  const precheckOutcome = run.outcome === 'skipped_precheck' || run.outcome === 'precheck_failed'
+  const precheckOutcome = run.outcome === 'skipped_precheck' || run.outcome === 'precheck_failed' || run.outcome === 'check_incomplete'
   return precheckOutcome && run.detail !== null
 }
 
@@ -192,6 +192,7 @@ function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineIn
         onChange={(e) => set('prompt', e.target.value)}
       />
       {fieldError('prompt')}
+      {!props.routine?.check && <>
       <label className="fieldLabel" htmlFor={`${id}-precheck`}>
         Only run if this command succeeds (optional)
       </label>
@@ -222,6 +223,7 @@ function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineIn
           onChange={(e) => set('mode', e.target.checked ? 'watch' : 'gate')}
         />
       </label>
+      </>}
       <label className="fieldLabel" htmlFor={`${id}-kind`}>
         Repeats
       </label>
@@ -306,7 +308,7 @@ function RoutineForm(props: { routine: Routine | null; onSave: (input: RoutineIn
 export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
   const [routines, setRoutines] = useState<RoutineWithRuns[] | null>(null)
   const [keepingAwake, setKeepingAwake] = useState(false)
-  const showKeepAwake = keepingAwake && routines?.some((routine) => routine.enabled)
+  const showKeepAwake = keepingAwake && routines && keepsAwake(routines)
   // 'new' for the add form, a routine id while editing it.
   const [editing, setEditing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -399,7 +401,8 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                   <span className="routineText">
                     <span className="routineName">{r.name}</span>
                     <span className="routineWhen">{r.enabled ? scheduleWords(r.schedule) : 'Paused'}</span>
-                    {r.precheck && (
+                    {r.check && <span className="routineNext">Only if something is wrong with the team</span>}
+                    {!r.check && r.precheck && (
                       <span className="routineNext routineCommand routinePrecheck" title={r.precheck.command}>
                         {r.precheck.mode === 'watch' ? 'Watching: ' : 'Only if: '}{r.precheck.command}
                       </span>

@@ -75,7 +75,7 @@ const hooks = registerHooks({
       if (specifier === './agent') source = `export const save = () => {}; export const sendMessage = (bot, text) => globalThis.__itemTest.delivered.push({ botId: bot.id, text })`
       if (specifier === './env') source = 'export const billingOverride = async () => null'
     }
-    if (specifier === '@anthropic-ai/claude-agent-sdk') source = 'export const tool = (...args) => args; export const resolveSettings = async () => ({ effective: {}, sources: [] })'
+    if (specifier === '@anthropic-ai/claude-agent-sdk') source = 'export const query = () => {}; export const tool = (...args) => args; export const resolveSettings = async () => ({ effective: {}, sources: [] })'
     if (source) return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true }
     if (specifier.startsWith('@/lib/')) return nextResolve(new URL(specifier.slice(6) + '.ts', sourceDir).href, context)
     const local = context.parentURL?.startsWith(sourceDir) && specifier.startsWith('./') && !path.extname(specifier)
@@ -84,6 +84,7 @@ const hooks = registerHooks({
 })
 process.chdir(root)
 const store = await import('./store.ts')
+store.markMigrated('hr', now)
 const scheduler = await import('./scheduler.ts')
 const runtime = await import('./runtime.ts')
 const { itemTools, ITEM_ACTIVITY } = await import('./itemTools.ts')

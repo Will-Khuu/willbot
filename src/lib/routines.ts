@@ -55,6 +55,7 @@ export type RoutinePatch = z.infer<typeof RoutinePatchSchema>
 export const OUTCOMES = [
   'ran', 'skipped_paused', 'skipped_limit', 'skipped_busy', 'skipped_billing', 'skipped_precheck',
   'precheck_failed', 'skipped_unchanged', 'skipped_decision', 'missed',
+  'all_well', 'check_incomplete',
 ] as const
 export type Outcome = (typeof OUTCOMES)[number]
 
@@ -79,6 +80,9 @@ export const RoutineSchema = z.object({
   prompt: z.string(),
   schedule: ScheduleSchema,
   precheck: PrecheckSchema.nullable().default(null),
+  // A check will-bot runs itself first. Only what it finds is sent. Set by
+  // will-bot alone, so it is in neither the input nor the patch.
+  check: z.literal('team-health').nullable().default(null),
   watchFires: z.number().int().min(0).default(0),
   enabled: z.boolean(),
   createdAt: z.string(),
@@ -208,6 +212,11 @@ export function soonest(routines: Routine[]): Routine | null {
   return best
 }
 
+// A built-in check can run late, so it alone doesn't keep the computer awake.
+export function keepsAwake(routines: readonly Routine[]): boolean {
+  return routines.some((r) => r.enabled && !r.check)
+}
+
 export function due(routines: Routine[], now: Date): Routine[] {
   return routines.filter((r) => r.enabled && r.nextRunAt !== null && Date.parse(r.nextRunAt) <= now.getTime())
 }
@@ -280,6 +289,8 @@ export const OUTCOME_TEXT: Record<Exclude<Outcome, 'ran'>, string> = {
   skipped_unchanged: 'Skipped: nothing new since the last check',
   // Kept for routines recorded before late runs started catching up.
   missed: 'Missed while will-bot was closed',
+  all_well: 'All well: nothing to report',
+  check_incomplete: "Nothing to report, but part of the check couldn't run",
 }
 
 export function newRoutine(id: string, botId: string, input: RoutineInput, now: Date, enabled = true): Routine {
@@ -290,6 +301,7 @@ export function newRoutine(id: string, botId: string, input: RoutineInput, now: 
     prompt: input.prompt,
     schedule: input.schedule,
     precheck: input.precheck,
+    check: null,
     watchFires: 0,
     enabled,
     createdAt: now.toISOString(),

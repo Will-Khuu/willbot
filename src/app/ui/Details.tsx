@@ -1,5 +1,6 @@
 'use client'
 
+import { isHr } from '@/lib/hr'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { MODELS, type BotView, type Capabilities, type MemoryEntry, type Model } from '@/lib/types'
 import { MODEL_LABELS } from '@/lib/router'
@@ -164,7 +165,7 @@ export function Details(props: Props) {
   }
 
   const names = caps && !('error' in caps) ? caps.models : {}
-  const tools = caps && [...setupChips(caps, bot.id), ...(bot.browser ? ['Browser'] : []), 'Memory']
+  const tools = caps && [...setupChips(caps, bot.id), ...(bot.browser && !isHr(bot) ? ['Browser'] : []), 'Memory']
 
   return (
     <aside id="details" className={`panel${open ? ' open' : ''}`} aria-label={`${bot.name} details`} hidden={!open}>
@@ -340,10 +341,12 @@ export function Details(props: Props) {
               <span>Pick the model per task (pstack table)</span>
               <input type="checkbox" role="switch" checked={bot.router} onChange={(e) => void props.onSaveRouter(e.target.checked)} />
             </label>
-            <label className="toggle">
-              <span>Browser (Playwright, headless)</span>
-              <input type="checkbox" role="switch" checked={bot.browser} onChange={(e) => void props.onSaveBrowser(e.target.checked)} />
-            </label>
+            {!isHr(bot) && (
+              <label className="toggle">
+                <span>Browser (Playwright, headless)</span>
+                <input type="checkbox" role="switch" checked={bot.browser} onChange={(e) => void props.onSaveBrowser(e.target.checked)} />
+              </label>
+            )}
           </div>
         </section>
 

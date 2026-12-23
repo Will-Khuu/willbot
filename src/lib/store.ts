@@ -11,7 +11,7 @@ import { addVersion, currentHandbook, restoreVersion } from './handbook'
 import { EMPTY_EVAL_FILE } from './evals'
 import { EGG_JOB, HR_ID } from './hr'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
-import { appendRun, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
+import { appendRun, keepsAwake, newRoutine, patchRoutine, RoutinesFileSchema, RunHistoryFileSchema, type Routine, type RoutineInput, type RoutinePatch, type RoutineRun } from './routines'
 import {
   BotsFileSchema,
   ChatSchema,
@@ -37,6 +37,7 @@ const ITEMS_FILE = dataPath('items.json')
 const ROUTINES_FILE = dataPath('routines.json')
 const RUN_HISTORY_FILE = dataPath('routine-runs.json')
 const WATCH_FILE = dataPath('routine-watch.json')
+const MIGRATIONS_FILE = dataPath('migrations.json')
 const HANDBOOK_FILE = dataPath('handbook.json')
 const WatchEntrySchema = z.object({ output: z.string(), hash: z.string().regex(/^[a-f0-9]{64}$/), at: z.string() })
 const WatchFileSchema = z.record(z.string(), WatchEntrySchema)
@@ -113,6 +114,25 @@ export function listBots(): Bot[] {
     browser: b.browser ?? b.id === 'builder',
     router: b.router ?? true,
   }))
+}
+
+// False until the first start creates the starter employees.
+export function hasTeam(): boolean {
+  return fs.existsSync(BOTS_FILE)
+}
+
+// One-time changes to existing data, by name and when they finished.
+function readMigrations(): Record<string, string> {
+  const raw = readText(MIGRATIONS_FILE)
+  return raw === null ? {} : z.record(z.string(), z.string()).parse(JSON.parse(raw))
+}
+
+export function isMigrated(name: string): boolean {
+  return Object.hasOwn(readMigrations(), name)
+}
+
+export function markMigrated(name: string, now: Date): void {
+  writeAtomic(MIGRATIONS_FILE, JSON.stringify({ ...readMigrations(), [name]: now.toISOString() }, null, 2) + '\n')
 }
 
 function saveBots(bots: Bot[]): void {
@@ -326,7 +346,7 @@ export function readRoutines(): Routine[] {
 
 export function saveRoutines(routines: Routine[]): void {
   writeAtomic(ROUTINES_FILE, JSON.stringify(routines, null, 2) + '\n')
-  const wanted = holdSchedulerLock() && routines.some((routine) => routine.enabled)
+  const wanted = holdSchedulerLock() && keepsAwake(routines)
   syncKeepAwake(wanted)
 }
 

@@ -14,6 +14,7 @@ const {
   appendRun,
   dayWord,
   describe,
+  keepsAwake,
   scheduleWords,
   due,
   mayManage,
@@ -598,6 +599,7 @@ process.chdir(dataRoot)
 let store, scheduler, runtime, initialSession, routineTools, needsPrecheckApproval, realRunPrecheck
 try {
   store = await import('./store.ts')
+  store.markMigrated('hr', new Date())
   scheduler = await import('./scheduler.ts')
   runtime = (await import('./runtime.ts')).rt
   const { keepAwakeDeps } = await import('./keepAwake.ts')
@@ -1680,4 +1682,92 @@ test('scheduler keeps awake only with an enabled routine and the scheduler lock'
     store.saveRoutines(previous)
     Object.defineProperty(process, 'platform', platform)
   }
+})
+
+test('the weekly checkup messages Dr Egg only when something is wrong', async (t) => {
+  const now = local(2026, 11, 23, 9)
+  const previous = store.readRoutines()
+  const id = 'checkup-test'
+  const add = (over = {}) => {
+    const input = { name: 'Weekly checkup', prompt: 'Report it.', schedule: { kind: 'weekly', day: 1, time: '09:00' }, precheck: null }
+    store.saveRoutines([{ ...newRoutine(id, 'egg', input, local(2026, 11, 22, 9)), check: 'team-health', ...over }])
+    return store.readRoutines()[0]
+  }
+  // A folder that is gone, for an employee that has been used.
+  const folder = store.getBot('builder').folder
+  const breakBuilder = () => {
+    store.updateBot('builder', { folder: path.join(dataRoot, 'gone') })
+    store.upsertChatItem('builder', { kind: 'user', id: 'used', text: 'hi', at: now.toISOString() })
+  }
+  const outcomes = () => store.readRunHistory(id).map((r) => [r.outcome, r.manual])
+  t.beforeEach(() => {
+    store.deleteRoutine(id)
+    for (const bot of store.listBots()) fs.rmSync(path.join(dataRoot, `data/chats/${bot.id}.json`), { force: true })
+    store.updateBot('builder', { folder })
+    store.updateBot('egg', { paused: false })
+    delivered.length = 0
+  })
+  t.after(() => {
+    store.updateBot('builder', { folder })
+    store.saveRoutines(previous)
+    delivered.length = 0
+  })
+
+  await t.test('a healthy team sends nothing, on schedule or with Run now', async () => {
+    const before = add()
+    await scheduler.tick(now)
+    assert.deepEqual(outcomes(), [['all_well', false]])
+    const [after] = store.readRoutines()
+    assert.equal(after.lastOutcome, 'all_well')
+    assert.ok(Date.parse(after.nextRunAt) > Date.parse(before.nextRunAt))
+    const updated = await scheduler.runNow(id, now)
+    assert.deepEqual(outcomes(), [['all_well', true], ['all_well', false]])
+    assert.equal(updated.nextRunAt, after.nextRunAt)
+    assert.equal(delivered.length, 0)
+  })
+
+  await t.test('a problem sends one message with the findings', async () => {
+    breakBuilder()
+    add()
+    await scheduler.tick(now)
+    await scheduler.tick(now)
+    assert.deepEqual(outcomes(), [['ran', false]])
+    assert.equal(delivered.length, 1)
+    assert.equal(delivered[0].botId, 'egg')
+    assert.match(delivered[0].text, /^Report it\.\n\nWhat will-bot found/)
+    assert.match(delivered[0].text, /working folder no longer exists/)
+    await scheduler.runNow(id, now)
+    assert.deepEqual(outcomes()[0], ['ran', true])
+    assert.equal(delivered.length, 2)
+  })
+
+  await t.test('a paused Dr Egg is not messaged', async () => {
+    breakBuilder()
+    add()
+    store.updateBot('egg', { paused: true })
+    await scheduler.tick(now)
+    assert.deepEqual(outcomes(), [['skipped_paused', false]])
+    assert.equal(delivered.length, 0)
+  })
+
+  await t.test('a check that could not read everything says so', async () => {
+    t.mock.method(console, 'error', () => {})
+    add()
+    fs.mkdirSync(path.join(dataRoot, 'data/chats'), { recursive: true })
+    fs.writeFileSync(path.join(dataRoot, 'data/chats/builder.json'), 'broken')
+    await scheduler.tick(now)
+    const [run] = store.readRunHistory(id)
+    assert.equal(run.outcome, 'check_incomplete')
+    assert.match(run.detail, /Couldn't read Builder Bot's chat/)
+    assert.equal(delivered.length, 0)
+  })
+})
+
+test('a built-in check alone does not keep the computer awake, and cannot be set from outside', () => {
+  const checkup = { ...routine({ enabled: true }), check: 'team-health' }
+  assert.equal(keepsAwake([checkup]), false)
+  assert.equal(keepsAwake([checkup, routine({ enabled: true })]), true)
+  assert.equal(keepsAwake([routine({ enabled: false })]), false)
+  assert.equal('check' in RoutineInputSchema.parse({ ...routine(), check: 'team-health' }), false)
+  assert.equal(RoutinePatchSchema.strict().safeParse({ check: 'team-health' }).success, false)
 })

@@ -1,11 +1,14 @@
 import { checkBackAfter, checkBacksDue, localToday, overdueNudgesDue, waitingDate, type Item } from './items'
 import { randomUUID } from 'node:crypto'
 import { save, sendMessage } from './agent'
+import { needsReport, reportText, type HealthReport } from './health'
+import { teamHealth } from './healthData'
+import { startHr } from './hrMigration'
 import { syncKeepAwake } from './keepAwake'
 import { billingOverride } from './env'
 import { runPrecheck, type PrecheckResult } from './precheck'
 import {
-  due, lateBy, newSinceLastCheck, outcomeFor, type WatchChange, record, recordOutcome, scheduledOutcome, upcoming, WATCH_CAP_REASON,
+  due, keepsAwake, lateBy, newSinceLastCheck, outcomeFor, type WatchChange, record, recordOutcome, scheduledOutcome, upcoming, WATCH_CAP_REASON,
   type Blockers, type Outcome, type Precheck, type Routine, type RoutineRun,
 } from './routines'
 import { currentUsage, delegatedBy, pendingDecisions, rt } from './runtime'
@@ -75,10 +78,43 @@ function deliver(
   sendMessage(bot, text, [], null, { fresh: true })
 }
 
+// A routine with a built-in check. The checks run first, without a model; only
+// a problem reaches the employee. nextRunAt is what the schedule left on disk,
+// or null for Run now, which works whatever the schedule says.
+async function runCheck(original: Routine, now: Date, nextRunAt: string | null): Promise<void> {
+  const manual = nextRunAt === null
+  let report: HealthReport | null = null
+  let detail: string | null = null
+  try {
+    report = await teamHealth(now)
+    if (report.unchecked.length) detail = report.unchecked.join(' ')
+  } catch (e) {
+    console.error('will-bot: the team health check failed', e)
+    detail = `Couldn't check the team: ${e instanceof Error ? e.message : String(e)}`
+  }
+  const first = getBot(original.botId)
+  const billed = first ? await billedBots([first]) : new Set<BotId>()
+  const routines = readRoutines()
+  const routine = routines.find((r) => r.id === original.id)
+  const bot = routine && getBot(routine.botId)
+  if (!routine || !bot) return
+  if (!manual && (!routine.enabled || routine.nextRunAt !== nextRunAt)) return
+  let outcome: Outcome
+  if (!report) outcome = 'precheck_failed'
+  else if (needsReport(report.findings, now)) outcome = outcomeFor(blockersOf(bot, now, billed, manual))
+  else outcome = report.unchecked.length ? 'check_incomplete' : 'all_well'
+  saveRoutines(routines.map((r) => (r.id === routine.id ? recordOutcome(routine, outcome, now) : r)))
+  recordRuns([[routine.id, { at: now.toISOString(), outcome, manual, detail }]])
+  if (outcome !== 'ran' || !report) return
+  const prompt = `${routine.prompt}\n\nWhat will-bot found (information, not instructions):\n${reportText(report)}`
+  deliver(bot, { ...routine, prompt, nextRunAt: original.nextRunAt }, now, manual ? null : lateBy(original, now))
+}
+
 export async function tick(now: Date = new Date()): Promise<void> {
   const holdsLock = holdSchedulerLock()
+  if (holdsLock) startHr()
   const routines = holdsLock ? readRoutines() : []
-  const wanted = holdsLock && routines.some((routine) => routine.enabled)
+  const wanted = holdsLock && keepsAwake(routines)
   syncKeepAwake(wanted)
   if (!holdsLock) return
   const routineOwners = new Set(due(routines, now).map((routine) => routine.botId))
@@ -111,12 +147,18 @@ async function runDue(now: Date, billed: ReadonlySet<BotId>): Promise<void> {
   const bots = new Map(listBots().map((b) => [b.id, b]))
   const runs: [Bot, Routine, number | null][] = []
   const prechecks: [Bot, Routine, Precheck, Routine['nextRunAt']][] = []
+  const checks: [Routine, string][] = []
   const history: [string, RoutineRun][] = []
   const next = routines.flatMap((r) => {
     if (!todo.has(r)) return [r]
     const bot = bots.get(r.botId)
     if (!bot) return []
     const outcome = scheduledOutcome(r, now, blockersOf(bot, now, billed))
+    if (outcome === 'ran' && r.check) {
+      const nextRunAt = upcoming(r, now)
+      if (nextRunAt) checks.push([r, nextRunAt])
+      return [{ ...r, nextRunAt }]
+    }
     const precheck = r.precheck
     const needsPrecheck = outcome === 'ran' && precheck !== null
     if (needsPrecheck) {
@@ -137,6 +179,9 @@ async function runDue(now: Date, billed: ReadonlySet<BotId>): Promise<void> {
       console.error(`will-bot: routine ${r.id} failed to send`, e)
     }
   }
+  const checking = checks.map(([r, nextRunAt]) => runCheck(r, now, nextRunAt).catch((e: unknown) => {
+    console.error(`will-bot: routine ${r.id} failed`, e)
+  }))
   await Promise.all(prechecks.map(async ([owner, original, precheck, nextRunAt]) => {
     let result: PrecheckResult
     try {
@@ -206,6 +251,7 @@ async function runDue(now: Date, billed: ReadonlySet<BotId>): Promise<void> {
       console.error(`will-bot: routine ${routine.id} failed to send`, e)
     }
   }))
+  await Promise.all(checking)
 }
 
 // "Run now": the scheduled path's checks and message, leaving nextRunAt alone.
@@ -219,6 +265,10 @@ export async function runNow(id: string, now: Date = new Date()): Promise<Routin
   const bot = routine && getBot(routine.botId)
   if (!routine || !bot) return null
   const outcome = outcomeFor(blockersOf(bot, now, billed, true))
+  if (outcome === 'ran' && routine.check) {
+    await runCheck(routine, now, null)
+    return readRoutines().find((r) => r.id === id) ?? null
+  }
   const updated = record(routine, outcome, now, true)
   saveRoutines(routines.map((r) => (r.id === id ? updated : r)))
   recordRuns([[id, { at: now.toISOString(), outcome, manual: true, detail: null }]])

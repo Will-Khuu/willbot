@@ -59,6 +59,7 @@ function view(r: Routine, now: Date) {
     prompt: r.prompt.length > 200 ? `${r.prompt.slice(0, 200)}…` : r.prompt,
     precheck: r.precheck?.command ?? null,
     mode: r.precheck?.mode ?? null,
+    ...(r.check ? { runsOnlyIf: 'will-bot finds a problem with the team' } : {}),
   }
 }
 
