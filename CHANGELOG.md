@@ -2,6 +2,12 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.5.0
+
+- Start a new chat with any employee. Click the pencil at the top of the chat. It keeps its job, memory, files and routines.
+- Your old chats are saved. Click the clock next to the pencil to open one and carry on where you left off.
+- Employees can search all of your chats with them, so you can mention something from an old one.
+
 ## 0.4.2
 
 - On Windows, when a routine's precheck runs out of time, everything it started now stops too. Before, some of it could keep running in the background.

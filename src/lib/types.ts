@@ -128,16 +128,22 @@ export type RouteItem = Extract<ChatItem, { kind: 'route' }>
 export type TasksItem = Extract<ChatItem, { kind: 'tasks' }>
 
 export const ChatSchema = z.object({
+  // Absent on an employee's first chat until another one is started.
+  id: z.string().optional(),
   botId: z.string(),
   sessionId: z.string().nullable(),
   items: z.array(ChatItemSchema),
 })
 export type Chat = z.infer<typeof ChatSchema>
+// One row in the list of an employee's other chats; at is when it was last used.
+export type PastChat = { id: string; title: string; at: string }
 
 export type StreamEvent =
   | { type: 'item'; item: ChatItem }
   | { type: 'item_update'; item: ChatItem }
   | { type: 'status' }
+  // The employee moved to another chat, so what is on screen is from the old one.
+  | { type: 'chat' }
   | { type: 'routines' }
   | { type: 'items' }
 

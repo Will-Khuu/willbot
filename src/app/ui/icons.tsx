@@ -3,6 +3,8 @@ import type { SVGProps } from 'react'
 // One 24px grid, 1.75 stroke, round caps: every icon in the app comes from here.
 const PATHS = {
   plus: 'M12 5v14M5 12h14',
+  compose: 'M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z',
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7.5V12l3 2',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   screen: 'M3 5h18v11H3zM8 20h8M12 16v4',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',

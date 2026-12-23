@@ -1,7 +1,7 @@
 import type { CatalogCard } from '@/lib/catalog'
 import type { FileHit, Upload } from '@/lib/context'
 import type { EvalTestInput } from '@/lib/evals'
-import type { Answers, Bot, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model } from '@/lib/types'
+import type { Answers, Bot, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model, PastChat } from '@/lib/types'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
@@ -64,6 +64,9 @@ export const api = {
   usage: () => call<Usage | null>('/api/usage'),
   deleteBot: (id: string) => call<null>(`/api/bots/${id}`, { method: 'DELETE' }),
   chat: (id: string) => call<Chat>(`/api/chats/${id}`),
+  pastChats: (id: string) => call<PastChat[]>(`/api/chats/${id}/past`),
+  // open is a past chat, or null for a new one.
+  switchChat: (id: string, open: string | null) => call<{ ok: true }>(`/api/chats/${id}/past`, { method: 'POST', json: { open } }),
   send: (botId: string, message: string, attachments: string[], model: NonNullable<Model> | null, effort: Effort | null) =>
     call<{ ok: true }>('/api/chat', { method: 'POST', json: { botId, message, attachments, model: model ?? undefined, effort } }),
   upload: async (botId: string, file: File) =>

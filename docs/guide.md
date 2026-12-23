@@ -98,6 +98,14 @@ Both use your browser's speech recognition, so open will-bot in Chrome, Edge or 
 
 Approvals and questions are announced, but you answer them on the screen. Code and tables are not read aloud. Talk uses your computer's voices. On a Mac, you can download better ones in System Settings under Accessibility.
 
+## New and past chats
+
+**New chat** (the pencil in the chat header) starts an empty chat. The employee keeps its job, memory, files and routines, but no longer has the old chat in front of it. **Past chats** (the clock with an arrow) lists the others, most recently used first. Click one to open it and carry on where it left off. Both wait until the employee has finished its work.
+
+Every chat is kept, and nothing is summarized. An employee can search all of its chats, so you can mention something from an old one. Messages from routines, teammates and your phone go to the chat that is open.
+
+A chat that grows very long still continues with a clean start on its own, in the same chat.
+
 ## Pinning employees
 
 Point at an employee in the roster and click the pin to keep it at the top. Click again to unpin. Pinned employees keep their usual order among themselves, and pins stay after a restart or update. The narrow roster has no pin button, but pinned employees still come first.
@@ -260,6 +268,8 @@ Everything is plain files in will-bot's data folder, written `data/` in this gui
 
 - `data/bots.json` holds the employee list and settings. Files from older versions still load; settings they lack get their defaults.
 - `data/chats/<id>.json` holds each transcript and the Claude Code session id used to resume it.
+- `data/chats/<id>/` holds an employee's past chats, one file each.
+- `data/sessions/<id>/` holds a copy of the Claude Code conversation behind each chat, so an old chat can still be continued after Claude Code deletes its own copy (after about 30 days without use).
 - `data/memory/<id>.md` holds each employee's memory, one `- YYYY-MM-DD: note` line per entry. You can edit it in the details panel, and employees add to it with their `remember` tool.
 - `data/handbook.json` holds every version of the team handbook, up to the last 200.
 - `corrections.md` and `reviews/` in an employee's working folder hold its logged corrections and weekly reviews.
@@ -299,7 +309,7 @@ Employees run with your Claude Code permissions and settings, exactly like a Cla
 - Connected tools in the details panel come from a check that starts your Claude setup without a prompt. It takes a few seconds and is cached for 10 minutes.
 - If a saved Claude Code session disappears from `~/.claude`, will-bot starts a new conversation, says so in the chat, and sends your message there.
 - Stop with a message still queued behind the turn closes the session so that message never runs. The next message resumes the conversation.
-- Deleting an employee removes its chat, memory and routines but leaves its working folder on disk.
+- Deleting an employee removes its chats, memory and routines but leaves its working folder on disk.
 - Routines run only while the will-bot server runs. Nothing wakes the computer for them.
 - The folder picker is a macOS dialog on the computer running the server.
 - No group channel or "teach a task" yet.

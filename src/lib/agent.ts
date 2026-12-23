@@ -24,6 +24,7 @@ import { classify } from './classify'
 import { learningTools } from './learning'
 import { isImageMime, promptText, type Attachment } from './context'
 import { contextTokens, outgrown } from './contextSize'
+import { keepSession, restoreSession } from './sessionFiles'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
 import { actorOf, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
@@ -46,6 +47,7 @@ import {
   expireDecisions,
   noteLimitError,
   noteRateLimit,
+  pendingDecisions,
   publish,
   rt,
   type LiveSession,
@@ -55,7 +57,7 @@ import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
   appendAboutMe, appendMemory, ensureFolder, getBot, listBots,
-  resetWatchFires, readChat, readHandbook, readMemory, setSessionId, upsertChatItem,
+  newChat, openChat, resetWatchFires, readChat, readHandbook, readMemory, readTimeline, setSessionId, upsertChatItem,
 } from './store'
 import { entryOf } from './marketplace'
 import { playbookReminder, sessionPlugins } from './pluginOptions'
@@ -100,7 +102,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
     `You are ${bot.name}, one employee in will-bot; the user talks to you through its chat UI.`,
     `Your job: ${bot.job}`,
     `Your working folder is ${bot.folder}.`,
-    ...(opts.canRemember && entry ? [`Your chat with the user opened with this message from you: ${JSON.stringify(entry.welcome)}`] : []),
+    ...(opts.canRemember && entry ? [`Your first chat with the user opened with this message from you: ${JSON.stringify(entry.welcome)}`] : []),
     '',
     ...handbookPrompt(readHandbook(), 'the user'),
     ...QUALITY_BAR,
@@ -111,7 +113,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
       `When the user tells you a durable fact or preference, save it with the ${REMEMBER} tool. Set about_user to true for a fact about the user themself (their background, goals, or a rule for all their work); it goes into the team handbook so every employee learns it. Remember key decisions, names, paths and numbers too: memory survives when Claude Code compacts this conversation.`,
       'When the user corrects you (says you got something wrong or wanted it done differently), call log_correction once with the original request, what you did, what they wanted, the playbook that should have handled it and the playbook fix you suggest, then fix the work.',
       ...(entry ? [`Your playbooks come with will-bot, so neither you nor the user can edit them. When a correction should apply from now on, also save it with ${REMEMBER}; what you remember about the user's preferences wins over a playbook.`] : []),
-      `Your whole chat with the user is kept, even after compaction or a restart. When you need an exact earlier detail you no longer see, search it with the ${SEARCH_HISTORY} tool instead of guessing.`,
+      `Every chat with the user is kept, even after compaction or a restart, and the user can start a new chat at any time. When they mention something you don't see here, or you need an exact earlier detail, search all of your chats with the ${SEARCH_HISTORY} tool instead of guessing.`,
       "Track anything the user must decide or do (needs_you), anything waiting on someone outside (waiting) and work you promised for later (doing) with track_item, and keep each item's status current with update_item. Don't track things you finish in this same turn.",
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       ...(isHr(bot) ? [] : [`You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
@@ -175,14 +177,14 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
       ),
       tool(
         'search_history',
-        'Search your full chat with the user, including parts Claude Code compacted away. Every word must appear (case ignored). Returns matching messages, newest first.',
+        'Search every chat you have had with the user, including past chats and parts Claude Code compacted away. Every word must appear (case ignored). Returns matching messages, newest first.',
         {
           query: z.string().trim().min(1).max(200).describe('Words to find, for example "api key staging".'),
           limit: z.number().int().min(1).max(30).default(10),
         },
         async ({ query, limit }) => {
           const nameOf = (id: string) => getBot(id)?.name ?? id
-          const hits = searchChat(readChat(bot.id).items, query, nameOf, limit)
+          const hits = searchChat(readTimeline(bot.id), query, nameOf, limit)
           const local = hits.map((h) => ({ ...h, at: new Date(h.at).toLocaleString('en-US') }))
           return text(local.length ? JSON.stringify(local, null, 2) : `No messages contain all of: ${query}`)
         },
@@ -405,6 +407,15 @@ function closeLive(live: LiveSession): void {
   publish(live.botId, { type: 'status' })
 }
 
+// A copy that can't be made or put back must not stop the employee's work.
+function quietly(copy: () => void): void {
+  try {
+    copy()
+  } catch (e) {
+    console.error('will-bot: could not copy a Claude Code conversation', e)
+  }
+}
+
 const NO_CONVERSATION = /No conversation found with session ID/i
 
 // How a session starts. resume carries on the chat's conversation. new starts
@@ -464,6 +475,9 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   // Messages since the last real turn, to hand to a fresh session if the resume fails.
   let unanswered: SDKUserMessage[] = []
   let resumeFailed = false
+  // The conversation this session carries on or started; null for a routine's own.
+  let conversation = start === 'resume' ? chat.sessionId : null
+  if (conversation) quietly(() => restoreSession(bot.id, conversation!))
   // The conversation's size at the last top-level model call.
   let context = 0
   const push = (message: SDKUserMessage): boolean => {
@@ -684,7 +698,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   const handle = (msg: SDKMessage) => {
     // Only a session that produced a real turn is worth resuming.
     if ((msg.type === 'assistant' && !msg.error) || (msg.type === 'result' && !msg.is_error)) {
-      if (start !== 'routine') setSessionId(bot.id, msg.session_id)
+      if (start !== 'routine') setSessionId(bot.id, (conversation = msg.session_id))
       unanswered = []
     }
     if (msg.type === 'assistant') {
@@ -843,6 +857,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       live.phoneTurnOpen = false
     } finally {
       closeLive(live)
+      if (conversation) quietly(() => keepSession(bot.id, conversation!))
       if (resumeFailed) startOver(bot.id, model, unanswered)
     }
   })()
@@ -1173,6 +1188,26 @@ export async function closeSession(botId: BotId): Promise<void> {
   await stopBot(botId)
   const live = rt.sessions.get(botId)
   if (live) closeLive(live)
+}
+
+// Moves the employee to a past chat, or to a new one when chatId is null. Only
+// while it has no work: a session writes to whichever chat is current.
+export function switchChat(botId: BotId, chatId: string | null): { ok: true } | { ok: false; status: number; error: string } {
+  const live = rt.sessions.get(botId)
+  const waiting = pendingDecisions().some((d) => d.botId === botId || d.ownerId === botId)
+  if ((live && !isQuiet(live.state)) || rt.sending.has(botId) || waiting || delegatedBy(botId)) {
+    return { ok: false, status: 409, error: `${getBot(botId)?.name ?? botId} is still working. Switch chats when it's done, or stop it first.` }
+  }
+  if (live) closeLive(live)
+  const { sessionId } = readChat(botId)
+  if (sessionId) quietly(() => keepSession(botId, sessionId))
+  const moved = chatId === null ? newChat(botId) : openChat(botId, chatId)
+  if (chatId !== null && !moved) return { ok: false, status: 404, error: 'That chat no longer exists.' }
+  if (moved) {
+    publish(botId, { type: 'chat' })
+    publish(botId, { type: 'status' })
+  }
+  return { ok: true }
 }
 
 // Claude Code keeps sessions per project folder, so a new folder starts a new conversation.

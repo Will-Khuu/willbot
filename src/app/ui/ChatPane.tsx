@@ -10,6 +10,7 @@ import { attachmentUrl } from './api'
 import { Avatar } from './Avatar'
 import { Composer } from './Composer'
 import { Markdown } from './Markdown'
+import { PastChats } from './PastChats'
 import { FileCard } from './FileCard'
 import { Icon, type IconName } from './icons'
 
@@ -257,6 +258,8 @@ type Props = {
   onSend: (text: string, attachments: string[], model: NonNullable<Model> | null, effort: Effort | null) => Promise<void>
   onStop: () => Promise<void>
   onRestart: () => Promise<void>
+  // open is a past chat, or null for a new one.
+  onSwitchChat: (open: string | null) => Promise<void>
   onTakeOver: () => Promise<void>
   onDecide: (id: string, decision: 'allow' | 'deny') => Promise<void>
   onAnswer: (id: string, answers: Answers) => Promise<void>
@@ -284,7 +287,7 @@ export function ChatPane(props: Props) {
   const sentByUser = last?.kind === 'user' && !last.from && !last.phone
   useEffect(() => {
     atBottom.current = true
-  }, [bot.id])
+  }, [bot.id, props.loading])
   useEffect(() => {
     const el = scroller.current
     if (el && (atBottom.current || sentByUser)) el.scrollTop = el.scrollHeight
@@ -325,6 +328,16 @@ export function ChatPane(props: Props) {
               <Icon name="stop" />
             </button>
           )}
+          <button
+            className="iconButton"
+            aria-label="New chat"
+            data-tip="New chat"
+            disabled={working || props.loading || items.every((i) => i.kind === 'assistant' && i.welcome)}
+            onClick={() => void props.onSwitchChat(null)}
+          >
+            <Icon name="compose" />
+          </button>
+          <PastChats key={bot.id} botId={bot.id} working={working} now={today} onOpen={(id) => void props.onSwitchChat(id)} />
           <button className="iconButton" aria-label="Restart session" data-tip="Restart session" onClick={() => void props.onRestart()}>
             <Icon name="restart" />
           </button>

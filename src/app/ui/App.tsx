@@ -53,6 +53,8 @@ export function App() {
   selectedRef.current = selectedId
   // Item id -> the change number of its last live update (stream or a click here).
   const changes = useRef({ n: 0, at: new Map<string, number>() })
+  // Which of the employee's chats is on screen, and a count of the switches between them.
+  const shown = useRef<{ id: string | undefined; switches: number }>({ id: undefined, switches: 0 })
   const touch = (id: string) => changes.current.at.set(id, ++changes.current.n)
 
   const bot = bots.find((b) => b.id === selectedId) ?? null
@@ -76,16 +78,20 @@ export function App() {
 
   const refreshChat = useCallback(async (id: string) => {
     const since = changes.current.n
+    const { switches } = shown.current
     try {
       const chat = await api.chat(id)
-      if (selectedRef.current !== id) return
+      if (selectedRef.current !== id || shown.current.switches !== switches) return
+      // A switch made while this window was offline shows only in the id.
+      const sameChat = shown.current.id === chat.id
+      shown.current.id = chat.id
       // A copy that changed live after the read began is newer than the file's.
       const newer = (itemId: string) => (changes.current.at.get(itemId) ?? -1) > since
       setItems((cur) => {
         const live = new Map((cur ?? []).map((x) => [x.id, x]))
         const merged = chat.items.map((x) => (newer(x.id) ? (live.get(x.id) ?? x) : x))
         const fetched = new Set(chat.items.map((x) => x.id))
-        return [...merged, ...(cur ?? []).filter((x) => !fetched.has(x.id))]
+        return [...merged, ...(cur ?? []).filter((x) => !fetched.has(x.id) && (sameChat || newer(x.id)))]
       })
     } catch {}
   }, [])
@@ -127,13 +133,18 @@ export function App() {
     return () => clearInterval(t)
   }, [])
 
-  useEffect(() => {
+  const loadChat = useCallback((id: string) => {
     setItems(null)
-    setMemory([])
     changes.current.at.clear()
-    void refreshChat(selectedId)
+    shown.current = { id: undefined, switches: shown.current.switches + 1 }
+    void refreshChat(id)
+  }, [refreshChat])
+
+  useEffect(() => {
+    setMemory([])
+    loadChat(selectedId)
     void refreshMemory(selectedId)
-  }, [selectedId, refreshChat, refreshMemory])
+  }, [selectedId, loadChat, refreshMemory])
 
   // One stream per selected employee carries everything its session does,
   // whoever started the turn. A reconnect reloads the chat file to catch up.
@@ -154,6 +165,10 @@ export function App() {
         void refreshBots()
         return
       }
+      if (e.type === 'chat') {
+        loadChat(id)
+        return
+      }
       if (e.type === 'routines') {
         setRoutinesRev((n) => n + 1)
         void refreshBots()
@@ -164,7 +179,7 @@ export function App() {
       if (e.item.kind === 'approval' || e.item.kind === 'question') void refreshBots()
     }
     return () => source.close()
-  }, [selectedId, refreshBots, refreshChat, refreshMemory, refreshUsage])
+  }, [selectedId, loadChat, refreshBots, refreshChat, refreshMemory, refreshUsage])
 
   const send = async (text: string, attachments: string[], model: NonNullable<Model> | null, effort: Effort | null) => {
     const id = selectedId
@@ -292,6 +307,7 @@ export function App() {
             limit={limit}
             onSend={send}
             onStop={run(() => api.stop(bot.id))}
+            onSwitchChat={(open) => run(() => api.switchChat(bot.id, open))()}
             onRestart={run(() => api.restart(bot.id))}
             onTakeOver={run(() => api.patchBot(bot.id, { paused: !bot.paused }))}
             onDecide={decide}
