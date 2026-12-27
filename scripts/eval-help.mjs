@@ -1,8 +1,9 @@
 // A real task that needs another employee's piece: AMS Marketing writes a
 // customer email that must sum up a work order export, which is AMS Reporting's
 // job. Shows whether it asks, what comes back and what the email does with it.
+// When the report can't pass its review, the script accepts it as the user could.
 // Uses your Claude plan and takes some minutes.
-//   node scripts/eval-help.mjs
+//   node scripts/eval-help.mjs [data folder of an earlier run to go on with]
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +12,8 @@ import { setTimeout as pause } from 'node:timers/promises'
 
 const LIMIT_MS = 20 * 60 * 1000
 // Left in the temp folder afterwards.
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wb-eval-help-')))
+const earlier = process.argv[2]
+const tmp = fs.realpathSync(earlier ?? fs.mkdtempSync(path.join(os.tmpdir(), 'wb-eval-help-')))
 process.env.WILLBOT_DATA = path.join(tmp, 'data')
 registerHooks({
   resolve(specifier, context, next) {
@@ -36,20 +38,29 @@ const EXPORT = ['Work order,Asset group,Status,Due', row(101, 'Pumps', 'Open', '
 const file = path.join(tmp, 'work-orders-export.csv')
 fs.writeFileSync(file, `${EXPORT}\n`)
 
-const { bot: author } = hireFromCatalog('ams-marketing')
-hireFromCatalog('ams-reporting')
-hireFromCatalog('reviewer')
-const { id: requester } = createBot('Requester', 'Asks for work.')
-updateBot(requester, { paused: true })
+async function begin() {
+  const { bot: author } = hireFromCatalog('ams-marketing')
+  hireFromCatalog('ams-reporting')
+  hireFromCatalog('reviewer')
+  const { id: requester } = createBot('Requester', 'Asks for work.')
+  updateBot(requester, { paused: true })
 
-const { id } = await engine.startTask({
-  requesterId: requester, employeeId: author.id, playbook: 'customer-email.md', deliverable: 'email.md', sources: [file], maxAttempts: 2,
-  goal: 'Write an email to the maintenance manager at our customer Example Plant about their open work orders, so they book a planning call with us.',
-  details: 'Today is 2026-12-27. The email must rest on a proper AMS Reporting report of open and overdue work orders by asset group, made from the attached JD Edwards export. Example Plant agreed to be named in this email.',
-})
+  const run = await engine.startTask({
+    requesterId: requester, employeeId: author.id, playbook: 'customer-email.md', deliverable: 'email.md', sources: [file], maxAttempts: 2,
+    goal: 'Write an email to the maintenance manager at our customer Example Plant about their open work orders, so they book a planning call with us.',
+    details: 'Today is 2026-12-27. The email must rest on a proper AMS Reporting report of open and overdue work orders by asset group, made from the attached JD Edwards export. Example Plant agreed to be named in this email.',
+  })
+  return run.id
+}
+const id = earlier ? runs.openRuns().find((r) => r.parentRunId === null).id : await begin()
 const started = Date.now()
 while (['queued', 'running', 'waiting_child'].includes(runs.getRun(id).status)) {
-  if (Date.now() - started > LIMIT_MS || runs.childrenOf(id).some((c) => c.status === 'waiting_human')) break
+  if (Date.now() - started > LIMIT_MS) break
+  for (const c of runs.childrenOf(id)) {
+    if (c.status !== 'waiting_human') continue
+    console.log(`The report needs the user: ${c.reason}. Accepting it as it is.`)
+    engine.decideRun(c.id, 'accept', '', 'user')
+  }
   engine.pump()
   await pause(2000)
 }

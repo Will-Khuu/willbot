@@ -1,8 +1,8 @@
 # Willbot V2: agent orchestration plan
 
-**Status, 2026-12-27:** Steps 1 to 5 are built and tried in a test copy of the app. Step 6 is built and passes its tests, but two live checks are unfinished (below). The Windows build is not checked. Steps 7 and 8 wait for William.
+**Status, 2026-12-27:** Steps 1 to 6 are built and tried in a test copy of the app. The Windows build is not checked. Steps 7 and 8 wait for William.
 
-**Step 6 result:** unassigned tasks went to the right employee, or to the user, 52 of 52 times (`scripts/eval-routing.mjs`). Still to do, because the plan limit was reached: finish `scripts/eval-help.mjs` (the writer asked AMS Reporting live and its report was being revised), and repeat `scripts/eval-context.mjs` to show that drafts score no lower now that writers see whom they can ask. The new task wording has not been looked at in the app.
+**Step 6 result:** unassigned tasks went to the right employee, or to the user, 52 of 52 times (`scripts/eval-routing.mjs`). Side by side on 12 made-up tasks each, first drafts did no worse than on Step 5: 5 of 12 passed and 536 of 576 points, against 4 of 12 and 530, with 174k and 175k tokens per task (`scripts/eval-context.mjs`). In a live task AMS Marketing asked AMS Reporting for a report and used it (`scripts/eval-help.mjs`), but the report had to be accepted by hand: AMS Reporting's checklist needs a script that reruns the numbers, and a tracked task can't run commands. Until that is settled, tasks for AMS Reporting end with the user.
 
 **Step 5 result:** the same 6 made-up tasks, before and after: 3 of 6 first drafts passed and 266 of 288 points both times, with 213k tokens per task before and 162k after (`scripts/eval-context.mjs`). Two token ideas listed for Step 5 are not built, because both change chats and no saved test covers chats: not moving a chat to a cheaper model when re-caching costs more, and starting fresh after a long idle gap.
 

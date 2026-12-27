@@ -62,8 +62,8 @@ let writerBot
 globalThis.__engineSdk = ({ prompt, options }) => {
   if (typeof prompt !== 'string') return chatSession(prompt)
   const events = new AsyncQueue()
-  const { criteria, edits, unrelated, fits } = options.outputFormat.schema.properties
-  const role = fits ? 'route' : unrelated ? 'sort' : edits ? 'suggest' : criteria ? 'review' : 'draft'
+  const { criteria, edits, unrelated, fits, kind } = options.outputFormat.schema.properties
+  const role = kind ? 'classify' : fits ? 'route' : unrelated ? 'sort' : edits ? 'suggest' : criteria ? 'review' : 'draft'
   const call = { role, prompt, options }
   calls.push(call)
   const count = calls.filter((c) => c.role === role).length
@@ -83,7 +83,7 @@ globalThis.__engineSdk = ({ prompt, options }) => {
   events.push({ type: 'system', subtype: 'hook_response', hook_event: 'SessionStart', output: 'You have testkit. Use it.' })
   events.push({ type: 'system', subtype: 'init' })
   void (async () => {
-    const answer = await (role === 'draft' ? writer : role === 'review' ? reviewer : role === 'sort' ? sorter : role === 'route' ? router : suggester)({ call, count, write, end })
+    const answer = await (role === 'draft' ? writer : role === 'review' ? reviewer : role === 'sort' ? sorter : role === 'route' ? router : role === 'classify' ? () => ({ playbook: 'none', newTask: true, kind: 'everyday', reason: '' }) : suggester)({ call, count, write, end })
     if (answer) end({ structured_output: answer })
   })()
   const getContextUsage = async () => ({
@@ -654,6 +654,9 @@ let analyst
 // The writer asks for a table first, and uses it when it gets one.
 function needsTable(to = () => analyst.id) {
   analyst = store.createBot('Analyst', 'Makes tables.', { router: false })
+  const playbooks = path.join(analyst.folder, '.claude/skills/playbooks/playbooks')
+  fs.mkdirSync(playbooks, { recursive: true })
+  fs.writeFileSync(path.join(playbooks, 'table.md'), '# Tables\n\nMake a table.\n')
   // The table makes no claim about PartFinder to check.
   reviewer = ({ call }) => (call.prompt.includes(`>\n${PART}\n</draft`) ? { ...honest({ call }), claims: [] } : honest({ call }))
   writer = ({ call, write }) => {
@@ -675,6 +678,8 @@ test("another employee's piece becomes a source, and only the finished work is r
   const child = runStore.getRun(help.runId)
   assert.deepEqual([child.parentRunId, child.taskId, child.requesterId, child.employeeId], [run.id, run.id, writerBot.id, analyst.id])
   assert.ok(runStore.stepsOf(child.id).some((s) => s.node === 'review'))
+  // Only someone trained for a kind of document can be asked.
+  assert.deepEqual(calls.find((c) => c.role === 'draft').options.outputFormat.schema.properties.help.properties.to.enum, [analyst.id])
   const final = calls.filter((c) => c.role === 'draft').at(-1).prompt
   assert.match(final, /<source name="table.md">\nThe table lists 12 parts/)
   const review = calls.filter((c) => c.role === 'review').at(-1)

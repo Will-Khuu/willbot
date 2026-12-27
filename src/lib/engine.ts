@@ -302,11 +302,13 @@ function helpFrom(child: Run, steps: readonly Step[]): HelpResult {
   }
 }
 
-// Whom a draft may ask for a piece of its work. Never anyone already waiting on this task.
+// Whom a draft may ask for a piece of its work: employees trained for some kind
+// of document, and never anyone already waiting on this task. The others live off
+// the web or commands, which no task has, so naming them only distracts.
 function helpersFor(run: Run, steps: readonly Step[]): Helping['team'] {
   if (steps.filter((s) => s.result?.kind === 'help').length >= MAX_HELP) return []
   const chain = chainOf(run)
-  return listBots().filter((b) => takesTasks(b) && !b.paused && refuseDelegation(chain, b.id) === null).map(candidate)
+  return listBots().filter((b) => takesTasks(b) && !b.paused && refuseDelegation(chain, b.id) === null).map(candidate).filter((c) => c.does.length > 0)
 }
 
 async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 'draft' | 'review' }>, ctrl: AbortController): Promise<boolean> {

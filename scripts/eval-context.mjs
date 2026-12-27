@@ -41,6 +41,8 @@ const TASKS = [
 ]
 const { bot: author } = hireFromCatalog('ams-marketing')
 hireFromCatalog('reviewer')
+// Someone the writer could ask for help, though neither task needs it.
+hireFromCatalog('ams-reporting')
 writeMemory(author.id, [...UNRELATED.slice(0, 3), ...NEEDED, ...UNRELATED.slice(3)].map((text) => ({ date: '2026-12-01', text })))
 // Paused, so the results don't start a chat.
 const { id: requester } = createBot('Requester', 'Asks for work.')

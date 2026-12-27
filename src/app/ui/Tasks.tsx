@@ -70,7 +70,7 @@ function StepLine({ step, tools }: { step: Step; tools: string[] }) {
       </span>
       {byModel && (
         <span className="routineWhen">
-          {[step.model, seconds !== null && `${seconds}s`, ...(step.status === 'interrupted' || step.status === 'cancelled' ? ['cost unknown'] : [`$${step.costUsd.toFixed(2)}`, `tokens: ${tokenWords(step.tokens)}`])].filter(Boolean).join(' · ')}
+          {[step.model, seconds !== null && step.node !== 'child' && `${seconds}s`, ...(step.status === 'interrupted' || step.status === 'cancelled' ? ['cost unknown'] : [`$${step.costUsd.toFixed(2)}`, `tokens: ${tokenWords(step.tokens)}`])].filter(Boolean).join(' · ')}
         </span>
       )}
       {evaluation && (
