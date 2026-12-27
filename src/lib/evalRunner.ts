@@ -7,10 +7,13 @@ import {
 } from './evals'
 import { ANSWER_TOOL, employeeOptions, runHeadless, type Outcome } from './headless'
 import pkg from '../../package.json'
+import { reviewerFor } from './engine'
 import { entryOf } from './marketplace'
 import { playbookReminder } from './pluginOptions'
+import { getRun, stepsOf } from './runStore'
 import { listPlaybooks, skillDir } from './skill'
 import { ensureFolder, getBot, readEvals, readHandbook, updateEvals } from './store'
+import { tryTask } from './trial'
 import type { Bot, BotId, EvalResult, EvalTest, Grade } from './types'
 
 const TEST_TIMEOUT_MS = 3 * 60 * 1000
@@ -87,13 +90,32 @@ async function grade(bot: Bot, test: EvalTest, reply: string): Promise<{ grade: 
   return { grade: out.error ? null : parseGrade(out.answer), costUsd: out.costUsd }
 }
 
+// Does a past tracked task again and has the Reviewer judge the draft.
+async function runTaskTest(bot: Bot, test: EvalTest, runId: string): Promise<EvalResult> {
+  const result = (over: Partial<EvalResult>): EvalResult => ({
+    testId: test.id, kind: 'task', input: test.input, expectPlaybook: test.expectPlaybook, opened: [], routed: true, grade: null, pass: false, reply: '', costUsd: 0, error: null, ...over,
+  })
+  const run = getRun(runId)
+  const reviewer = reviewerFor(bot.id)
+  if (!run) return result({ error: 'The task this test repeats was deleted.' })
+  if (!reviewer) return result({ error: 'Task tests need the Reviewer. Hire it from the marketplace.' })
+  const extra = test.lookFor ? [{ id: 'you-asked-for', title: 'What you asked for', text: test.lookFor }] : []
+  const out = await tryTask(bot, reviewer, run, stepsOf(runId), { extra })
+  const failed = out.evaluation?.verdicts.filter((v) => !v.pass) ?? []
+  const pass = out.evaluation?.pass === true
+  const reason = out.asked.length ? `Asked instead of writing: ${out.asked.join(' ')}` : pass ? 'The draft passed every check.' : failed.map((v) => `${v.title}: ${v.findings[0]?.problem ?? v.evidence}`).join(' ')
+  return result({ pass, grade: out.error ? null : { pass, reason: reason.slice(0, 500) }, reply: out.draft.slice(0, REPLY_MAX), costUsd: out.costUsd, error: out.error })
+}
+
 async function runTest(bot: Bot, test: EvalTest): Promise<EvalResult> {
+  if (test.runId) return runTaskTest(bot, test, test.runId)
   const a = await attempt(bot, test)
   const opened = openedPlaybooks(a.toolUses)
   const routed = isRouted(test.expectPlaybook, opened)
   const graded = a.error ? { grade: null, costUsd: 0 } : await grade(bot, test, a.reply)
   return {
     testId: test.id,
+    kind: 'routing',
     input: test.input,
     expectPlaybook: test.expectPlaybook,
     opened,

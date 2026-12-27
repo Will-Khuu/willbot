@@ -18,7 +18,7 @@ process.chdir(tmp)
 const store = await import('./store.ts')
 const learning = await import('./learning.ts')
 process.chdir(originalCwd)
-hooks.deregister()
+after(() => hooks.deregister())
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 function steveWithPlaybooks() {
@@ -73,12 +73,12 @@ test('a second correction appends without repeating the header', async () => {
 
 test('the run report gives the pass count, the trend and each failure', () => {
   const result = (pass, input) => ({
-    testId: input, input, expectPlaybook: 'a.md', opened: pass ? ['a.md'] : ['b.md'], routed: pass,
+    testId: input, kind: 'routing', input, expectPlaybook: 'a.md', opened: pass ? ['a.md'] : ['b.md'], routed: pass,
     grade: { pass, reason: 'ok' }, pass, reply: '', costUsd: 0.1, error: null,
   })
   const run = { id: '2', startedAt: '', finishedAt: '', model: null, playbooksVersion: 'abc1234', total: 2, results: [result(true, 'one'), result(false, 'two')] }
   const previous = { ...run, id: '1', results: [result(false, 'one'), result(false, 'two')] }
   const report = learning.runReport(run, previous)
-  assert.match(report, /^1\/2 passed \(previous run: 0\/2\) · playbooks abc1234 · \$0\.20/)
+  assert.match(report, /^Passed 1\/2 routing \(previous run: 0\/2 routing\) · playbooks abc1234 · \$0\.20/)
   assert.match(report, /- FAIL "two" → expected a\.md, opened b\.md\. Opened b\.md; expected a\.md\./)
 })

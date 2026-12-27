@@ -1,6 +1,6 @@
 # Willbot V2: agent orchestration plan
 
-**Status, 2026-12-27:** Steps 1 to 3 are built and tried in a test copy of the app. The Windows build is not checked. Steps 4 to 8 wait for William to try the workflow.
+**Status, 2026-12-27:** Steps 1 to 4 are built and tried in a test copy of the app. The Windows build is not checked. Steps 5 to 8 wait for William.
 
 Status: waiting for William's approval. Nothing here is built.
 Written 2026-12-27 against `origin/main` at `8424b93` (version 0.7.0).

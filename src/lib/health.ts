@@ -1,8 +1,10 @@
 import { connectorState } from './catalog'
+import { TEST_KIND_WORDS } from './evals'
+import { reasonWords, type Suggestion } from './improve'
 import { oneLine } from './memory'
 import { FOLLOW_UP, localToday, type Item } from './items'
 import type { Outcome, Routine, RoutineRun } from './routines'
-import type { BotId, ChatItem, Connector, EvalRun } from './types'
+import type { BotId, ChatItem, Connector, EvalResult, EvalRun, TestKind } from './types'
 
 // The rules for what is wrong with an employee. Pure: healthData.ts reads the
 // files, and no model is involved.
@@ -16,7 +18,7 @@ const UNUSED_MS = 21 * DAY_MS
 const CARD_MAX_MS = 4 * HOUR_MS
 const ERROR_MAX = 200
 
-export type Correction = { date: string; playbook: string | null }
+export type Correction = { date: string; playbook: string | null; request: string; did: string; wanted: string; task: string | null }
 export type Account = { name: string; why: string }
 export type EmployeeSnapshot = {
   id: BotId
@@ -40,11 +42,13 @@ export type EmployeeSnapshot = {
   // Newest first.
   testRuns: readonly EvalRun[]
   corrections: readonly Correction[]
+  // Playbooks that keep failing the same check, and the fix's state.
+  suggestions: readonly Pick<Suggestion, 'playbook' | 'status' | 'reasons' | 'corrections' | 'verdict' | 'createdAt'>[]
 }
 
 export type FindingKind =
   | 'routine_failed' | 'routine_skipped' | 'routine_stopped' | 'errors' | 'cards' | 'needs_you'
-  | 'tests' | 'corrections' | 'account' | 'plugin' | 'folder' | 'unused'
+  | 'tests' | 'corrections' | 'playbook' | 'account' | 'plugin' | 'folder' | 'unused'
 export type Finding = {
   employee: string
   id: BotId
@@ -181,12 +185,17 @@ function checkTests(e: EmployeeSnapshot, add: Add): void {
   if (!latest || !previous) return
   const before = new Map(previous.results.filter((r) => r.error === null).map((r) => [r.testId, r.pass]))
   const both = latest.results.filter((r) => r.error === null && before.has(r.testId))
+  // A plan and finished work are different things, so each kind is compared with itself.
+  for (const kind of ['routing', 'task'] as const) checkKind(kind, both.filter((r) => r.kind === kind), before, latest.startedAt, add)
+}
+
+function checkKind(kind: TestKind, both: readonly EvalResult[], before: ReadonlyMap<string, boolean>, at: string, add: Add): void {
   const passedNow = both.filter((r) => r.pass).length
   const passedBefore = both.filter((r) => before.get(r.testId)).length
   const stuck = both.filter((r) => !r.pass && !before.get(r.testId)).length
   if (passedBefore - passedNow < 2 && stuck === 0) return
-  add('tests', latest.startedAt,
-    `Its tests went from ${passedBefore} to ${passedNow} passed of ${both.length}.${stuck ? ` ${plural(stuck, 'test')} failed both times.` : ''}`,
+  add('tests', at,
+    `Its ${TEST_KIND_WORDS[kind].toLowerCase()}s went from ${passedBefore} to ${passedNow} passed of ${both.length}.${stuck ? ` ${plural(stuck, 'test')} failed both times.` : ''}`,
     'Open the latest run under Tests in its details to see why each one failed.')
 }
 
@@ -200,6 +209,13 @@ function checkCorrections(e: EmployeeSnapshot, now: Date, add: Add): void {
   add('corrections', latest,
     `Corrected ${plural(recent.length, 'time')} in the last 30 days.${repeated.length ? ` More than once for: ${repeated.join(', ')}.` : ''}`,
     'Read corrections.md in its folder. Each entry suggests a playbook change.')
+}
+
+function checkPlaybooks(e: EmployeeSnapshot, add: Add): void {
+  for (const s of e.suggestions) {
+    if (s.status === 'found') add('playbook', s.createdAt, `${s.playbook} keeps causing the same problem: ${reasonWords(s)}.`, 'Under Improvements in its details, have a fix written and tested.')
+    if (s.status === 'ready' && s.verdict === 'better') add('playbook', s.createdAt, `A tested fix for ${s.playbook} is waiting.`, 'Read it under Improvements in its details, and edit the playbook if you agree.')
+  }
 }
 
 type Add = (kind: FindingKind, since: string | null, facts: string, fix: string) => void
@@ -232,6 +248,7 @@ export function checkEmployee(e: EmployeeSnapshot, connectors: readonly Pick<Con
   checkCards(e, now, add)
   checkTests(e, add)
   checkCorrections(e, now, add)
+  checkPlaybooks(e, add)
 
   const lastUsed = Math.max(Date.parse(e.createdAt), ...e.chat.slice(-1).map((i) => Date.parse(i.at)))
   const unused = !e.chief && !e.chatUnreadable && !e.routines.some((r) => r.enabled) && now.getTime() - lastUsed >= UNUSED_MS
@@ -265,6 +282,8 @@ export function parseCorrections(markdown: string): Correction[] {
     const date = /^## (\d{4}-\d{2}-\d{2}): /.exec(entry)?.[1]
     if (!date) return []
     const playbook = /^- \*\*Playbook:\*\* (.+)$/m.exec(entry)?.[1]?.trim()
-    return [{ date, playbook: playbook?.endsWith('.md') ? playbook : null }]
+    // A field can run over several lines, up to the next one.
+    const field = (name: string) => new RegExp(`^- \\*\\*${name}:\\*\\* ([\\s\\S]*?)(?=\\n- \\*\\*|\\n*$(?![\\s\\S]))`, 'm').exec(entry)?.[1]?.trim() ?? ''
+    return [{ date, playbook: playbook?.endsWith('.md') ? playbook : null, request: field('Request'), did: field('What I did'), wanted: field('What the user wanted'), task: field('Task') || null }]
   })
 }

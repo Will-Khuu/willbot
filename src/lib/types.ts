@@ -187,12 +187,18 @@ export const EvalTestSchema = z.object({
   expectPlaybook: z.string().nullable(),
   lookFor: z.string(),
   createdAt: z.string(),
+  // A tracked task to do again and review. Null for a routing test, which asks
+  // only for the plan.
+  runId: z.string().nullable().default(null),
 })
+export const TestKindSchema = z.enum(['routing', 'task'])
+export type TestKind = z.infer<typeof TestKindSchema>
 export type EvalTest = z.infer<typeof EvalTestSchema>
 export const GradeSchema = z.object({ pass: z.boolean(), reason: z.string() })
 export type Grade = z.infer<typeof GradeSchema>
 export const EvalResultSchema = z.object({
   testId: z.string(),
+  kind: TestKindSchema.default('routing'),
   input: z.string(),
   expectPlaybook: z.string().nullable(),
   // Playbook files the employee Read, in order.

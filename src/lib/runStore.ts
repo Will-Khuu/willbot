@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { dataPath } from './dataDir'
+import { SuggestionSchema, type Suggestion } from './improve'
 import { RunSchema, StepSchema, type Run, type RunEvent, type RunTrace, type Step } from './runs'
 import type { BotId } from './types'
 
@@ -28,6 +29,11 @@ const SCHEMA = `
   PRAGMA user_version = 1;
 `
 
+const SUGGESTIONS = `
+  CREATE TABLE suggestions (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, employee_id TEXT NOT NULL, data TEXT NOT NULL);
+  PRAGMA user_version = 2;
+`
+
 // Next dev re-evaluates modules on HMR; one connection survives it.
 const g = globalThis as typeof globalThis & { __willbotRuns?: DatabaseSync }
 
@@ -41,6 +47,7 @@ function db(): DatabaseSync {
   open.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
   const version = Number(open.prepare('PRAGMA user_version').get()?.user_version)
   if (version === 0) open.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`)
+  if (version < 2) open.exec(`BEGIN IMMEDIATE; ${SUGGESTIONS} COMMIT;`)
   return (g.__willbotRuns = open)
 }
 
@@ -177,5 +184,38 @@ export function addEvent(runId: string, event: NewEvent): void {
 export function deleteRuns(botId: BotId): string[] {
   const ids = db().prepare('SELECT id FROM runs WHERE employee_id = ? OR requester_id = ?').all(botId, botId).map((r) => String(r.id))
   for (const id of ids) db().prepare('DELETE FROM runs WHERE id = ?').run(id)
+  db().prepare('DELETE FROM suggestions WHERE employee_id = ?').run(botId)
   return ids
+}
+
+const parseSuggestion = (row: unknown): Suggestion => SuggestionSchema.parse(JSON.parse((row as Row).data))
+
+// Newest first.
+export function suggestionsOf(botId: BotId): Suggestion[] {
+  return db().prepare('SELECT data FROM suggestions WHERE employee_id = ? ORDER BY seq DESC').all(botId).map(parseSuggestion)
+}
+
+export function getSuggestion(id: string): Suggestion | null {
+  const row = db().prepare('SELECT data FROM suggestions WHERE id = ?').get(id)
+  return row ? parseSuggestion(row) : null
+}
+
+export function insertSuggestion(s: Suggestion): void {
+  db().prepare('INSERT INTO suggestions (id, employee_id, data) VALUES (?, ?, ?)').run(s.id, s.employeeId, JSON.stringify(s))
+}
+
+// Being written or tested, oldest first.
+export function openSuggestions(): Suggestion[] {
+  return db().prepare("SELECT data FROM suggestions WHERE json_extract(data, '$.status') IN ('writing', 'testing') ORDER BY seq").all().map(parseSuggestion)
+}
+
+// Null when it was deleted meanwhile.
+export function updateSuggestion(id: string, change: (s: Suggestion) => Partial<Suggestion>): Suggestion | null {
+  return together(() => {
+    const s = getSuggestion(id)
+    if (!s) return null
+    const next = { ...s, ...change(s) }
+    db().prepare('UPDATE suggestions SET data = ? WHERE id = ?').run(JSON.stringify(next), id)
+    return next
+  })
 }

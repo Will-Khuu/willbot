@@ -25,6 +25,7 @@ const stubs = {
 }
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier.endsWith('.json')) return { ...nextResolve(specifier, context), importAttributes: { type: 'json' } }
     if (stubs[specifier]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[specifier]), shortCircuit: true }
     const local = context.parentURL?.startsWith(sourceDir) && specifier.startsWith('./') && !path.extname(specifier)
     return nextResolve(local ? `${specifier}.ts` : specifier, context)
@@ -39,8 +40,10 @@ const store = await import('./store.ts')
 const agent = await import('./agent.ts')
 const runStore = await import('./runStore.ts')
 const engine = await import('./engine.ts')
+const improver = await import('./improver.ts')
+const { learningTools } = await import('./learning.ts')
+const { runEvals } = await import('./evalRunner.ts')
 process.chdir(repo)
-hooks.deregister()
 
 const SOURCE = path.join(tmp, 'facts.md')
 fs.writeFileSync(SOURCE, 'PartFinder searches the parts list by photo. It works with JDE release 9.2.')
@@ -50,12 +53,14 @@ const BAD = 'PartFinder cuts downtime by 40%.'
 let calls
 let writer
 let reviewer
+let suggester
 let writerBot
 // Stands in for Claude Code. A chat session keeps its prompt open; a task step has an answer format.
 globalThis.__engineSdk = ({ prompt, options }) => {
   if (typeof prompt !== 'string') return chatSession(prompt)
   const events = new AsyncQueue()
-  const role = options.outputFormat.schema.properties.criteria ? 'review' : 'draft'
+  const { criteria, edits } = options.outputFormat.schema.properties
+  const role = edits ? 'suggest' : criteria ? 'review' : 'draft'
   const call = { role, prompt, options }
   calls.push(call)
   const count = calls.filter((c) => c.role === role).length
@@ -65,7 +70,7 @@ globalThis.__engineSdk = ({ prompt, options }) => {
     // A one-prompt session is over once it has answered.
     events.close()
   }
-  const file = path.join(options.additionalDirectories[0] ?? tmp, 'post.md')
+  const file = path.join(options.additionalDirectories?.[0] ?? tmp, 'post.md')
   const write = (text) => {
     events.push({ type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-test', content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { file_path: file, content: text } }] } })
     fs.writeFileSync(file, text)
@@ -73,7 +78,7 @@ globalThis.__engineSdk = ({ prompt, options }) => {
   }
   options.abortController.signal.addEventListener('abort', () => events.close())
   void (async () => {
-    const answer = await (role === 'draft' ? writer : reviewer)({ call, count, write, end })
+    const answer = await (role === 'draft' ? writer : role === 'review' ? reviewer : suggester)({ call, count, write, end })
     if (answer) end({ structured_output: answer })
   })()
   return { close: () => events.close(), [Symbol.asyncIterator]: () => events[Symbol.asyncIterator]() }
@@ -144,6 +149,7 @@ beforeEach(async () => {
   globalThis.__billing = null
 })
 after(async () => {
+  hooks.deregister()
   await agent.closeSession('chief')
   runStore.closeRunStore()
   fs.rmSync(tmp, { recursive: true, force: true })
@@ -379,4 +385,163 @@ test('a second delivery never replaces a different file', async () => {
   const two = await settled((await engine.startTask(task({ review: false }))).id)
   assert.notEqual(one.deliveredPath, two.deliveredPath)
   assert.equal(fs.readFileSync(one.deliveredPath, 'utf8'), GOOD)
+})
+
+// The improvement loop: an employee whose playbook never says to open with the
+// problem, and a checklist that asks for it.
+const PLAYBOOK = '# Post\n\n1. Write the post.\n2. Save it.\n'
+const FIX = 'Open with the problem.'
+function gapInPlaybook() {
+  const skill = path.join(writerBot.folder, '.claude/skills/playbooks')
+  fs.mkdirSync(path.join(skill, 'playbooks'), { recursive: true })
+  fs.writeFileSync(path.join(skill, 'playbooks/post.md'), PLAYBOOK)
+  fs.writeFileSync(path.join(skill, 'verify.md'), '# Verify\n\n1. **Opening.** The first line names the problem.\n2. **Clear.** It reads well.\n')
+  // Does what its playbook says, or what the feedback on its last draft says.
+  writer = ({ call, write }) => (write(call.prompt.includes(FIX) ? `A worn part has no number. ${GOOD}` : GOOD), delivered)
+  reviewer = ({ call }) => {
+    const opens = /<draft-[^>]*>\s*A worn part/.test(call.prompt)
+    return {
+      claims: [],
+      criteria: call.options.outputFormat.schema.properties.criteria.items.properties.id.enum.map((id) => (id === 'opening' && !opens
+        ? { id, evidence: 'no problem named', findings: [{ quote: GOOD, problem: 'It opens with the product.', fix: FIX }], score: 0 }
+        : { id, evidence: 'ok', findings: [], score: 3 })),
+    }
+  }
+  suggester = () => ({ why: 'It never says how to open.', edits: [{ before: '1. Write the post.', after: `1. Write the post. ${FIX}` }] })
+  return path.join(skill, 'playbooks/post.md')
+}
+let taskNumber = 0
+const doTasks = async (n) => {
+  const ids = []
+  for (let i = 0; i < n; i++) ids.push((await settled((await engine.startTask(task({ playbook: 'post.md', goal: `Subject no. ${++taskNumber};` }))).id)).id)
+  return ids
+}
+const suggestions = () => runStore.suggestionsOf(writerBot.id)
+const finished = () => until('the suggestion', () => ['ready', 'failed'].includes(suggestions()[0].status) && suggestions()[0])
+
+test('a gap in a playbook is found, a fix is written, and the test shows it helps', async () => {
+  const file = gapInPlaybook()
+  await doTasks(2)
+  assert.deepEqual(suggestions(), [])
+  const ids = await doTasks(2)
+  const [found] = suggestions()
+  assert.equal(found.status, 'found')
+  assert.deepEqual(found.reasons.map((r) => [r.id, r.count]), [['opening', 4]])
+  assert.equal(store.listItems().filter((i) => i.botId === writerBot.id && i.status === 'needs_you').length, 1)
+  // Counting is free: nothing was written or tested yet.
+  assert.equal(calls.filter((c) => c.role === 'suggest').length, 0)
+
+  const runsBefore = runStore.runsOf(writerBot.id).length
+  calls = []
+  improver.startSuggestion(found.id)
+  const done = await finished()
+  assert.equal(done.verdict, 'better')
+  assert.equal(done.trials.length, 12)
+  assert.ok(done.heldOut.every((h) => !done.evidence.includes(h.runId)) && done.heldOut.some((h) => h.runId === ids[1]))
+  const prompt = calls.find((c) => c.role === 'suggest').prompt
+  assert.ok(done.heldOut.every((h) => !prompt.includes(runStore.getRun(h.runId).brief.goal)))
+  // Both versions are held to the playbook in use.
+  assert.ok(calls.filter((c) => c.role === 'review').every((c) => !c.prompt.includes(`1. Write the post. ${FIX}`)))
+  assert.equal(fs.readFileSync(file, 'utf8'), PLAYBOOK)
+  assert.match(fs.readFileSync(done.file, 'utf8'), /Clearly better[\s\S]*Open with the problem/)
+  assert.equal(runStore.runsOf(writerBot.id).length, runsBefore)
+  assert.equal(fs.readdirSync(path.join(tmp, 'data/runs')).length, runsBefore)
+
+  // Once the user edits the playbook, counting starts over for the new version.
+  fs.writeFileSync(file, PLAYBOOK.replace('Write the post.', `Write the post. ${FIX}`))
+  await doTasks(1)
+  const { scores } = improver.improvementsState(writerBot)
+  assert.deepEqual(scores.map((s) => [s.passedFirst, s.tasks]), [[1, 1], [0, 4]])
+  assert.equal(suggestions().length, 1)
+})
+
+test('an edit that does not help is reported as no clear improvement', async () => {
+  gapInPlaybook()
+  await doTasks(3)
+  suggester = () => ({ why: 'Be nicer.', edits: [{ before: '2. Save it.', after: '2. Save it carefully.' }] })
+  improver.startSuggestion(suggestions()[0].id)
+  assert.equal((await finished()).verdict, 'no_clear_improvement')
+})
+
+test('a fix that does not fit the playbook is sent back once, then given up', async () => {
+  gapInPlaybook()
+  await doTasks(3)
+  suggester = () => ({ why: 'x', edits: [{ before: 'not in there', after: 'y' }] })
+  improver.startSuggestion(suggestions()[0].id)
+  const done = await finished()
+  assert.equal(done.status, 'failed')
+  assert.match(done.error, /exactly once/)
+  assert.match(calls.filter((c) => c.role === 'suggest')[1].prompt, /could not be used/)
+})
+
+test('a test cut off by a restart goes on without repeating finished tries', async () => {
+  gapInPlaybook()
+  await doTasks(3)
+  const normal = writer
+  let started = 0
+  writer = (step) => (++started > 4 ? new Promise(() => {}) : normal(step))
+  improver.startSuggestion(suggestions()[0].id)
+  await until('four tries', () => suggestions()[0].trials.length === 4)
+  globalThis.__willbotImproving.clear()
+  writer = normal
+  engine.pump()
+  const done = await finished()
+  assert.equal(done.verdict, 'better')
+  assert.equal(done.trials.length, 6)
+})
+
+test('stopping a test ends it and leaves no file', async () => {
+  gapInPlaybook()
+  await doTasks(3)
+  writer = () => new Promise(() => {})
+  const [{ id }] = suggestions()
+  improver.startSuggestion(id)
+  await until('a try to start', () => calls.at(-1).role === 'draft')
+  improver.dismissSuggestion(id)
+  await pause(20)
+  assert.equal(runStore.getSuggestion(id).status, 'dismissed')
+  assert.equal(fs.existsSync(path.join(writerBot.folder, 'suggestions')), false)
+  improver.noticeRepeats(writerBot.id)
+  assert.equal(suggestions().length, 1)
+})
+
+test("the user's corrections of a tracked task count for the employee who did it", async () => {
+  gapInPlaybook()
+  reviewer = honest
+  const [first, second] = await Promise.all([1, 2].map(async () => settled((await engine.startTask(task({ playbook: 'post.md', requesterId: 'chief' }))).id)))
+  const correct = (bot, taskId) => learningTools(bot).find((t) => t[0] === 'log_correction')[3]({ request: 'Post', did: 'No price', wanted: 'Says the price', playbook: null, task: taskId, suggested_fix: null })
+  assert.equal((await correct(store.createBot('Other', 'x'), first.id)).isError, true)
+  await correct(store.getBot('chief'), first.id)
+  assert.deepEqual(suggestions(), [])
+  await correct(store.getBot('chief'), second.id)
+  const [found] = suggestions()
+  assert.deepEqual(found.corrections.map((c) => c.wanted), ['Says the price', 'Says the price'])
+  assert.match(fs.readFileSync(path.join(writerBot.folder, 'corrections.md'), 'utf8'), /post\.md/)
+  assert.deepEqual(store.readEvals(writerBot.id).tests.map((t) => t.runId), [first.id, second.id])
+})
+
+test('a task test does the real work again and grades the draft', async () => {
+  gapInPlaybook()
+  const [id] = await doTasks(1)
+  store.updateEvals(writerBot.id, (f) => ({ ...f, tests: [{ id: 't', input: 'Task 1', expectPlaybook: 'post.md', lookFor: '', createdAt: '', runId: id }] }))
+  await runEvals(writerBot.id)
+  const normal = writer
+  writer = ({ write }) => (write(`A worn part has no number. ${GOOD}`), delivered)
+  await runEvals(writerBot.id)
+  writer = normal
+  const [after, before] = store.readEvals(writerBot.id).runs.map((r) => r.results[0])
+  assert.deepEqual([before.kind, before.pass, after.pass], ['task', false, true])
+  assert.match(before.grade.reason, /opens with the product/)
+  assert.equal(before.reply, GOOD)
+})
+
+test('editing the playbook yourself closes the notice about the old version', async () => {
+  const file = gapInPlaybook()
+  await doTasks(3)
+  const [{ id, itemId }] = suggestions()
+  fs.writeFileSync(file, `${PLAYBOOK}3. ${FIX}\n`)
+  improver.noticeRepeats(writerBot.id)
+  assert.equal(runStore.getSuggestion(id).status, 'dismissed')
+  assert.equal(store.listItems().find((i) => i.id === itemId).status, 'done')
+  assert.equal(suggestions().length, 1)
 })

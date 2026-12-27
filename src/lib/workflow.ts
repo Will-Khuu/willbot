@@ -33,6 +33,18 @@ function evaluationOf(steps: readonly Step[], attempt: number): Evaluation | nul
   return step?.result?.kind === 'evaluation' ? step.result.evaluation : null
 }
 
+// How the first draft did. It can be a later attempt when an answer was needed first.
+export function firstEvaluation(steps: readonly Step[]): Evaluation | null {
+  const first = steps.find((s) => s.status === 'done' && s.result?.kind === 'evaluation')
+  return first ? evaluationOf(steps, first.attempt) : null
+}
+
+// What the user added before anything was drafted.
+export function notesBeforeDraft(steps: readonly Step[]): string[] {
+  const drafted = steps.findIndex((s) => s.result?.kind === 'draft')
+  return humanNotes(drafted < 0 ? steps : steps.slice(0, drafted))
+}
+
 const failing = (e: Evaluation): Verdict[] => e.verdicts.filter((v) => !v.pass)
 
 // True when nothing that failed before got better: every old failure is still

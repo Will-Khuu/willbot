@@ -1,6 +1,7 @@
 import type { CatalogCard } from '@/lib/catalog'
 import type { FileHit, Upload } from '@/lib/context'
 import type { EvalTestInput } from '@/lib/evals'
+import type { ImprovementsState } from '@/lib/improver'
 import type { Answers, Bot, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model, PastChat } from '@/lib/types'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { HumanDecision, RunTrace, RunSummary } from '@/lib/runs'
@@ -35,6 +36,8 @@ export type EvalsState = EvalFile & { running: boolean; playbooks: string[] }
 
 // What /api/version says about the running server.
 export type Version = { version: string; notes: string[] }
+
+export type { ImprovementsState }
 
 export const api = {
   version: () => call<Version>('/api/version'),
@@ -106,6 +109,9 @@ export const api = {
   run: (id: string) => call<RunTrace & { draft: string | null }>(`/api/runs/${id}`),
   decideRun: (id: string, decision: HumanDecision, note: string) =>
     call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { decision, note } }),
+  saveTaskTest: (botId: string, runId: string) => call<EvalFile>(`/api/evals/${botId}`, { method: 'POST', json: { runId } }),
+  improvements: (botId: string) => call<ImprovementsState>(`/api/improvements?botId=${encodeURIComponent(botId)}`),
+  improve: (id: string, action: 'start' | 'dismiss') => call<{ ok: true }>(`/api/improvements/${id}`, { method: 'POST', json: { action } }),
   runEvals: (botId: string) => call<{ ok: true }>(`/api/evals/${botId}/run`, { method: 'POST' }),
 }
 

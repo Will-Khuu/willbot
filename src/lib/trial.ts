@@ -1,0 +1,63 @@
+import { randomUUID } from 'node:crypto'
+import { readArtifact, removeRunFiles } from './artifacts'
+import { draftModel, standardsFor } from './brief'
+import { checkDraft } from './checks'
+import type { Criterion, Evaluation, Run, Step } from './runs'
+import { runDraft, runReview, type StepDone, type StepWatch } from './step'
+import type { Bot } from './types'
+import { notesBeforeDraft } from './workflow'
+
+// Does a past task again, up to its first judged draft, to test a playbook. It
+// delivers nothing, tells nobody and leaves no task behind.
+
+const TRIAL_BUDGET_USD = 3
+
+export type TrialResult = { evaluation: Evaluation | null; draft: string; asked: string[]; costUsd: number; error: string | null; limited: boolean }
+export type TrialOptions = {
+  signal?: AbortSignal
+  // A playbook text to try instead of the one in use.
+  playbookText?: string
+  // Judged on top of the checklist.
+  extra?: Criterion[]
+}
+
+export async function tryTask(author: Bot, reviewer: Bot, past: Run, pastSteps: readonly Step[], { signal, playbookText, extra = [] }: TrialOptions = {}): Promise<TrialResult> {
+  const file = past.brief.playbook?.file ?? null
+  // Both versions are held to the playbook in use, so an edit can't win by asking for less.
+  const now = standardsFor(author, file)
+  const standards = { ...now, criteria: [...now.criteria, ...extra] }
+  const notes = notesBeforeDraft(pastSteps)
+  const details = [past.brief.details, ...notes.map((n) => `The user added: ${n}`)].filter(Boolean).join('\n\n')
+  const run: Run = { ...past, id: randomUUID(), brief: { ...past.brief, ...standards, details } }
+  const writing: Run = playbookText === undefined ? run : { ...run, brief: { ...run.brief, playbook: standardsFor(author, file, playbookText).playbook } }
+
+  let costUsd = 0
+  const watch = (): StepWatch => ({ signal: signal ?? new AbortController().signal, budgetUsd: Math.max(TRIAL_BUDGET_USD - costUsd, 0.01), onTool: () => {}, onContext: () => {} })
+  const result = (over: Partial<TrialResult>): TrialResult => ({ evaluation: null, draft: '', asked: [], costUsd, error: null, limited: false, ...over })
+  const broke = (step: StepDone, draft = '') => result({ draft, error: step.error ?? 'It gave no usable answer.', limited: step.limited })
+  try {
+    const drafted = await runDraft(writing, randomUUID(), author, draftModel(author, file), { do: 'draft', attempt: 1, revision: null }, watch())
+    costUsd += drafted.costUsd
+    if (drafted.result?.kind === 'missing') return result({ asked: drafted.result.questions })
+    if (drafted.result?.kind !== 'draft') return broke(drafted)
+    const { artifact } = drafted.result
+    const draft = artifact ? readArtifact(artifact) : ''
+    const checked = checkDraft(artifact && draft, run.brief.deliverable, run.brief.rules)
+    if (!checked.pass || !artifact) return result({ evaluation: checked, draft })
+
+    let problems: string[] = []
+    // A review that breaks its rules gets one more go, as in a real task.
+    for (let go = 0; go < 2; go++) {
+      const reviewed = await runReview(run, reviewer, author, notes, { do: 'review', attempt: 1, artifact, problems }, watch())
+      costUsd += reviewed.costUsd
+      if (reviewed.result?.kind === 'evaluation') return result({ evaluation: reviewed.result.evaluation, draft })
+      if (reviewed.result?.kind !== 'invalid_review') return broke(reviewed, draft)
+      problems = reviewed.result.problems
+    }
+    return result({ draft, error: 'The reviewer gave two reviews that could not be trusted.' })
+  } catch (e) {
+    return result({ error: e instanceof Error ? e.message : String(e) })
+  } finally {
+    removeRunFiles(run.id)
+  }
+}

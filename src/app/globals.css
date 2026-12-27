@@ -2413,6 +2413,15 @@ button.footRow:hover {
   overflow-wrap: anywhere;
 }
 
+.taskTrace del {
+  color: var(--danger);
+}
+
+.taskTrace ins {
+  color: var(--success);
+  text-decoration: none;
+}
+
 .taskDraft {
   max-height: 24em;
 }

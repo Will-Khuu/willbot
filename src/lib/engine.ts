@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import os from 'node:os'
-import path from 'node:path'
 import { deliver, deliverableProblem, freezeSources, readArtifact, removeRunFiles } from './artifacts'
 import { save, sendMessage } from './agent'
-import { checkDraft, DEFAULT_CRITERIA, parseCriteria, parseRules, NO_RULES, splitFrontmatter } from './checks'
+import { draftModel, standardsFor } from './brief'
+import { checkDraft } from './checks'
 import { classify } from './classify'
 import { billingOverride } from './env'
 import { isHr } from './hr'
-import { loadRoleTables, resolvePlaybook } from './router'
+import { noticeRepeats, pumpImprovements } from './improver'
 import {
   DEFAULT_BUDGET_USD, DEFAULT_MAX_ATTEMPTS, isOver, REASON_WORDS, NO_TOKENS, spent,
   type Brief, type ContextPiece, type HumanDecision, type NodeId, type Reason, type Run, type Step,
@@ -16,7 +15,7 @@ import {
   addEvent, deleteRuns, endStep, getRun, insertRun, openRuns, runsOf, startStep, stepsOf, unreportedRuns, updateRun,
 } from './runStore'
 import { currentUsage, publish, rt } from './runtime'
-import { listPlaybooks, playbooksForRouter, readOrEmpty, skillDir } from './skill'
+import { listPlaybooks, playbooksForRouter } from './skill'
 import { runDraft, runReview, type StepDone, type StepWatch } from './step'
 import { createItem, getBot, holdSchedulerLock, listBots, listItems, updateItem } from './store'
 import type { Bot, BotId } from './types'
@@ -82,22 +81,6 @@ async function pickPlaybook(bot: Bot, task: NewTask): Promise<string | null> {
   return found?.playbook ?? null
 }
 
-function briefFor(bot: Bot, task: NewTask, runId: string, playbook: string | null): Brief {
-  const dir = skillDir(bot)
-  const text = playbook ? readOrEmpty(`${dir}/playbooks/${playbook}`) : ''
-  const verify = parseCriteria(readOrEmpty(`${dir}/verify.md`))
-  return {
-    goal: task.goal,
-    details: task.details ?? '',
-    deliverable: task.deliverable,
-    playbook: playbook ? { file: playbook, text: splitFrontmatter(text).body.trim() } : null,
-    sources: freezeSources(runId, task.sources ?? []),
-    rules: text ? parseRules(text) : NO_RULES,
-    reviewGuide: verify.guide,
-    criteria: task.review === false ? [] : verify.criteria.length ? verify.criteria : DEFAULT_CRITERIA,
-  }
-}
-
 export async function startTask(task: NewTask): Promise<Run> {
   const bot = getBot(task.employeeId)
   if (!bot) throw new TaskError('There is no employee with that id.')
@@ -115,7 +98,11 @@ export async function startTask(task: NewTask): Promise<Run> {
   const id = randomUUID()
   let brief: Brief
   try {
-    brief = briefFor(bot, task, id, playbook)
+    const standards = standardsFor(bot, playbook)
+    brief = {
+      goal: task.goal, details: task.details ?? '', deliverable: task.deliverable, sources: freezeSources(id, task.sources ?? []),
+      ...standards, criteria: task.review === false ? [] : standards.criteria,
+    }
   } catch (e) {
     removeRunFiles(id)
     throw new TaskError((e as Error).message)
@@ -141,11 +128,16 @@ function note(botId: BotId, label: string): void {
   if (getBot(botId)) save(botId, { kind: 'activity', id: randomUUID(), botId, label, at: now() })
 }
 
+export function holdFor(ids: readonly (BotId | null)[]): string | null {
+  const paused = ids.map((id) => id && getBot(id)).find((b) => b && b.paused)
+  if (paused) return `${paused.name} is paused.`
+  return limitBlocks(currentUsage(), Date.now() / 1000) ? 'The plan limit is reached.' : null
+}
+
 // Why a run can't move right now, though nothing is wrong with it.
 function heldBy(run: Run): string | null {
-  const paused = [run.employeeId, run.reviewerId].map((id) => id && getBot(id)).find((b) => b && b.paused)
-  if (paused) return `${paused.name} is paused.`
-  if (limitBlocks(currentUsage(), Date.now() / 1000)) return 'The plan limit is reached.'
+  const held = holdFor([run.employeeId, run.reviewerId])
+  if (held) return held
   const last = stepsOf(run.id).at(-1)
   if (last?.status === 'deferred' && Date.now() - Date.parse(last.endedAt ?? last.startedAt) < LIMIT_RETRY_MS) return 'The plan limit is reached.'
   return null
@@ -162,6 +154,7 @@ export function pump(): void {
     void work(run.id)
   }
   for (const run of unreportedRuns()) void report(run)
+  pumpImprovements()
 }
 
 async function work(runId: string): Promise<void> {
@@ -170,6 +163,7 @@ async function work(runId: string): Promise<void> {
   let moved = false
   try {
     while (await advance(runId, ctrl)) moved = true
+    if (moved) learnFrom(runId)
   } catch (e) {
     console.error(`will-bot: the task ${runId} broke`, e)
     const run = getRun(runId)
@@ -182,6 +176,16 @@ async function work(runId: string): Promise<void> {
   }
   // Only after progress: a run that is held would otherwise start itself again at once.
   if (moved) pump()
+}
+
+// A problem in counting past failures must not touch the task itself.
+function learnFrom(runId: string): void {
+  try {
+    const run = getRun(runId)
+    if (run) noticeRepeats(run.employeeId)
+  } catch (e) {
+    console.error('will-bot: could not look for repeated failures', e)
+  }
 }
 
 // Does the next thing for a run. False when it is finished, waiting or held.
@@ -213,14 +217,6 @@ const newStep = (run: Run, node: NodeId, attempt: number, employeeId: BotId | nu
   runId: run.id, node, attempt, status: 'running', employeeId, model, context: [], result: null, error: null, sessionId: null,
   costUsd: 0, tokens: NO_TOKENS, endedAt: null,
 })
-
-function draftModel(bot: Bot, playbook: string | null): string | undefined {
-  if (!bot.router) return bot.model ?? undefined
-  const row = playbooksForRouter(bot).find((p) => p.file === playbook)
-  if (!row) return bot.model ?? undefined
-  const { user, defaults } = loadRoleTables((file) => readOrEmpty(file) || null, path.join(os.homedir(), '.claude'))
-  return resolvePlaybook(row, user, defaults).model
-}
 
 async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 'draft' | 'review' }>, ctrl: AbortController): Promise<boolean> {
   const held = heldBy(run)
@@ -372,7 +368,7 @@ export function resultText(run: Run, steps: readonly Step[]): string {
 }
 
 const NEXT: Partial<Record<Run['status'], string>> = {
-  succeeded: 'Read the file, then give the user the result in a few lines: what it is, where it is, and any [CONFIRM] items left in it. Do not rewrite it or assign it again.',
+  succeeded: 'Read the file, then give the user the result in a few lines: what it is, where it is, and any [CONFIRM] items left in it. Do not rewrite it or assign it again. If the user then says it is wrong, call log_correction with this task id.',
   failed: 'Tell the user what failed. Do not assign it again unless they ask.',
   waiting_human: 'Tell the user what is needed. When they answer in chat, pass their words on with answer_task. Never answer for them.',
 }

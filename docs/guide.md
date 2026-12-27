@@ -63,8 +63,9 @@ Ask Dr Egg "how's the team doing?" at any time. Every Monday at 9:00 AM his **We
 | A watch that turned itself off | After 5 runs with no reply from you |
 | Errors | 2 or more in a chat within 7 days, outside routines |
 | Unanswered cards | 2 or more expired within 7 days, or a Needs you item is over 7 days old |
-| Falling test scores | 2 or more fewer tests passed than in the run before, or the same test failed twice |
+| Falling test scores | 2 or more fewer tests passed than in the run before, or the same test failed twice. Routing tests and task tests are counted separately |
 | Repeated corrections | 3 in 30 days, or 2 for the same playbook |
+| A playbook that keeps causing the same problem | As soon as it repeats, and again when a fix tested better |
 | An account that needs sign-in | For marketplace employees that list it as required |
 | A missing plugin or working folder | As soon as it is gone |
 | An unused employee | After 21 days with no messages and no routine on. He reports it once; the Chief is exempt |
@@ -183,7 +184,9 @@ hashtags: Post 0-3
 
 Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks/` in its working folder, or in its plugin for a marketplace employee. Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.
 
-**Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the employee opened the expected playbook (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes.
+**Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the employee opened the expected playbook (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes. The panel calls these routing tests, because they check the plan and not the work.
+
+**Task tests** check the work. Open a finished tracked task and click **Save as a test**. Running the test does that task again from the same sources, and the Reviewer judges the first draft. Nothing is delivered. A task test takes a minute or two and needs the Reviewer.
 
 **Run history** shows each run's pass count, the playbooks skill's git commit, its cost and its time, so you can see whether a playbook edit made the employee better or worse. A marketplace employee shows the will-bot version instead of a commit. Click a run for each test's result and reply. A run cut off by a restart shows as interrupted.
 
@@ -192,6 +195,27 @@ Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks
 When you correct an employee, it calls `log_correction`. The correction goes into `corrections.md` in its working folder: the request, what it did, what you wanted, the playbook it belongs to and the playbook fix it suggests. If the playbook is one of its own, the correction is also saved as a test, with what you wanted as the pass criteria.
 
 An employee can run its own tests with `run_my_tests`. A weekly review routine uses it, reads the week's corrections, and writes `reviews/<date>.md` in the working folder with a scorecard, failures by cause, and suggested playbook edits. Employees never edit their playbooks themselves; you paste in the edits you agree with.
+
+When you correct a tracked task, the correction counts for the employee who did the work, and the saved test does that task again.
+
+### Improvements
+
+will-bot counts what goes wrong in tracked tasks. Counting uses none of your plan. A playbook appears under **Improvements** in the employee's details, and under **Needs you**, when either of these happens:
+
+- The same check failed on the first draft in 3 or more of its last 10 tasks with that version of the playbook.
+- You corrected work from the same playbook twice in 30 days.
+
+Nothing more happens until you click **Write and test a fix**. The panel first shows about how many drafts and reviews that uses. will-bot then does this:
+
+1. It writes a small edit to the playbook from some of the failed tasks.
+2. It does up to two other past tasks again, 3 times with the current playbook and 3 times with the edit. The edit was not written from those tasks. The Reviewer judges both versions by the current checklist.
+3. It saves the result in `suggestions/` in the working folder: the change, the reasons and the scores.
+
+The result says **clearly better** only when luck is an unlikely reason for the difference (5% or less). Otherwise it says there is no clear improvement, that the edit is worse, or that there were too few tasks to test it. Testing stops at $20 at API prices, waits when your plan limit is reached, and goes on after a restart.
+
+will-bot never edits a playbook. You make the edits you agree with. A suggestion that changes the playbook's own **Check** line says so, because that changes what the work is held to. A marketplace employee's playbook comes with will-bot, so its fix has to go into the will-bot repo.
+
+**First drafts by playbook version** shows how often first drafts passed with each version, so you can see whether an edit helped with real work.
 
 ## Model router
 

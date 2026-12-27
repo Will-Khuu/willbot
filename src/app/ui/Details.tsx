@@ -6,6 +6,7 @@ import { MODELS, type BotView, type Capabilities, type MemoryEntry, type Model }
 import { MODEL_LABELS } from '@/lib/router'
 import { api } from './api'
 import { Icon } from './icons'
+import { Improvements } from './Improvements'
 import { Routines } from './Routines'
 import { Screen } from './Screen'
 import { Tasks } from './Tasks'
@@ -48,6 +49,8 @@ function setupChips(caps: Capabilities, botId: string): string[] {
 
 export function Details(props: Props) {
   const { bot, memory, caps, open, focus, onClose, onSaveJob, onSaveMemory, onDelete } = props
+  // Reloads the tests when a task was saved as one.
+  const [testsSaved, setTestsSaved] = useState(0)
   const [editingJob, setEditingJob] = useState(false)
   const [job, setJob] = useState(bot.job)
   const [editing, setEditing] = useState<number | null>(null)
@@ -313,9 +316,11 @@ export function Details(props: Props) {
           </form>
         </section>
 
-        <Tasks bot={bot} />
+        <Tasks bot={bot} onTestSaved={() => setTestsSaved((n) => n + 1)} />
 
-        <Tests bot={bot} />
+        <Improvements bot={bot} />
+
+        <Tests key={testsSaved} bot={bot} />
 
         <section className="panelSection" ref={settingsRef} aria-labelledby="settings-label">
           <h3 className="sectionLabel" id="settings-label">

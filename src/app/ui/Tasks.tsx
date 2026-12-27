@@ -98,11 +98,12 @@ function StepLine({ step, tools }: { step: Step; tools: string[] }) {
   )
 }
 
-function Trace({ id, live, onChange }: { id: string; live: boolean; onChange: () => void }) {
+function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean; onChange: () => void; onTestSaved: () => void }) {
   const [trace, setTrace] = useState<(RunTrace & { draft: string | null }) | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -134,6 +135,17 @@ function Trace({ id, live, onChange }: { id: string; live: boolean; onChange: ()
     setBusy(false)
     await refresh()
     onChange()
+  }
+
+  const saveTest = async () => {
+    setError(null)
+    try {
+      await api.saveTaskTest(run.employeeId, id)
+      setSaved(true)
+      onTestSaved()
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }
 
   return (
@@ -171,6 +183,11 @@ function Trace({ id, live, onChange }: { id: string; live: boolean; onChange: ()
           <textarea id={`task-note-${id}`} className="field" rows={3} maxLength={10_000} value={note} onChange={(e) => setNote(e.target.value)} />
         </>
       )}
+      {run.status === 'succeeded' && run.brief.criteria.length > 0 && (
+        <button className="linkButton alignStart" disabled={saved} onClick={() => void saveTest()}>
+          {saved ? 'Saved under Tests of the employee who did it' : 'Save as a test'}
+        </button>
+      )}
       {!isOver(run.status) && (
         <div className="row">
           {run.status === 'waiting_human' && (
@@ -193,7 +210,7 @@ function Trace({ id, live, onChange }: { id: string; live: boolean; onChange: ()
 }
 
 // Tracked tasks this employee asked for, did or reviewed.
-export function Tasks({ bot }: { bot: BotView }) {
+export function Tasks({ bot, onTestSaved }: { bot: BotView; onTestSaved: () => void }) {
   const [runs, setRuns] = useState<RunSummary[]>([])
   const [open, setOpen] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -238,7 +255,7 @@ export function Tasks({ bot }: { bot: BotView }) {
                 {r.requester && ` for ${r.requester}`} · {timeOf(r.createdAt)}
               </span>
             </span>
-            {open === r.id && <Trace id={r.id} live={!isOver(r.status)} onChange={() => void refresh()} />}
+            {open === r.id && <Trace id={r.id} live={!isOver(r.status)} onChange={() => void refresh()} onTestSaved={onTestSaved} />}
           </li>
         ))}
       </ul>
