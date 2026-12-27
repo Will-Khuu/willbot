@@ -1,0 +1,169 @@
+import { z } from 'zod'
+
+// The records of a tracked task: one run, its steps, and what each step left.
+// Pure types, shared by the engine, the store and the UI.
+
+export const DEFAULT_MAX_ATTEMPTS = 3
+export const DEFAULT_BUDGET_USD = 5
+
+export const RUN_STATUSES = ['queued', 'running', 'waiting_human', 'succeeded', 'failed', 'cancelled'] as const
+export type RunStatus = (typeof RUN_STATUSES)[number]
+
+export const REASONS = [
+  'passed', 'accepted', 'max_attempts', 'no_improvement', 'missing_information', 'invalid_review', 'budget', 'fatal_error', 'cancelled',
+] as const
+export type Reason = (typeof REASONS)[number]
+
+// A file kept as it was. The path is inside will-bot's own run folder.
+export const ArtifactSchema = z.object({ name: z.string(), path: z.string(), sha256: z.string(), bytes: z.number().int().nonnegative() })
+export type Artifact = z.infer<typeof ArtifactSchema>
+
+// One thing the deliverable must meet, from the playbook, verify.md or will-bot.
+export const CriterionSchema = z.object({ id: z.string(), title: z.string(), text: z.string() })
+export type Criterion = z.infer<typeof CriterionSchema>
+
+// A limit code can check: the count of something in one section, or the whole file.
+export const LimitSchema = z.object({
+  kind: z.enum(['words', 'links', 'hashtags']),
+  section: z.string().nullable(),
+  min: z.number().int().nonnegative(),
+  max: z.number().int().nonnegative(),
+})
+export type Limit = z.infer<typeof LimitSchema>
+export const RulesSchema = z.object({ sections: z.array(z.string()), limits: z.array(LimitSchema) })
+export type Rules = z.infer<typeof RulesSchema>
+
+// Everything a run was asked to do, fixed when it starts, so a later edit to a
+// playbook or a source never changes a run half way.
+export const BriefSchema = z.object({
+  goal: z.string(),
+  details: z.string(),
+  deliverable: z.string(),
+  playbook: z.object({ file: z.string(), text: z.string() }).nullable(),
+  sources: z.array(ArtifactSchema),
+  rules: RulesSchema,
+  // What the reviewer does before it judges, from the top of verify.md.
+  reviewGuide: z.string(),
+  // Empty means no reviewer: code checks alone decide.
+  criteria: z.array(CriterionSchema),
+})
+export type Brief = z.infer<typeof BriefSchema>
+
+export const FindingSchema = z.object({ quote: z.string(), problem: z.string(), fix: z.string() })
+export type Finding = z.infer<typeof FindingSchema>
+
+export const MAX_SCORE = 3
+export const PASS_SCORE = 2
+export const VerdictSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  by: z.enum(['code', 'reviewer']),
+  score: z.number().int().min(0).max(MAX_SCORE),
+  pass: z.boolean(),
+  evidence: z.string(),
+  findings: z.array(FindingSchema),
+})
+export type Verdict = z.infer<typeof VerdictSchema>
+
+export const EvaluationSchema = z.object({ pass: z.boolean(), verdicts: z.array(VerdictSchema) })
+export type Evaluation = z.infer<typeof EvaluationSchema>
+
+export const HUMAN_DECISIONS = ['accept', 'revise', 'cancel'] as const
+export type HumanDecision = (typeof HUMAN_DECISIONS)[number]
+
+export const StepResultSchema = z.discriminatedUnion('kind', [
+  // artifact is null when the employee said it was done but left no file.
+  z.object({ kind: z.literal('draft'), artifact: ArtifactSchema.nullable(), summary: z.string() }),
+  z.object({ kind: z.literal('missing'), questions: z.array(z.string()) }),
+  z.object({ kind: z.literal('evaluation'), evaluation: EvaluationSchema }),
+  // The reviewer broke its own rules, such as quoting text that isn't there.
+  z.object({ kind: z.literal('invalid_review'), problems: z.array(z.string()) }),
+  z.object({ kind: z.literal('human'), decision: z.enum(HUMAN_DECISIONS), note: z.string(), by: z.enum(['user', 'employee']) }),
+])
+export type StepResult = z.infer<typeof StepResultSchema>
+
+export const NODES = ['draft', 'check', 'review', 'human'] as const
+export type NodeId = (typeof NODES)[number]
+
+export const TokensSchema = z.object({ input: z.number(), cacheWrite: z.number(), cacheRead: z.number(), output: z.number() })
+export type Tokens = z.infer<typeof TokensSchema>
+
+// What a step was given, so the trace can say why it did what it did.
+export const ContextPieceSchema = z.object({ what: z.string(), source: z.string(), chars: z.number().int(), sha256: z.string() })
+export type ContextPiece = z.infer<typeof ContextPieceSchema>
+
+// interrupted: will-bot stopped mid-step. deferred: the plan limit was reached, which is nobody's failure.
+export const STEP_STATUSES = ['running', 'done', 'error', 'interrupted', 'deferred', 'cancelled'] as const
+export const StepSchema = z.object({
+  id: z.string(),
+  runId: z.string(),
+  node: z.enum(NODES),
+  attempt: z.number().int().positive(),
+  status: z.enum(STEP_STATUSES),
+  employeeId: z.string().nullable(),
+  model: z.string().nullable(),
+  context: z.array(ContextPieceSchema),
+  result: StepResultSchema.nullable(),
+  error: z.string().nullable(),
+  sessionId: z.string().nullable(),
+  costUsd: z.number(),
+  tokens: TokensSchema,
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+})
+export type Step = z.infer<typeof StepSchema>
+
+export const RunSchema = z.object({
+  id: z.string(),
+  // Shared by a task and everything delegated from it.
+  taskId: z.string(),
+  parentRunId: z.string().nullable(),
+  // Who asked, and hears back. Null when the user started it directly.
+  requesterId: z.string().nullable(),
+  employeeId: z.string(),
+  reviewerId: z.string().nullable(),
+  status: z.enum(RUN_STATUSES),
+  reason: z.enum(REASONS).nullable(),
+  brief: BriefSchema,
+  maxAttempts: z.number().int().positive(),
+  budgetUsd: z.number().positive(),
+  // Where the finished file was put for the user.
+  deliveredPath: z.string().nullable(),
+  // The status the requester was last told about, so a restart tells it once.
+  reported: z.enum(RUN_STATUSES).nullable(),
+  itemId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+export type Run = z.infer<typeof RunSchema>
+
+export type RunEvent = { id: number; runId: string; stepId: string | null; at: string; type: string; data: Record<string, unknown> }
+export type RunTrace = { run: Run; steps: Step[]; events: RunEvent[] }
+
+export const NO_TOKENS: Tokens = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 }
+
+export function isOver(status: RunStatus): boolean {
+  return status === 'succeeded' || status === 'failed' || status === 'cancelled'
+}
+
+export function spent(steps: readonly Step[]): number {
+  return steps.reduce((sum, s) => sum + s.costUsd, 0)
+}
+
+export function tokensOf(steps: readonly Step[]): Tokens {
+  return steps.reduce((sum, { tokens: t }) => ({
+    input: sum.input + t.input, cacheWrite: sum.cacheWrite + t.cacheWrite, cacheRead: sum.cacheRead + t.cacheRead, output: sum.output + t.output,
+  }), NO_TOKENS)
+}
+
+export const REASON_WORDS: Record<Reason, string> = {
+  passed: 'Passed every check.',
+  accepted: 'You accepted it as it is.',
+  max_attempts: 'It still fails a check after the last allowed draft.',
+  no_improvement: 'The last revision fixed nothing.',
+  missing_information: 'Something needed for the task is missing.',
+  invalid_review: 'The reviewer gave two reviews that could not be trusted.',
+  budget: 'It reached its budget.',
+  fatal_error: 'It kept failing for a technical reason.',
+  cancelled: 'It was cancelled.',
+}

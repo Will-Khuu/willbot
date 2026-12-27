@@ -1,0 +1,134 @@
+import { MAX_SCORE, type Criterion, type Evaluation, type Finding, type Limit, type Rules, type Verdict } from './runs'
+
+// Checks that need no model. The rules come from Markdown the playbook's author
+// writes: limits in the playbook's frontmatter, criteria in verify.md.
+
+export const NO_RULES: Rules = { sections: [], limits: [] }
+
+export function splitFrontmatter(text: string): { head: string; body: string } {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text)
+  return { head: m?.[1] ?? '', body: m ? text.slice(m[0].length) : text }
+}
+
+const LIMIT = /^(?:(.+?)\s+)?(\d+)\s*[-–]\s*(\d+)$/
+
+// sections: Post, Image
+// words: Post 60-150
+// links: Post 0-1; Email 1-1
+export function parseRules(playbook: string): Rules {
+  const { head } = splitFrontmatter(playbook)
+  const value = (key: string) => new RegExp(`^${key}:[ \\t]*(.+?)[ \\t]*\\r?$`, 'm').exec(head)?.[1] ?? ''
+  const list = (text: string, by: string) => text.split(by).map((s) => s.trim()).filter(Boolean)
+  const limits = (['words', 'links', 'hashtags'] as const).flatMap((kind) => list(value(kind), ';').map((text): Limit => {
+    const m = LIMIT.exec(text)
+    if (!m || Number(m[2]) > Number(m[3])) throw new Error(`"${kind}: ${text}" should look like "${kind}: Post 60-150".`)
+    return { kind, section: m[1] ?? null, min: Number(m[2]), max: Number(m[3]) }
+  }))
+  const sections = list(value('sections'), ',')
+  for (const { section } of limits) if (section && !sections.includes(section)) sections.push(section)
+  return { sections, limits }
+}
+
+// The rules in words, so the writer knows what will be checked.
+export function describeRules({ sections, limits }: Rules): string[] {
+  return [
+    ...(sections.length ? [`The file has a heading for each of these sections, named exactly: ${sections.join(', ')}.`] : []),
+    ...limits.map((l) => `${l.section ? `The ${l.section} section` : 'The file'} has ${l.min === l.max ? l.min : `${l.min} to ${l.max}`} ${l.kind}.`),
+  ]
+}
+
+const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/
+
+export function sectionOf(text: string, title: string): string | null {
+  const lines = text.split(/\r?\n/)
+  const plain = (s: string) => s.replace(/[*_`:]/g, '').trim().toLowerCase()
+  const at = lines.findIndex((l) => plain(HEADING.exec(l)?.[2] ?? '') === plain(title))
+  if (at < 0) return null
+  const level = HEADING.exec(lines[at]!)![1]!.length
+  const end = lines.findIndex((l, i) => i > at && (HEADING.exec(l)?.[1]?.length ?? 9) <= level)
+  return lines.slice(at + 1, end < 0 ? undefined : end).join('\n')
+}
+
+const URL = /(?:https?:\/\/|\bwww\.)[^\s)>\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|co)\b(?:\/[^\s)>\]]*)?/gi
+const HASHTAG = /(?<![\w&/])#[a-z]\w*/gi
+
+export function count(kind: Limit['kind'], text: string): number {
+  if (kind === 'hashtags') return text.match(HASHTAG)?.length ?? 0
+  if (kind === 'links') {
+    const urls = (text.match(URL) ?? []).map((u) => u.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[.,;:!?/]+$/, ''))
+    return new Set(urls).size
+  }
+  // What a reader reads: no comments, addresses, tags for the author, or hashtags.
+  const words = text
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/\[CONFIRM[^\]]*\]/gi, ' ')
+    .replace(/\]\([^)]*\)/g, ' ')
+    .replace(URL, ' ')
+    .replace(HASHTAG, ' ')
+    .split(/\s+/)
+  return words.filter((w) => /[\p{L}\p{N}]/u.test(w)).length
+}
+
+function verdict(id: string, title: string, evidence: string, findings: Finding[]): Verdict {
+  return { id, title, by: 'code', score: findings.length ? 0 : MAX_SCORE, pass: findings.length === 0, evidence, findings }
+}
+
+export function evaluationOf(verdicts: Verdict[]): Evaluation {
+  return { pass: verdicts.length > 0 && verdicts.every((v) => v.pass), verdicts }
+}
+
+// text is null when the employee left no readable file.
+export function checkDraft(text: string | null, name: string, rules: Rules): Evaluation {
+  if (text === null) {
+    return evaluationOf([verdict('file-exists', 'The file exists', `${name} is missing, empty or not text.`, [
+      { quote: '', problem: `There is no usable ${name}.`, fix: `Write the whole deliverable to ${name} in the work folder.` },
+    ])])
+  }
+  const verdicts = [verdict('file-exists', 'The file exists', `${name}, ${count('words', text)} words.`, [])]
+  if (rules.sections.length) {
+    const missing = rules.sections.filter((s) => sectionOf(text, s) === null)
+    verdicts.push(verdict('sections', 'Every section is there', missing.length ? `Missing: ${missing.join(', ')}.` : rules.sections.join(', '),
+      missing.map((s) => ({ quote: '', problem: `There is no "${s}" heading.`, fix: `Add a "## ${s}" section.` }))))
+  }
+  for (const limit of rules.limits) {
+    const part = limit.section ? sectionOf(text, limit.section) : text
+    // The missing section is already a finding.
+    if (part === null) continue
+    const n = count(limit.kind, part)
+    const where = limit.section ?? 'the file'
+    const range = limit.min === limit.max ? `${limit.min}` : `${limit.min} to ${limit.max}`
+    const ok = n >= limit.min && n <= limit.max
+    verdicts.push(verdict(`${limit.kind}-${(limit.section ?? 'file').toLowerCase().replace(/\W+/g, '-')}`, `Number of ${limit.kind} in ${where}`,
+      `${n} ${limit.kind}, allowed ${range}.`,
+      ok ? [] : [{ quote: '', problem: `${where} has ${n} ${limit.kind}; the limit is ${range}.`, fix: n > limit.max ? `Cut ${n - limit.max}.` : `Add ${limit.min - n}.` }]))
+  }
+  return evaluationOf(verdicts)
+}
+
+// Reads the numbered list in verify.md: "1. **Sourced.** Every claim …".
+export function parseCriteria(verify: string): { guide: string; criteria: Criterion[] } {
+  const lines = verify.split(/\r?\n/)
+  const first = lines.findIndex((l) => /^\d+\.\s/.test(l))
+  if (first < 0) return { guide: '', criteria: [] }
+  const criteria: Criterion[] = []
+  for (const line of lines.slice(first)) {
+    const item = /^\d+\.\s+(.*)$/.exec(line)
+    if (item) {
+      const named = /^\*\*(.+?)\*\*\s*(.*)$/.exec(item[1]!)
+      const title = (named?.[1] ?? item[1]!).replace(/[.:]$/, '').trim()
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+      const taken = criteria.some((c) => c.id === slug)
+      criteria.push({ id: taken || !slug ? `${slug}-${criteria.length + 1}` : slug, title, text: item[1]!.replace(/\*\*/g, '').trim() })
+    } else if (/^\s+\S/.test(line)) criteria.at(-1)!.text += ` ${line.trim()}`
+    else if (line.trim()) break
+  }
+  return { guide: lines.slice(0, first).filter((l) => !/^#\s/.test(l)).join('\n').trim(), criteria }
+}
+
+// For an employee whose playbooks have no verify.md.
+export const DEFAULT_CRITERIA: Criterion[] = [
+  { id: 'follows-the-brief', title: 'Follows the brief', text: 'It does what the task asks, for the reader the task names, and nothing it rules out.' },
+  { id: 'complete', title: 'Complete', text: 'Nothing the task or the playbook asks for is missing.' },
+  { id: 'accurate', title: 'Accurate', text: 'Every fact, name, number and date matches the sources.' },
+  { id: 'clear', title: 'Clear', text: 'The reader can follow it the first time. It has no filler or repetition.' },
+]

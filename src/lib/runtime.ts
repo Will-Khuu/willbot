@@ -100,6 +100,8 @@ type Runtime = {
   sendTail: Map<BotId, Promise<void>>
   // Teammate messages since the employee's last message from the user or a routine.
   hops: Map<BotId, number>
+  // Employees working on a step of a tracked task, and who asked for it.
+  tasks: Map<BotId, BotId | null>
   keepAwake?: { child: ChildProcess | null; lastSpawnAt: number | null; errorLogged: boolean }
   capabilities?: { at: number; ttl: number; value: Promise<Capabilities> }
   // Plan usage from the latest rate_limit_event; undefined until read from data/usage.json.
@@ -141,11 +143,13 @@ export const rt: Runtime = (g.__willbotSessions ??= {
   sending: new Map(),
   sendTail: new Map(),
   hops: new Map(),
+  tasks: new Map(),
 })
 // A runtime kept across an HMR from before these fields existed.
 rt.sending ??= new Map()
 rt.sendTail ??= new Map()
 rt.hops ??= new Map()
+rt.tasks ??= new Map()
 rt.keepAwake ??= { child: null, lastSpawnAt: null, errorLogged: false }
 
 const CAPABILITIES_TTL_MS = 10 * 60 * 1000
@@ -262,17 +266,18 @@ export function viewBot(
   const waiting = [...rt.decisions.values()].some((d) => d.botId === bot.id || d.ownerId === bot.id)
   const live = rt.sessions.get(bot.id)
   const delegator = delegatedBy(bot.id)
+  const workingFor = delegator ?? rt.tasks.get(bot.id)
   const status: BotStatus = bot.paused
     ? 'paused'
     : waiting
       ? 'needs_approval'
-      : (live && isWorking(live.state)) || delegator || rt.sending.get(bot.id)?.size
+      : (live && isWorking(live.state)) || delegator || rt.tasks.has(bot.id) || rt.sending.get(bot.id)?.size
         ? 'working'
         : 'idle'
   const statusLine = {
     paused: 'Paused · you are driving',
     needs_approval: 'Needs your answer',
-    working: delegator ? `Working for ${names.get(delegator) ?? delegator}` : 'Working',
+    working: workingFor ? `Working for ${names.get(workingFor) ?? workingFor}` : 'Working',
     idle: nextRoutine ? `Idle · next: ${nextRoutine}` : 'Idle',
   }[status]
   return { ...bot, status, statusLine, delegatedBy: delegator, ...chat }

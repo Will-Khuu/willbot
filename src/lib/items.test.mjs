@@ -73,6 +73,7 @@ const hooks = registerHooks({
     let source
     if (context.parentURL?.endsWith('/scheduler.ts')) {
       if (specifier === './agent') source = `export const save = () => {}; export const sendMessage = (bot, text) => globalThis.__itemTest.delivered.push({ botId: bot.id, text })`
+      if (specifier === './engine') source = 'export const pump = () => {}'
       if (specifier === './env') source = 'export const billingOverride = async () => null'
     }
     if (specifier === '@anthropic-ai/claude-agent-sdk') source = 'export const query = () => {}; export const tool = (...args) => args; export const resolveSettings = async () => ({ effective: {}, sources: [] })'

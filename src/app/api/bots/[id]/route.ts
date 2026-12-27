@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { applyModel, changeFolder, closeSession, markChiefStale, markStale } from '@/lib/agent'
 import { ExtraFoldersSchema, FolderPathSchema } from '@/lib/folders'
+import { forgetRuns } from '@/lib/engine'
 import { error, findBot, parseBody, type IdParams } from '@/lib/http'
 import { BotNameSchema } from '@/lib/names'
 import { deleteBot, updateBot } from '@/lib/store'
@@ -46,6 +47,7 @@ export async function DELETE(_req: Request, { params }: IdParams) {
   if (bot instanceof Response) return bot
   if (bot.builtin === 'chief') return error(400, 'The Chief of Staff cannot be deleted.')
   await closeSession(bot.id)
+  forgetRuns(bot.id)
   deleteBot(bot.id)
   markChiefStale()
   return new Response(null, { status: 204 })

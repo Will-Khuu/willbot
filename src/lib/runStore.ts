@@ -1,0 +1,181 @@
+import fs from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { randomUUID } from 'node:crypto'
+import { dataPath } from './dataDir'
+import { RunSchema, StepSchema, type Run, type RunEvent, type RunTrace, type Step } from './runs'
+import type { BotId } from './types'
+
+// Tracked tasks on disk. A step and the run it moves on are saved together, so
+// a crash leaves the records either before a change or after it, never between.
+
+const SCHEMA = `
+  CREATE TABLE runs (
+    id TEXT PRIMARY KEY, employee_id TEXT NOT NULL, requester_id TEXT, reviewer_id TEXT,
+    status TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL
+  );
+  CREATE INDEX runs_status ON runs (status);
+  CREATE TABLE steps (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
+    run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE, data TEXT NOT NULL
+  );
+  CREATE INDEX steps_run ON steps (run_id);
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    step_id TEXT, at TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL
+  );
+  CREATE INDEX events_run ON events (run_id);
+  PRAGMA user_version = 1;
+`
+
+// Next dev re-evaluates modules on HMR; one connection survives it.
+const g = globalThis as typeof globalThis & { __willbotRuns?: DatabaseSync }
+
+function db(): DatabaseSync {
+  if (g.__willbotRuns) return g.__willbotRuns
+  const file = dataPath('runs.db')
+  fs.mkdirSync(dataPath(), { recursive: true, mode: 0o700 })
+  // Briefs and drafts are private. SQLite gives its side files the same mode.
+  fs.closeSync(fs.openSync(file, 'a', 0o600))
+  const open = new DatabaseSync(file)
+  open.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
+  const version = Number(open.prepare('PRAGMA user_version').get()?.user_version)
+  if (version === 0) open.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`)
+  return (g.__willbotRuns = open)
+}
+
+export function closeRunStore(): void {
+  g.__willbotRuns?.close()
+  g.__willbotRuns = undefined
+}
+
+function together<T>(change: () => T): T {
+  const d = db()
+  d.exec('BEGIN IMMEDIATE')
+  try {
+    const out = change()
+    d.exec('COMMIT')
+    return out
+  } catch (e) {
+    d.exec('ROLLBACK')
+    throw e
+  }
+}
+
+type Row = { data: string }
+const parseRun = (row: unknown): Run => RunSchema.parse(JSON.parse((row as Row).data))
+const parseStep = (row: unknown): Step => StepSchema.parse(JSON.parse((row as Row).data))
+
+function putRun(run: Run): void {
+  db().prepare(`
+    INSERT INTO runs (id, employee_id, requester_id, reviewer_id, status, created_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET status = excluded.status, data = excluded.data
+  `).run(run.id, run.employeeId, run.requesterId, run.reviewerId, run.status, run.createdAt, JSON.stringify(run))
+}
+
+export type NewEvent = { stepId?: string; type: string; data?: Record<string, unknown> }
+
+function putEvents(runId: string, events: readonly NewEvent[]): void {
+  const insert = db().prepare('INSERT INTO events (run_id, step_id, at, type, data) VALUES (?, ?, ?, ?, ?)')
+  for (const e of events) insert.run(runId, e.stepId ?? null, new Date().toISOString(), e.type, JSON.stringify(e.data ?? {}))
+}
+
+export function insertRun(run: Run): void {
+  together(() => {
+    putRun(run)
+    putEvents(run.id, [{ type: 'created', data: { employee: run.employeeId, requester: run.requesterId, reviewer: run.reviewerId } }])
+  })
+}
+
+export function getRun(id: string): Run | null {
+  const row = db().prepare('SELECT data FROM runs WHERE id = ?').get(id)
+  return row ? parseRun(row) : null
+}
+
+export function stepsOf(runId: string): Step[] {
+  return db().prepare('SELECT data FROM steps WHERE run_id = ? ORDER BY seq').all(runId).map(parseStep)
+}
+
+export function traceOf(id: string): RunTrace | null {
+  const run = getRun(id)
+  if (!run) return null
+  const events = db().prepare('SELECT * FROM events WHERE run_id = ? ORDER BY id').all(id) as
+    { id: number; run_id: string; step_id: string | null; at: string; type: string; data: string }[]
+  return {
+    run,
+    steps: stepsOf(id),
+    events: events.map((e): RunEvent => ({ id: e.id, runId: e.run_id, stepId: e.step_id, at: e.at, type: e.type, data: JSON.parse(e.data) })),
+  }
+}
+
+// Runs still to be worked on, oldest first.
+export function openRuns(): Run[] {
+  return db().prepare("SELECT data FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at").all().map(parseRun)
+}
+
+// Finished or waiting runs whose requester hasn't been told.
+export function unreportedRuns(): Run[] {
+  return db().prepare("SELECT data FROM runs WHERE status NOT IN ('queued', 'running') AND json_extract(data, '$.reported') IS NOT status")
+    .all().map(parseRun)
+}
+
+// Runs an employee asked for, did or reviewed, newest first.
+export function runsOf(botId: BotId, limit = 30): Run[] {
+  return db().prepare('SELECT data FROM runs WHERE employee_id = ?1 OR requester_id = ?1 OR reviewer_id = ?1 ORDER BY created_at DESC LIMIT ?2')
+    .all(botId, limit).map(parseRun)
+}
+
+export type RunPatch = Partial<Pick<Run, 'status' | 'reason' | 'deliveredPath' | 'reported' | 'itemId'>>
+
+function patchRun(id: string, patch: RunPatch): Run {
+  const run = getRun(id)
+  if (!run) throw new Error('That task was deleted.')
+  const next = { ...run, ...patch, updatedAt: new Date().toISOString() }
+  putRun(next)
+  return next
+}
+
+export function updateRun(id: string, patch: RunPatch, ...events: NewEvent[]): Run {
+  return together(() => {
+    const next = patchRun(id, patch)
+    putEvents(id, events)
+    return next
+  })
+}
+
+export function startStep(step: Omit<Step, 'id' | 'startedAt'>, ...events: NewEvent[]): Step {
+  return together(() => {
+    const started: Step = { ...step, id: randomUUID(), startedAt: new Date().toISOString() }
+    db().prepare('INSERT INTO steps (id, run_id, data) VALUES (?, ?, ?)').run(started.id, started.runId, JSON.stringify(started))
+    // An answer opens the run again, so the next outcome is news even if it is the same one.
+    patchRun(step.runId, step.node === 'human' ? { status: 'queued', reason: null, reported: null, itemId: null } : { status: 'running', reason: null })
+    putEvents(step.runId, [{ stepId: started.id, type: 'step_started', data: { node: step.node, attempt: step.attempt } }, ...events])
+    return started
+  })
+}
+
+export type StepEnd = Pick<Step, 'status'> & Partial<Pick<Step, 'result' | 'error' | 'sessionId' | 'model' | 'costUsd' | 'tokens' | 'context'>>
+
+// Only a step still running can end, so a late answer from a cancelled or
+// interrupted step changes nothing.
+export function endStep(id: string, end: StepEnd): Step | null {
+  return together(() => {
+    const row = db().prepare('SELECT data FROM steps WHERE id = ?').get(id)
+    const step = row ? parseStep(row) : null
+    if (step?.status !== 'running') return null
+    const ended: Step = { ...step, ...end, endedAt: new Date().toISOString() }
+    db().prepare('UPDATE steps SET data = ? WHERE id = ?').run(JSON.stringify(ended), id)
+    putEvents(step.runId, [{ stepId: id, type: 'step_ended', data: { node: step.node, attempt: step.attempt, status: end.status, error: end.error ?? null } }])
+    return ended
+  })
+}
+
+export function addEvent(runId: string, event: NewEvent): void {
+  putEvents(runId, [event])
+}
+
+export function deleteRuns(botId: BotId): string[] {
+  const ids = db().prepare('SELECT id FROM runs WHERE employee_id = ? OR requester_id = ?').all(botId, botId).map((r) => String(r.id))
+  for (const id of ids) db().prepare('DELETE FROM runs WHERE id = ?').run(id)
+  return ids
+}

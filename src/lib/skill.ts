@@ -18,7 +18,7 @@ export function listPlaybooks(bot: Pick<Bot, 'template' | 'folder'>): string[] {
   }
 }
 
-const read = (file: string): string => {
+export const readOrEmpty = (file: string): string => {
   try {
     return fs.readFileSync(file, 'utf8')
   } catch {
@@ -34,9 +34,9 @@ export function playbooksForRouter(bot: Pick<Bot, 'template' | 'folder'>): Playb
   const files = listPlaybooks(bot)
   if (files.length === 0) return []
   const dir = skillDir(bot)
-  const rows = read(`${dir}/SKILL.md`).split(/\r?\n/).filter((l) => l.trimStart().startsWith('|'))
+  const rows = readOrEmpty(`${dir}/SKILL.md`).split(/\r?\n/).filter((l) => l.trimStart().startsWith('|'))
   return files.map((file) => {
-    const text = read(`${dir}/playbooks/${file}`)
+    const text = readOrEmpty(`${dir}/playbooks/${file}`)
     const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ''
     const role = /^role:[ \t]*["']?(.+?)["']?[ \t]*\r?$/m.exec(head)?.[1]?.toLowerCase() ?? null
     const row = rows.find((l) => l.includes(`playbooks/${file}`))?.split('|')[1]?.trim()
