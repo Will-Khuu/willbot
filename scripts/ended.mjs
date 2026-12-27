@@ -13,7 +13,7 @@ export const tally = (endings) => ENDINGS.map((e) => `${endings.filter((x) => x 
 export function firstDraftWords(first) {
   if (!first) return 'no first draft was judged'
   const failed = [...new Set(first.verdicts.filter((v) => !v.pass).map((v) => v.id))].join(', ')
-  if (first.complete) return failed ? `failed ${failed}` : 'passed'
+  if (first.complete) return first.passed ? 'passed' : [failed && `failed ${failed}`, first.problems.join(' ')].filter(Boolean).join('; ')
   return `not fully checked, ${first.problems.length ? `the review was invalid: ${first.problems.join(' ')}` : 'a check or review never ended'}${failed && `; failed ${failed}`}`
 }
 

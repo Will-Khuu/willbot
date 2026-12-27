@@ -38,6 +38,7 @@ function evaluationOf(steps: readonly Step[], attempt: number): Evaluation | nul
 
 // How the first draft did, by what judged that draft and nothing later. complete:
 // every check and review it had to have ended in a verdict that still counts.
+// problems: why a review doesn't count, or what is wrong with the parts in it.
 // Null: it is still being judged, the user stopped it, or nothing ever judges it.
 export type FirstDraft = { complete: boolean; passed: boolean; verdicts: Verdict[]; problems: string[] }
 export function firstDraft(run: Judged & Pick<Run, 'status'>, all: readonly Step[]): FirstDraft | null {
@@ -52,15 +53,26 @@ export function firstDraft(run: Judged & Pick<Run, 'status'>, all: readonly Step
   const judges = judgesOf(own)
   const verdicts = judges.flatMap((j) => j.evaluation?.verdicts ?? [])
   const unproven = outdated(run, steps, judges)
-  const complete = unjudged(run, steps, at + 1).length === 0 && unproven.length === 0
-  if (!complete && revised < 0) {
-    // The user is asked whether it goes on to its review, not whether it is good.
-    const gate = run.status === 'waiting_human' && replay(run, graph, steps).at.some((t) => graph.nodes[t.node]!.type === 'human' && !acceptEnds(graph, t.node))
-    if (gate || run.status === 'cancelled' || run.status === 'queued' || run.status === 'running' || run.status === 'waiting_child') return null
+  const clean = verdicts.every((v) => v.pass)
+  // At a gate the user is asked whether it goes on, not whether it is good, so
+  // what was fine up to there has not passed yet. ended: how the user left it.
+  const atGate = (so: readonly Step[]) => replay(run, graph, so).at.some((t) => graph.nodes[t.node]!.type === 'human' && !acceptEnds(graph, t.node))
+  const leftGate = (ended: 'revise' | 'cancel') => stopsIn(steps, at + 1).some((i) => {
+    const { result } = steps[i]!
+    return result?.kind === 'human' && result.decision === ended && atGate(steps.slice(0, i))
+  })
+  const sentBack = clean && revised >= 0 && leftGate('revise')
+  const complete = unjudged(run, steps, at + 1).length === 0 && unproven.length === 0 && !sentBack
+  if (revised < 0) {
+    const undecided = clean && (run.status === 'waiting_human' ? atGate(steps) : leftGate('cancel'))
+    const active = run.status === 'queued' || run.status === 'running' || run.status === 'waiting_child'
+    if (undecided || (!complete && (active || run.status === 'cancelled'))) return null
   }
   const last = own.findLast((s) => s.result?.kind === 'invalid_review')?.result
+  const passed = complete && clean
+  const parts = partsLeft(run, steps, at, judges, passed).map((f) => `${f.title}.`)
   const problems = [...(last?.kind === 'invalid_review' ? last.problems : []), ...unproven.map((f) => `${f.title}: ${f.findings[0]!.problem}.`)]
-  return { complete, passed: complete && verdicts.every((v) => v.pass), verdicts, problems: complete ? [] : problems }
+  return { complete, passed: passed && parts.length === 0, verdicts, problems: complete ? parts : problems }
 }
 
 // What the user added before anything was drafted.
@@ -100,22 +112,19 @@ const STOPPED: Failure = {
 // What these helpers need to know of a run to follow its workflow.
 type Judged = Pick<Run, 'brief' | 'workflow' | 'maxAttempts'>
 
-// The judging a draft had to have and didn't get. from is the step after the draft.
-// A draft that failed a check needs no review: it goes back first. A workflow
-// without a review doesn't need one.
+// The judging a draft had to have and didn't get, on the way its workflow really
+// went. from is the step after the draft. A review on another way isn't missing.
 function unjudged(run: Judged, steps: readonly Step[], from: number): Failure[] {
   const judges = judgesOf(steps.slice(from))
-  const nodes = workflowOf(run).nodes
-  const broken = judges.filter((j) => !j.evaluation).map((j) => (j.step.node === 'review' ? NOT_REVIEWED : NOT_CHECKED))
-  const due = run.brief.criteria.length > 0 && Object.values(nodes).some((n) => n.type === 'review')
-  const skipped = judges.length === 0 || (due && judges.every((j) => j.step.node !== 'review' && j.evaluation?.pass !== false))
-  const found = [...new Set([...broken, ...(skipped ? [NOT_REVIEWED] : [])])]
-  if (found.length) return found
+  if (judges.length === 0) return [NOT_REVIEWED]
+  const broken = new Set(judges.filter((j) => !j.evaluation).map((j) => (j.step.node === 'review' ? NOT_REVIEWED : NOT_CHECKED)))
+  if (broken.size) return [...broken]
+  const graph = workflowOf(run)
   const seen = new Set(judges.map((j) => j.step.nodeId ?? j.step.node))
-  // The workflow can also have been at its next check or review when the user, or the end of the money, stopped it.
-  const cut = [...stopsIn(steps, from), steps.length].flatMap((at) => replay(run, workflowOf(run), steps.slice(0, at)).at.map((t) => t.node))
+  // The workflow can have been at its next check or review when the user, or the end of the money, stopped it.
+  const cut = [...stopsIn(steps, from), steps.length].flatMap((at) => replay(run, graph, steps.slice(0, at)).at.map((t) => t.node))
   return [...new Set(cut)].filter((name) => !seen.has(name)).flatMap((name) => {
-    const { type } = nodes[name]!
+    const { type } = graph.nodes[name]!
     if (type !== 'review' && type !== 'check') return []
     return [{ title: `A required ${type} never ran`, findings: [{ quote: '', problem: `The work stopped before "${name}"`, fix: `Have the ${type} done.` }] }]
   })
@@ -125,12 +134,17 @@ function unjudged(run: Judged, steps: readonly Step[], from: number): Failure[] 
 const stopsIn = (steps: readonly Step[], from: number): number[] =>
   steps.flatMap((s, at) => (at >= from && s.status === 'done' && s.result?.kind === 'human' ? [at] : []))
 
-// True when a file that had passed so far was still to be worked on, and the user
-// was asked because the money ran out. After a note from the user it doesn't count: they had the file.
+// True when a file that had passed so far still had to be worked on, and the money
+// ran out first. Saying yes to go on doesn't make the file finished. Once the
+// workflow offered it as finished, what the user asks for after that is extra.
 function stoppedEarly(run: Judged, steps: readonly Step[], from: number): boolean {
   const graph = workflowOf(run)
-  return stopsIn(steps, from).some((at) => steps.slice(0, at).findLast((s) => s.status === 'done')?.result?.kind !== 'human'
-    && replay(run, graph, steps.slice(0, at)).at.some((t) => graph.nodes[t.node]!.type === 'draft'))
+  for (const at of stopsIn(steps, from)) {
+    const names = replay(run, graph, steps.slice(0, at)).at.map((t) => t.node)
+    if (names.some((n) => acceptEnds(graph, n))) return false
+    if (names.some((n) => graph.nodes[n]!.type === 'draft')) return true
+  }
+  return false
 }
 
 // True when nothing that failed before got better: every old failure is still
@@ -419,10 +433,15 @@ export function openFailures(run: Judged, steps: readonly Step[]): Failure[] {
     const old = judgesOf(steps.slice(before.at + 1, last.at)).flatMap(failuresOf)
     if (old.length) return before.file.sha256 === last.file.sha256 ? old : [...old, ...failed]
   }
-  const { gone, accepted } = partsIn(run, steps, last.at)
-  // The Reviewer judged the joined file as a whole, with an accepted part as no source. It can't bring back a missing one.
-  const cleared = failed.length === 0 && judges.some((j) => j.step.node === 'review')
-  return [...failed, ...gone, ...(cleared ? [] : accepted)]
+  return [...failed, ...partsLeft(run, steps, last.at, judges, failed.length === 0)]
+}
+
+// What is missing or unproven among the parts of the draft at this place. A review
+// that passed judged the joined file as a whole, with an accepted part as no
+// source. It can't bring back a missing one.
+function partsLeft(run: Pick<Run, 'workflow'>, steps: readonly Step[], at: number, judges: readonly Judge[], passed: boolean): Failure[] {
+  const { gone, accepted } = partsIn(run, steps, at)
+  return [...gone, ...(passed && judges.some((j) => j.step.node === 'review') ? [] : accepted)]
 }
 
 // What the draft at this place took from other tasks, when will-bot joined it from

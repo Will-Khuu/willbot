@@ -77,7 +77,7 @@ export function findRepeat(tasks: readonly PastTask[], corrections: readonly Cor
   const judged = tasks.flatMap(({ run, steps }) => {
     const first = firstDraft(run, steps)
     // A review that could not be trusted says nothing about the playbook.
-    return first?.complete ? [{ id: run.id, failed: first.verdicts.filter((v) => !v.pass) }] : []
+    return first?.complete ? [{ id: run.id, whole: first.problems.length === 0, failed: first.verdicts.filter((v) => !v.pass) }] : []
   }).slice(0, LAST_TASKS)
   const counts = new Map<string, { title: string; count: number }>()
   // Several reviews can fail the same thing in one task. That is still one task.
@@ -93,7 +93,8 @@ export function findRepeat(tasks: readonly PastTask[], corrections: readonly Cor
   // Tasks the user corrected are what the edit is written from, so they can't test it.
   const corrects = new Set(corrected ? fresh.map((c) => c.task) : [])
   const failing = judged.filter((t) => t.failed.some((v) => repeated.has(v.id))).map((t) => t.id)
-  const others = judged.map((t) => t.id).filter((id) => !failing.includes(id) && !corrects.has(id))
+  // A file with a part missing is no example of a task that went well.
+  const others = judged.filter((t) => t.whole).map((t) => t.id).filter((id) => !failing.includes(id) && !corrects.has(id))
   const holdable = failing.filter((id) => !corrects.has(id))
   // At least two failures stay as evidence. One task that went well is held back
   // too when there is room, to notice an edit that breaks something else.

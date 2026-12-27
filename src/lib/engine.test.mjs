@@ -1447,3 +1447,126 @@ test('three tasks that fail the same reviews are a repeat, with evidence', async
   // Every review's finding is still there to read.
   assert.equal(openFailures(runStore.getRun(ids[0]), runStore.stepsOf(ids[0])).length, 3)
 })
+
+for (const gate of [false, true]) {
+  test('an interrupted second draft stays out of sources, gate=' + gate, async () => {
+    needsTable()
+    picked = 'table.md'
+    installFlow(analyst, 'table.md', { start: 'draft', nodes: {
+      draft: { type: 'draft', next: 'facts' },
+      facts: { type: 'review', next: gate ? 'gate' : 'polish' },
+      ...(gate ? { gate: { type: 'human', ask: 'Proceed to final draft?',
+        next: [{ when: 'accept', to: 'polish' }, { to: 'draft' }] } } : {}),
+      polish: { type: 'draft', next: 'proof' },
+      proof: { type: 'review', next: 'you' },
+      you: yourCall, done: theEnd,
+    } })
+    const normal = reviewer
+    let first = true
+    reviewer = (step) => {
+      if (!first) return normal(step)
+      first = false
+      step.end({ structured_output: normal(step), total_cost_usd: 4.90 })
+    }
+    const { id } = await engine.startTask(task({ budgetUsd: 10 }))
+    const child = await childIn(id)
+    if (gate) {
+      await waitsFor(child.id, 'gate')
+      engine.decideRun(child.id, 'accept', '', 'user')
+    }
+    assert.equal((await waitsFor(child.id, 'you')).reason, 'budget')
+    engine.decideRun(child.id, 'accept', '', 'user')
+    await until('parent finishes', () => runStore.getRun(id).status === 'succeeded')
+    const last = calls.filter(c => c.role === 'review').at(-1)
+    const allowed = last.options.outputFormat.schema.properties.claims.items.properties.source.enum
+    assert.deepEqual(allowed, ['facts.md', 'none'])
+    assert.ok(helpIn(id)[0].failed.length > 0)
+    const words = () => endWords(runStore.getRun(child.id), runStore.stepsOf(child.id))
+    assert.match(words(), /You accepted it as it is\. Not passed: The work on it was stopped early/)
+    runStore.closeRunStore()
+    assert.match(words(), /Not passed: The work on it was stopped early/)
+    assert.ok(helpIn(id)[0].failed.length > 0)
+  })
+}
+
+for (const optional of [false, true]) {
+  test('a review on an unused failure branch does not change a pass, optional=' + optional, async () => {
+    installFlow(writerBot, 'post.md', { start: 'draft', nodes: {
+      draft: { type: 'draft', next: 'format' },
+      format: { type: 'check', next: [{ when: 'passed', to: 'done' }, { to: optional ? 'extra' : 'you' }] },
+      ...(optional ? { extra: { type: 'review', next: 'you' } } : {}),
+      you: yourCall, done: theEnd,
+    } })
+    const run = await settled((await engine.startTask(task({ playbook: 'post.md' }))).id)
+    const steps = runStore.stepsOf(run.id)
+    assert.equal(run.reason, 'passed')
+    assert.deepEqual(steps.map(s => s.nodeId), ['draft', 'format'])
+    assert.deepEqual(openFailures(run, steps), [])
+    const score = improver.improvementsState(writerBot).scores.find(s => s.playbook === 'post.md')
+    assert.equal(score.passedFirst, 1)
+  })
+}
+
+test('a missing part cannot earn a full pass for a launch kit', async () => {
+  emailOnly({
+    fix: { type: 'human', next: [{ when: 'accept', to: 'done' }, { to: 'repair' }] },
+    repair: { type: 'draft', next: 'check' },
+  })
+  writer = (step) => isPost(step.call)
+    ? step.end({ subtype: 'error_during_execution', is_error: true, errors: ['The disk is full'] })
+    : kitWriter(step)
+  const { id } = await engine.startTask(kit())
+  await waitsFor(id, 'gap')
+  engine.decideRun(id, 'accept', '', 'user')
+  const run = await settled(id)
+  assert.match(endWords(run, runStore.stepsOf(id)), /The part "post" is missing/)
+  const score = improver.improvementsState(writerBot).scores.find(s => s.playbook === 'launch-kit.md')
+  assert.equal(score?.passedFirst ?? 0, 0)
+})
+
+test('a review on the failure branch counts when the task goes that way', async () => {
+  // Too short, so the format check fails and the extra review runs. It fails too, or passes.
+  for (const [text, failed] of [[BAD, ['Number of words in the file', 'Every claim has a source']], [GOOD, ['Number of words in the file']]]) {
+    installFlow(writerBot, 'post.md', { start: 'draft', nodes: {
+      draft: { type: 'draft', next: 'format' },
+      format: { type: 'check', next: [{ when: 'passed', to: 'done' }, { to: 'extra' }] },
+      extra: { type: 'review', next: 'you' }, you: yourCall, done: theEnd,
+    } })
+    fs.writeFileSync(path.join(writerBot.folder, '.claude/skills/playbooks/playbooks/post.md'), '---\nworkflow: verify.json\nwords: 500-900\n---\n# Test\n')
+    writer = drafts(text)
+    const { id } = await engine.startTask(task({ playbook: 'post.md' }))
+    await waitsFor(id, 'you')
+    engine.decideRun(id, 'accept', '', 'user')
+    const run = await settled(id)
+    const steps = runStore.stepsOf(id)
+    assert.deepEqual(steps.map((s) => s.nodeId), ['draft', 'format', 'extra', 'you'])
+    assert.deepEqual(openFailures(run, steps).map((f) => f.title), failed)
+  }
+  const score = improver.improvementsState(writerBot).scores.find((s) => s.playbook === 'post.md')
+  assert.deepEqual([score.tasks, score.passedFirst], [2, 0])
+})
+
+test('a kit earns credit for what is in it, and a later one never changes the first', async () => {
+  const scored = () => improver.improvementsState(writerBot).scores.find((s) => s.playbook === 'launch-kit.md')
+  const repair = {
+    fix: { type: 'human', next: [{ when: 'accept', to: 'done' }, { to: 'repair' }] },
+    repair: { type: 'draft', next: 'check' },
+  }
+  // Every part is there.
+  emailOnly(repair)
+  writer = kitWriter
+  const whole = await engine.startTask(kit())
+  await waitsFor(whole.id, 'approve')
+  engine.decideRun(whole.id, 'accept', '', 'user')
+  await settled(whole.id)
+  assert.deepEqual([scored().tasks, scored().passedFirst], [1, 1])
+  // The post failed, but this kit was never meant to hold it. It is another version of the playbook, or the same with another score.
+  emailOnly({ ...repair, kit: { ...KIT.nodes.kit, parts: ['email'] } })
+  writer = (step) => (isPost(step.call) ? step.end({ subtype: 'error_during_execution', is_error: true, errors: ['The disk is full'] }) : kitWriter(step))
+  const before = improver.improvementsState(writerBot).scores.filter((s) => s.playbook === 'launch-kit.md').reduce((n, s) => n + s.passedFirst, 0)
+  const { id } = await engine.startTask(kit())
+  await waitsFor(id, 'gap')
+  engine.decideRun(id, 'accept', '', 'user')
+  assert.equal(endWords(await settled(id), runStore.stepsOf(id)), 'Passed every check.')
+  assert.equal(improver.improvementsState(writerBot).scores.filter((s) => s.playbook === 'launch-kit.md').reduce((n, s) => n + s.passedFirst, 0), before + 1)
+})

@@ -135,6 +135,15 @@ test('what is still open in a draft comes from its records, not from how the tas
   const score = (what) => firstDraft(past, [help, draft(1), ok(1), cited(what)])
   assert.equal(score('Background, not a source')?.passed, true)
   assert.notEqual(score('Source')?.passed, true)
+  // Yes to going on is no yes to the file. Once it was offered as finished, more work is extra.
+  const viaGate = { ...polish, nodes: { ...polish.nodes, facts: { type: 'review', tries: 3, next: [{ to: ['gate'] }] }, gate: { type: 'human', next: [{ when: 'accept', to: ['polish'] }, { to: ['draft'] }] } } }
+  const gated = (...steps) => openFailures({ maxAttempts: 3, brief: given, workflow: viaGate }, steps).map((f) => f.title)
+  const go = { ...accept, nodeId: 'gate' }
+  assert.deepEqual(gated(draft(1), by('facts', true), go, yes), ['The work on it was stopped early'])
+  assert.deepEqual(gated(draft(1), by('facts', true), { ...again, nodeId: 'gate' }, yes), ['The work on it was stopped early'])
+  const final = [draft(1), by('facts', true), go, { ...draft(2), nodeId: 'polish' }, { ...by('tone', true), attempt: 2 }]
+  assert.deepEqual(gated(...final, { ...yes, attempt: 2 }), [])
+  assert.deepEqual(gated(...final, { ...again, attempt: 2 }, { ...yes, attempt: 2 }), [])
   // A joined file has its own faults and those of the parts in it.
   const part = step('child', 1, { kind: 'child', help: { planned: true, employee: 'Ann', status: 'succeeded', artifact: { ...bad, name: 'post.md' }, failed: [{ title: 'Sourced', findings: [] }], notes: [] } }, { nodeId: 'post' })
   const joined = { ...draft(1), node: 'combine', nodeId: 'kit' }
@@ -210,6 +219,33 @@ test('a first draft passes only when everything it had to go through ended in a 
   assert.equal(first([draft(1)], { workflow: gated }), null)
   assert.deepEqual(first([draft(1), at('accept'), review(1, true)], { workflow: gated }), [true, true])
   assert.deepEqual(first([draft(1), at('revise'), draft(2), { ...at('accept'), attempt: 2 }, review(2, true)], { workflow: gated }), [false, false])
+  // Its format was fine, but the user sent it back before the review it was on its way to.
+  const checkFirst = { ...gated, nodes: { ...gated.nodes, draft: { type: 'draft', tries: 3, next: [{ to: ['check'] }] }, check: { type: 'check', tries: 3, next: [{ to: ['gate'] }] } } }
+  const again = [draft(2), ok(2), { ...at('accept'), attempt: 2 }, review(2, true)]
+  assert.deepEqual(first([draft(1), ok(1), at('revise'), ...again], { workflow: checkFirst }), [false, false])
+  assert.deepEqual(first([draft(1), ok(1), at('accept'), review(1, true)], { workflow: checkFirst }), [true, true])
+  // Nobody has decided yet, or the user stopped there.
+  assert.equal(first([draft(1), ok(1)], { workflow: checkFirst }), null)
+  assert.equal(first([draft(1), ok(1), at('cancel')], { workflow: checkFirst, status: 'cancelled' }), null)
+  // What its check found still counts.
+  assert.deepEqual(first([draft(1), evaluated('check', 1, verdict('words', false)), at('revise'), ...again], { workflow: checkFirst }), [true, false])
+  // A joined file goes by the parts it was made from, not by what a later one had.
+  const kitFlow = {
+    start: ['post'],
+    nodes: {
+      post: { type: 'task', tries: 1, next: [{ to: ['kit'] }] }, kit: { type: 'combine', parts: ['post'], tries: 3, next: [{ to: ['check'] }] },
+      check: { type: 'check', tries: 3, next: [{ to: ['you'] }] }, you: { type: 'human', next: [{ when: 'accept', to: ['done'] }, { to: ['post'] }] }, done: gated.nodes.done,
+    },
+  }
+  const post = (attempt, artifact, failed = []) => step('child', attempt, { kind: 'child', help: { planned: true, employee: 'Ann', goal: '', status: artifact ? 'succeeded' : 'failed', artifact, text: 'x', failed, notes: [] } }, { nodeId: 'post' })
+  const joined = (attempt) => ({ ...draft(attempt), node: 'combine', nodeId: 'kit' })
+  const redo = { ...step('human', 1, { kind: 'human', decision: 'revise', note: '', by: 'user' }), nodeId: 'you' }
+  const file = { name: 'post.md', path: '/post.md', sha256: 'post', bytes: 1 }
+  const kit = (...steps) => first(steps, { workflow: kitFlow })
+  assert.deepEqual(kit(post(1, file), joined(1), ok(1)), [true, true])
+  assert.deepEqual(kit(post(1, null), joined(1), ok(1), redo, post(1, file), joined(2), ok(2)), [true, false])
+  assert.deepEqual(kit(post(1, file), joined(1), ok(1), redo, post(1, null), joined(2), ok(2)), [true, true])
+  assert.deepEqual(kit(post(1, file, [{ title: 'Sourced', findings: [] }]), joined(1), ok(1)), [true, false])
   // Nothing in this workflow judges a draft, so there is no score.
   assert.equal(first([draft(1)], { status: 'succeeded', workflow: { start: ['draft'], nodes: { draft: { type: 'draft', tries: 3, next: [{ to: ['done'] }] }, done: gated.nodes.done } } }), null)
 })
@@ -227,6 +263,7 @@ test('live tests count a draft somebody accepted apart from one that passed', as
   const passed = { complete: true, passed: true, verdicts: [v('words', true), v('clear', true)], problems: [] }
   const failed = { ...passed, passed: false, verdicts: [v('words', true), v('clear', false)] }
   const invalid = { complete: false, passed: false, verdicts: [v('words', true)], problems: ['It left out "40%".'] }
+  assert.equal(firstDraftWords({ ...passed, passed: false, problems: ['The part "post" is missing.'] }), 'The part "post" is missing.')
   assert.deepEqual([passed, failed, invalid, null].map(firstDraftWords),
     ['passed', 'failed clear', 'not fully checked, the review was invalid: It left out "40%".', 'no first draft was judged'])
   assert.equal(firstDraftTotals([passed, failed, invalid]), 'First drafts passed 1/3, 1 not fully checked. 9/12 points in the 2 fully checked.')
