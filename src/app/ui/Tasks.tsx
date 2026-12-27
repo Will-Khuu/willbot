@@ -1,9 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { isOver, REASON_WORDS, spent, thousands, tokensOf, tokenWords, type HumanDecision, type RunSummary, type RunTrace, type Step, type Verdict } from '@/lib/runs'
+import { isOver, spent, thousands, tokensOf, tokenWords, type HumanDecision, type RunSummary, type RunTrace, type Step, type Verdict } from '@/lib/runs'
 import { hasDraft } from '@/lib/graph'
-import { askOf } from '@/lib/workflow'
+import { askOf, endWords } from '@/lib/workflow'
 import { overlap, partName, spanOf, spanWords, stepSpan, underWay, type Span } from '@/lib/trace'
 import type { BotView } from '@/lib/types'
 import { api, type TraceView } from './api'
@@ -221,7 +221,7 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
 
   return (
     <div className="stack taskTrace">
-      {run.reason && <p className="mutedText">{REASON_WORDS[run.reason]}</p>}
+      {run.reason && <p className="mutedText">{endWords(run, steps)}</p>}
       {ask?.question && <p>{ask.question}</p>}
       {run.deliveredPath && <p className="routineDetail">{run.deliveredPath}</p>}
       <Steps trace={trace} start={Date.parse(run.createdAt)} />

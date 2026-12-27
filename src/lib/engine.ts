@@ -10,7 +10,7 @@ import { noticeRepeats, pumpImprovements } from './improver'
 import { candidate, REVIEWER_TEMPLATE, takesTasks } from './routing'
 import {
   DEFAULT_BUDGET_USD, DEFAULT_MAX_ATTEMPTS, isOver, REASON_WORDS, NO_TOKENS, spent, tokensOf,
-  type Brief, type ContextPiece, type HelpResult, type HumanDecision, type NodeId, type Reason, type Run, type Step,
+  type Background, type Brief, type ContextPiece, type HelpResult, type HumanDecision, type NodeId, type Reason, type Run, type Step,
 } from './runs'
 import {
   addEvent, childOf, childrenOf, deleteRuns, endStep, getRun, insertRun, openRuns, runsOf, startStep, stepsOf, unreportedRuns, updateRun,
@@ -22,7 +22,7 @@ import { runDraft, runReview, type Helping, type StepDone, type StepWatch } from
 import { createItem, getBot, holdSchedulerLock, listBots, listItems, updateItem } from './store'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
-import { askOf, helpOf, latestArtifact, latestEvaluation, MAX_HELP, nextActions, openQuestions, partOf, refuseDelegation, withHelp, type Action } from './workflow'
+import { askOf, endWords, helpOf, humanNotes, latestArtifact, latestEvaluation, MAX_HELP, nextActions, openFailures, openIn, openQuestions, partOf, refuseDelegation, withHelp, type Action } from './workflow'
 
 // Carries out what workflow.ts decides, and saves each move before the next.
 // Only the process that holds the scheduler lock works on tasks.
@@ -53,6 +53,8 @@ export type NewTask = {
   details?: string
   deliverable: string
   sources?: string[]
+  // Files the user accepted though they had not passed.
+  background?: readonly Background[]
   // A playbook file; null for none; left out, will-bot picks one.
   playbook?: string | null
   parentRunId?: string | null
@@ -137,8 +139,12 @@ export async function startTask(task: NewTask): Promise<Run> {
   const id = randomUUID()
   let brief: Brief
   try {
+    const sources = task.sources ?? []
+    const background = task.background ?? []
+    const files = freezeSources(id, [...sources, ...background.map((b) => b.file.path)])
     brief = {
-      goal: task.goal, details: task.details ?? '', deliverable: task.deliverable, sources: freezeSources(id, task.sources ?? []),
+      goal: task.goal, details: task.details ?? '', deliverable: task.deliverable, sources: files.slice(0, sources.length),
+      background: background.map((b, i) => ({ ...b, file: files[sources.length + i]! })),
       ...standards, criteria: task.review === false ? [] : standards.criteria, notes,
     }
   } catch (e) {
@@ -263,10 +269,17 @@ async function advance(runId: string, ctrl: AbortController): Promise<boolean> {
     case 'combine': {
       const step = startStep(newStep(run, 'combine', action.nodeId, action.attempt, null))
       const nodes = run.workflow?.nodes ?? {}
-      const parts = action.parts.map((id) => ({ goal: nodes[id]?.type === 'task' ? nodes[id].goal : id, artifact: partOf(steps, id) }))
+      const parts = action.parts.map((id) => ({ id, goal: nodes[id]?.type === 'task' ? nodes[id].goal : id, help: partOf(steps, id), artifact: partOf(steps, id)?.artifact ?? null }))
+      const missing = parts.flatMap((p) => (p.artifact ? [] : [p.id]))
+      const accepted = parts.flatMap((p) => (p.help?.artifact && openIn(p.help).length ? [p.help.artifact.name] : []))
+      const summary = [
+        `Joined ${parts.length - missing.length} of ${parts.length} documents.`,
+        ...(missing.length ? [`Missing: ${missing.join(', ')}.`] : []),
+        ...(accepted.length ? [`Accepted without passing: ${accepted.join(', ')}.`] : []),
+      ].join(' ')
       try {
         const artifact = combineDraft(runId, step.id, run.brief.deliverable, parts)
-        endStep(step.id, { status: 'done', result: { kind: 'draft', artifact, summary: `Joined ${parts.filter((p) => p.artifact).length} of ${parts.length} documents.` } })
+        endStep(step.id, { status: 'done', result: { kind: 'draft', artifact, summary } })
       } catch (e) {
         endStep(step.id, { status: 'error', error: (e as Error).message })
       }
@@ -315,10 +328,11 @@ async function delegate(run: Run, steps: Step[], { attempt, stepId, request }: E
   const author = getBot(run.employeeId)
   if (author && (await blocked(run, author.folder))) return false
   try {
-    const notes = userNotes(steps).map((n) => `The user added: ${n}`)
+    const notes = humanNotes(steps).map((n) => `The user added: ${n}`)
+    const { brief } = withHelp(run, helpOf(steps))
     const started = await startTask({
       requesterId: run.employeeId, employeeId: request.to, goal: request.goal, details: [request.details, ...notes].join('\n\n'), deliverable: request.deliverable,
-      sources: withHelp(run, helpOf(steps)).brief.sources.map((s) => s.path), parentRunId: run.id, parentStepId: stepId,
+      sources: brief.sources.map((s) => s.path), background: brief.background, parentRunId: run.id, parentStepId: stepId,
       review: run.brief.criteria.length > 0, budgetUsd: Math.min(budgetLeft(run, steps), DEFAULT_BUDGET_USD),
     })
     // Cancelled while its child was being set up.
@@ -380,11 +394,11 @@ async function startPart(run: Run, steps: readonly Step[], author: Bot, { nodeId
   }
   try {
     if (!member) throw new TaskError(`${node.employee} is no longer on the team.`)
-    const files = node.uses.flatMap((id) => partOf(steps, id)?.path ?? [])
-    const context = [`This is one part of a larger task: ${run.brief.goal}`, run.brief.details, node.details, ...userNotes(steps).map((n) => `The user added: ${n}`)]
+    const { brief } = withHelp(run, node.uses.flatMap((id) => partOf(steps, id) ?? []))
+    const context = [`This is one part of a larger task: ${run.brief.goal}`, run.brief.details, node.details, ...humanNotes(steps).map((n) => `The user added: ${n}`)]
     const started = await startTask({
       requesterId: run.employeeId, employeeId: member.id, goal: node.goal, details: context.filter(Boolean).join('\n\n'), deliverable: node.deliverable, playbook: node.playbook,
-      sources: [...run.brief.sources.map((s) => s.path), ...files], parentRunId: run.id, parentStepId: startOf(run, key), part: true, budgetUsd,
+      sources: brief.sources.map((s) => s.path), background: brief.background, parentRunId: run.id, parentStepId: startOf(run, key), part: true, budgetUsd,
     })
     // Cancelled while this was being set up.
     if (isGone()) cancelRun(started.id)
@@ -394,7 +408,7 @@ async function startPart(run: Run, steps: readonly Step[], author: Bot, { nodeId
   }
 }
 
-const refusal = (employee: string, goal: string, text: string): HelpResult => ({ runId: null, planned: false, employee, goal, status: 'refused', artifact: null, text })
+const refusal = (employee: string, goal: string, text: string): HelpResult => ({ runId: null, planned: false, employee, goal, status: 'refused', artifact: null, text, failed: [], notes: [] })
 
 // The child's cost counts for the run that asked, so its budget covers both.
 function recordHelp(run: Run, nodeId: string | null, attempt: number, employeeId: BotId | null, help: HelpResult, childSteps: readonly Step[]): boolean {
@@ -406,10 +420,12 @@ function recordHelp(run: Run, nodeId: string | null, attempt: number, employeeId
 function helpFrom(child: Run, steps: readonly Step[]): HelpResult {
   const artifact = child.status === 'succeeded' ? latestArtifact(steps) : null
   const error = child.status === 'failed' ? steps.findLast((s) => s.error)?.error : null
+  const failed = artifact ? openFailures(child, steps) : []
   return {
     runId: child.id, planned: false, employee: getBot(child.employeeId)?.name ?? 'A deleted employee', goal: child.brief.goal,
     status: artifact ? 'succeeded' : child.status === 'cancelled' ? 'cancelled' : 'failed',
-    artifact, text: [REASON_WORDS[child.reason ?? 'fatal_error'], error && `Last error: ${error}`].filter(Boolean).join(' '),
+    artifact, text: [endWords(child, steps), error && `Last error: ${error}`].filter(Boolean).join(' '),
+    failed, notes: failed.length ? humanNotes(steps) : [],
   }
 }
 
@@ -450,7 +466,7 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
   try {
     out = action.do === 'draft'
       ? await runDraft(helped, step.id, worker, model, action, watch, { help, team: helpersFor(run, steps) })
-      : await runReview(helped, worker, author, userNotes(steps), action, watch)
+      : await runReview(helped, worker, author, humanNotes(steps), action, watch)
   } catch (e) {
     out = { result: null, costUsd: 0, tokens: NO_TOKENS, model: null, sessionId: null, error: (e as Error).message, limited: false, overBudget: false }
   } finally {
@@ -466,10 +482,6 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
     costUsd: out.overBudget ? Math.max(out.costUsd, watch.budgetUsd) : out.costUsd,
   })
   return !out.limited
-}
-
-function userNotes(steps: readonly Step[]): string[] {
-  return steps.flatMap((s) => (s.result?.kind === 'human' && s.result.note ? [s.result.note] : []))
 }
 
 function finish(run: Run, steps: Step[], status: 'succeeded' | 'failed' | 'cancelled', reason: Reason): void {
@@ -558,20 +570,22 @@ export function resultText(run: Run, steps: readonly Step[]): string {
   const drafts = new Set(steps.filter((s) => s.result?.kind === 'draft').map((s) => s.attempt)).size
   const head = `${name}'s task: ${run.brief.goal}`
   const times = drafts === 0 ? 'before a first draft' : `after ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`
-  if (run.status === 'succeeded') return `${head}\n\nDone ${times}. ${REASON_WORDS[run.reason ?? 'passed']}\n\nFile: ${run.deliveredPath}`
+  if (run.status === 'succeeded') return `${head}\n\nDone ${times}. ${endWords(run, steps)}\n\nFile: ${run.deliveredPath}`
   if (run.status === 'failed') {
     const error = steps.findLast((s) => s.error)?.error
     return `${head}\n\nFailed ${times}. ${REASON_WORDS[run.reason ?? 'fatal_error']}${error ? `\n\nLast error: ${error}` : ''}`
   }
   const questions = openQuestions(steps)
-  const problems = (latestEvaluation(steps)?.verdicts ?? []).filter((v) => !v.pass)
   const artifact = latestArtifact(steps)
+  const last = (latestEvaluation(steps)?.verdicts ?? []).filter((v) => !v.pass)
+  const open = artifact ? openFailures(run, steps) : []
+  const problems = [...open, ...last.filter((v) => !open.some((f) => f.title === v.title))]
   const ask = run.status === 'waiting_human' ? askOf(run, steps) : null
-  const parts = helpOf(steps).flatMap((h) => (h.planned && h.artifact ? [`- ${h.artifact.path}`] : []))
+  const parts = helpOf(steps).flatMap((h) => (h.planned && h.artifact ? [`- ${h.artifact.path}${openIn(h).length ? ` (accepted without passing: ${openIn(h).map((f) => f.title).join('; ')})` : ''}`] : []))
   return [
     `${head}\n\nNeeds you ${times}. ${REASON_WORDS[run.reason ?? 'max_attempts']}`,
     ...(ask?.question ? [ask.question] : []),
-    ...(questions.length ? [questions.map((q) => `- ${q}`).join('\n')] : problems.length ? [problems.map((v) => `- ${v.title}: ${v.findings[0]?.problem ?? v.evidence}`).join('\n')] : []),
+    ...(questions.length ? [questions.map((q) => `- ${q}`).join('\n')] : problems.length ? [problems.map((v) => `- ${v.title}: ${v.findings[0]?.problem ?? 'nobody could say if it is right.'}`).join('\n')] : []),
     ...(artifact ? [`Last draft: ${artifact.path}`] : []),
     ...(parts.length ? [`Made so far:\n${parts.join('\n')}`] : []),
     ...(ask && !ask.final ? ['Only the user can approve this, with Approve in the Tasks list of the details panel. Pass on what they want changed with answer_task.'] : []),

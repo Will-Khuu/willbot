@@ -5,6 +5,7 @@ import { dataPath } from './dataDir'
 import { SuggestionSchema, type Suggestion } from './improve'
 import { RunSchema, StepSchema, type Run, type RunEvent, type RunTrace, type Step } from './runs'
 import type { BotId } from './types'
+import { recoverBrief, recoverHelp } from './workflow'
 
 // Tracked tasks on disk. A step and the run it moves on are saved together, so
 // a crash leaves the records either before a change or after it, never between.
@@ -48,7 +49,46 @@ function db(): DatabaseSync {
   const version = Number(open.prepare('PRAGMA user_version').get()?.user_version)
   if (version === 0) open.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`)
   if (version < 2) open.exec(`BEGIN IMMEDIATE; ${SUGGESTIONS} COMMIT;`)
-  return (g.__willbotRuns = open)
+  g.__willbotRuns = open
+  recoverOutcomes(open)
+  return open
+}
+
+// Tasks from before will-bot kept what an accepted file had failed don't say it.
+// It is worked out once from the records and saved, oldest first, because what one
+// task was given depends on how the ones before it ended. A field that is there is
+// never touched, so opening the database again changes nothing.
+function recoverOutcomes(open: DatabaseSync): void {
+  const briefs = open.prepare("SELECT id, created_at AS at FROM runs WHERE json_type(data, '$.brief.background') IS NULL").all() as { id: string; at: string }[]
+  const results = open.prepare("SELECT id, json_extract(data, '$.endedAt') AS at FROM steps WHERE json_extract(data, '$.result.kind') = 'child' AND json_type(data, '$.result.help.failed') IS NULL")
+    .all() as { id: string; at: string }[]
+  if (briefs.length + results.length === 0) return
+  const todo = [...results.map((r) => ({ ...r, fix: recoverStep })), ...briefs.map((r) => ({ ...r, fix: recoverRun }))].sort((a, b) => a.at.localeCompare(b.at))
+  together(() => {
+    for (const { id, fix } of todo) {
+      try {
+        fix(open, id)
+      } catch (e) {
+        // Left as it is, it counts as not known.
+        console.error('will-bot: could not read an old task record', id, e)
+      }
+    }
+  })
+}
+
+function recoverStep(open: DatabaseSync, id: string): void {
+  const step = parseStep(open.prepare('SELECT data FROM steps WHERE id = ?').get(id))
+  if (step.result?.kind !== 'child') return
+  const { help } = step.result
+  const next: Step = { ...step, result: { kind: 'child', help: recoverHelp(help, help.runId ? getRun(help.runId) : null, help.runId ? stepsOf(help.runId) : []) } }
+  open.prepare('UPDATE steps SET data = ? WHERE id = ?').run(JSON.stringify(next), id)
+}
+
+function recoverRun(open: DatabaseSync, id: string): void {
+  const run = getRun(id)!
+  const parent = run.parentRunId ? getRun(run.parentRunId) : null
+  const before = parent ? stepsOf(parent.id).filter((s) => s.endedAt !== null && s.endedAt <= run.createdAt) : []
+  open.prepare('UPDATE runs SET data = ? WHERE id = ?').run(JSON.stringify({ ...run, brief: recoverBrief(run.brief, parent, before) }), id)
 }
 
 export function closeRunStore(): void {

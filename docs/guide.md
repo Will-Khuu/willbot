@@ -165,8 +165,8 @@ The team handbook holds **How we work**, your methodology in free text, and **Ab
 Ask your Chief of Staff for a finished piece of writing and it gives the right employee a tracked task. Hire the **Reviewer** from the marketplace first.
 
 1. The employee writes one file from the sources you approved. It has no web, accounts or commands while it does.
-2. will-bot checks the file: that it exists, and any limits the playbook sets.
-3. The Reviewer checks it against its sources and the employee's `verify.md`. Fixes go back to the writer, up to 3 drafts. A newly hired Reviewer uses Sonnet, which caught every planted mistake in our tests of posts for about 60% less than Opus. You can pick another model in its details.
+2. will-bot checks the file: that it exists, that no section is missing or empty, and any limits the playbook sets.
+3. The Reviewer checks it against its sources and the employee's `verify.md`. will-bot looks for percentages, amounts of money and multiples such as "3x" in the file, and sends a review back once when the Reviewer missed one. If it is still missing, you are asked. Fixes go back to the writer, up to 3 drafts. A newly hired Reviewer uses Sonnet, which caught every planted mistake in our tests of posts for about 60% less than Opus. You can pick another model in its details.
 4. The finished file goes to the employee's `drafts/` folder and the Chief tells you. If it can't pass, or something is missing, it appears in **Needs you**.
 
 **Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. A task picks up where it was after will-bot restarts.
@@ -177,7 +177,7 @@ Ask your Chief of Staff for a finished piece of writing and it gives the right e
 
 **Who gets it.** When nobody was named, the Chief can leave the choice to will-bot. One small Sonnet call compares the task with everyone's job, responsibilities and playbooks. The task starts only when it fits exactly one employee. When it fits several, the Chief asks you to pick. When it fits nobody, the Chief says so.
 
-**Asking a teammate.** An employee in the middle of a task can ask another one for a separate document it needs, at most twice per task. It can ask employees that have playbooks or listed responsibilities. That is a tracked task of its own, with its own review, and the finished file becomes a source for the first task. If it fails, the first employee is told what went wrong and never gets a made-up result. Its cost counts toward the first task's budget. Cancelling a task cancels what it asked for. If the teammate has a question, it reaches you through whoever you gave the task to.
+**Asking a teammate.** An employee in the middle of a task can ask another one for a separate document it needs, at most twice per task. It can ask employees that have playbooks or listed responsibilities. That is a tracked task of its own, with its own review, and a file that passes becomes a source for the first task. If you accept one that did not pass, the first employee and the Reviewer get it as background, with what failed. Nothing that is only in there counts as proven, unless you confirm it in your answer. That also holds for tasks saved before will-bot kept this: it works out from their records what had passed, and a file whose records are gone counts as not proven. If it fails, the first employee is told what went wrong and never gets a made-up result. Its cost counts toward the first task's budget. Cancelling a task cancels what it asked for. If the teammate has a question, it reaches you through whoever you gave the task to.
 
 **No circles.** Work can't go back to someone who is already waiting on it, and can be passed on at most 3 times. An employee that keeps assigning tasks without hearing from you is stopped after 6 results or messages in a row. All of this still holds after a restart.
 
@@ -185,12 +185,13 @@ Each step is told only what its task needs. When a task starts, one small Haiku 
 
 **What it was given**, under each step, lists the job, handbook version, notes, playbook, sources, feedback, instruction files and skills. The short code after each one changes when its text changes. Notes that were left out are listed below that.
 
-To have limits checked, add them to the top of a playbook. Each name is a heading the file must have:
+To have limits checked, add them to the top of a playbook. Each name is a heading the file must have, with something under it:
 
 ```
 ---
-sections: Account, Post, Image
+sections: Account, Headline, Post, Image
 words: Post 60-150
+characters: Headline 1-49
 links: Post 0-1
 hashtags: Post 0-3
 ---
@@ -206,17 +207,17 @@ Put the workflow in a `workflows` folder beside `playbooks`, and name it at the 
 |---|---|---|
 | `draft` | The employee writes the file. | `drafted`, `missing`, `unchanged` |
 | `task` | A separate document is made and reviewed as a tracked task of its own. `employee` is a marketplace or employee id. Leave it out to keep the task with the same employee; then `playbook` must be set, or `null` for none. `uses` lists earlier tasks whose files it needs. | `succeeded`, `failed` |
-| `combine` | will-bot joins the files of the tasks in `parts` into one. A missing part is marked `[CONFIRM: …]`. | `drafted` |
+| `combine` | will-bot joins the files of the tasks in `parts` into one. A missing part is marked `[CONFIRM: …]`, and the result names every missing part and any part you accepted though it had not passed. | `drafted` |
 | `check` | will-bot checks the file against the playbook's limits. | `passed`, `failed`, `stuck`, `drafts_used_up` |
-| `review` | The Reviewer judges the file. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
+| `review` | The Reviewer judges the file. A failed review stays on record until the same review passes the file or a corrected draft passes. A `check` never clears it. When the budget runs out before a review the file still had to get, you can accept the file, and the result says that review never ran. The same goes for a draft step it still had to go through, also when you had said it could go on. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
 | `human` | You are asked, with the text in `ask`. | `accept`, `revise` |
 | `join` | Waits until every branch is here. | `all_succeeded`, `any_failed` |
 | `end` | The task is over. `status` is `succeeded` or `failed`. | |
 
 `next` is the name of the next step, or a list of arrows. The first arrow whose `when` is true is taken; one without `when` always is. `"to": ["post", "email"]` starts both at once. Only tasks can run side by side, and will-bot works on two at a time.
 
-- **Limits.** `atMost` says how often an arrow may be taken until you step in, or `"drafts"` for the task's own number of drafts.
-- **Failures.** `tries` says how often a step is tried before it counts as failed: 3 for technical errors, 1 for a `task` unless you say otherwise. An arrow with `"when": "error"` says where to go then. Without one the task ends as failed.
+- **Limits.** `atMost` says how often an arrow may be taken until you step in, or `"drafts"` for the task's own number of drafts. `"drafts"` can't limit a draft that breaks, because it makes no draft.
+- **Failures.** `tries` says how often a step is tried before it counts as failed: 3 for technical errors, 1 for a `task` unless you say otherwise. An arrow with `"when": "error"` says where to go then, and its `atMost` counts like any other. Without one, or when its limit is used up, the task ends as failed.
 - **Budget.** Tasks that start together share what is left of the budget.
 
 A workflow with a mistake is refused before anything starts, and the message says what to change. That covers a step that doesn't exist, a step with no way to an end, a loop without a limit, branches that don't meet, and success without a check, a review or your OK. A task that a workflow starts follows the standard workflow itself. A task keeps the workflow it started with, also after a restart or an edit.
@@ -225,7 +226,7 @@ A workflow with a mistake is refused before anything starts, and the message say
 
 Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks/` in its working folder, or in its plugin for a marketplace employee. Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.
 
-**Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the employee opened the expected playbook (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes. The panel calls these routing tests, because they check the plan and not the work.
+**Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the expected playbook really opened (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes. The panel calls these routing tests, because they check the plan and not the work.
 
 **Task tests** check the work. Open a finished tracked task and click **Save as a test**. Running the test does that task again from the same sources, and the Reviewer judges the first draft. Nothing is delivered. A task test takes a minute or two and needs the Reviewer.
 

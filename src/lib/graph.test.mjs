@@ -105,6 +105,44 @@ test('a numbered limit holds over many drafts', () => {
   assert.fail('it never ended')
 })
 
+const broken = (status = 'error') => step('draft', 'draft', null, { status })
+const withDraft = (next, tries = 1) => ({ maxAttempts: 3, budgetUsd: 5, brief: { criteria: [] }, workflow: WorkflowSchema.parse({ ...simple, nodes: { ...simple.nodes, draft: { type: 'draft', tries, next } } }) })
+const goes = (run, steps) => nextActions(run, steps)[0]
+
+test('a limited error edge cannot send the same step back forever', () => {
+  const run = withDraft([{ when: 'error', atMost: 1, to: 'draft' }, { to: 'check' }])
+  for (const kinds of [['error'], ['interrupted'], ['error', 'interrupted']]) {
+    const failures = (n) => Array.from({ length: n }, (_, i) => broken(kinds[i % kinds.length]))
+    assert.equal(goes(run, failures(1)).do, 'draft')
+    for (const n of [2, 3, 50]) assert.deepEqual(goes(run, failures(n)), { do: 'finish', status: 'failed', reason: 'fatal_error' })
+  }
+  // Tries inside a step come on top: two tries, once more through the arrow, two tries.
+  const twice = withDraft([{ when: 'error', atMost: 1, to: 'draft' }, { to: 'check' }], 2)
+  assert.deepEqual([1, 2, 3, 4].map((n) => goes(twice, Array.from({ length: n }, () => broken())).do), ['draft', 'draft', 'draft', 'finish'])
+})
+
+test('an error edge hands over when its limit is used up, and work that got done starts the count again', () => {
+  const run = withDraft([{ when: 'error', atMost: 1, to: 'draft' }, { when: 'error', to: 'no' }, { to: 'check' }])
+  assert.equal(goes(run, [broken()]).nodeId, 'draft')
+  assert.deepEqual(goes(run, [broken(), broken()]), { do: 'finish', status: 'failed', reason: 'fatal_error' })
+  const back = withDraft([{ when: 'error', atMost: 1, to: 'draft' }, { to: 'check' }])
+  back.workflow.nodes.check.next.splice(1, 0, { when: 'failed', atMost: 'drafts', to: ['draft'] })
+  const done = [broken(), step('draft', 'draft', { kind: 'draft', artifact: { sha256: 'a' }, summary: '' }), step('check', 'check', { kind: 'evaluation', evaluation: { pass: false, verdicts: [] } })]
+  assert.equal(goes(back, [...done, broken()]).nodeId, 'draft')
+  assert.equal(goes(back, [...done, broken(), broken()]).do, 'finish')
+})
+
+test('a limit on drafts is refused where a broken step never makes one', () => {
+  const retry = (atMost) => problems(simple, { draft: { type: 'draft', next: [{ when: 'error', atMost, to: 'draft' }, { to: 'check' }] } })
+  assert.match(retry('drafts'), /no limit: draft -> draft\..*a step that breaks does not/)
+  assert.equal(retry(1), '')
+  // Round through the check, still without a draft.
+  const check = { type: 'check', next: [{ when: 'passed', to: 'done' }, { to: 'draft', atMost: 'drafts' }, { to: 'no' }] }
+  assert.match(problems(simple, { draft: { type: 'draft', next: [{ when: 'error', to: 'check' }, { to: 'check' }] }, check }), /no limit/)
+  // Here each round does make a draft: the check is what broke.
+  assert.equal(problems(simple, { check: { type: 'check', next: [{ when: 'passed', to: 'done' }, { when: 'error', to: 'draft', atMost: 'drafts' }, { to: 'no' }] } }), '')
+})
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-graph-'))
 after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 

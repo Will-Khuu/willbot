@@ -7,13 +7,13 @@ import { keepDraft, prepareWork, readArtifact, within, workDir } from './artifac
 import { describeRules } from './checks'
 import { loadedPieces, piece, stepContext, type StepContext } from './taskContext'
 import { ANSWER_TOOL, employeeOptions, runHeadless, type Outcome, type ToolResult } from './headless'
-import { readReview, reviewPrompt, reviewSchema, type Text } from './judge'
+import { failedWords, readReview, reviewPrompt, reviewSchema, type Given, type Text } from './judge'
 import { entryOf, KIT_DIR } from './marketplace'
 import { HelpRequestSchema, type ContextPiece, type HelpResult, type Run, type StepResult } from './runs'
 import type { Candidate } from './routing'
 import { ensureFolder } from './store'
 import type { Bot } from './types'
-import type { Action, Revision } from './workflow'
+import { openIn, type Action, type Revision } from './workflow'
 
 // One step of a tracked task that a model runs. Nobody is there to approve
 // anything, so a step gets only file tools and skills: it can't run commands,
@@ -84,14 +84,16 @@ function sourcesOf(run: Run): Text[] {
   return run.brief.sources.map((s) => ({ name: s.name, text: readArtifact(s) }))
 }
 
+const backgroundOf = ({ brief }: Run): Given[] => brief.background.map((b) => ({ ...b, name: b.file.name, text: readArtifact(b.file) }))
+
 const UNATTENDED =
   'This is a tracked task that will-bot runs for you. Nobody reads along or can answer in the middle of it, so skip any step of your handbook, playbooks or skills '
   + 'that restates the task and waits for an OK, interviews the user, starts another agent, runs a command, opens the web, or saves to another folder. '
   + 'will-bot checks the file and has a separate reviewer judge it, so run no checker of your own.'
 
-export function draftPrompt(run: Run, file: string, sources: readonly Text[], revision: Revision | null, skill: string | null, { help, team }: Helping = NO_HELP): string {
+export function draftPrompt(run: Run, file: string, sources: readonly Text[], background: readonly Given[], revision: Revision | null, skill: string | null, { help, team }: Helping = NO_HELP): string {
   const { brief } = run
-  const inline = sources.reduce((n, s) => n + s.text.length, 0) <= INLINE_CHARS
+  const inline = [...sources, ...background].reduce((n, s) => n + s.text.length, 0) <= INLINE_CHARS
   const rules = describeRules(brief.rules)
   return [
     UNATTENDED,
@@ -114,6 +116,7 @@ export function draftPrompt(run: Run, file: string, sources: readonly Text[], re
       : inline
         ? sources.map((s) => `\n<source name=${JSON.stringify(s.name)}>\n${s.text}\n</source>`)
         : brief.sources.map((s) => `- ${s.name}: read it at ${s.path}`)),
+    ...(background.length ? ['', ...backgroundPrompt(background, inline)] : []),
     '',
     'Never invent a fact, quote, name or number. When a detail the reader needs is not in the sources, leave it out or tag it [CONFIRM].',
     'If the task cannot be done at all without something you were not given, write no file and answer with status missing_information and up to 5 short questions.',
@@ -138,11 +141,24 @@ function revisionPrompt(file: string, { previous, failures, notes }: Revision): 
   ]
 }
 
+function backgroundPrompt(background: readonly Given[], inline: boolean): string[] {
+  return [
+    '# Background, not a source',
+    'The user accepted these though they had not passed. Use them to see what was made and how. A fact, number or name that is only in here has no proof: '
+      + 'use it when a source above or the user says the same, and otherwise leave it out or tag it [CONFIRM].',
+    ...background.flatMap((b) => [
+      `- ${b.name} by ${JSON.stringify(b.from)}. Not passed: ${failedWords(b.failed)}`,
+      ...b.notes.map((n) => `  - The user said about it, which counts as a source: ${n}`),
+      inline ? `<background name=${JSON.stringify(b.name)}>\n${b.text}\n</background>` : `  - Read it at ${b.file.path}`,
+    ]),
+  ]
+}
+
 function helpPrompt(help: readonly HelpResult[]): string[] {
   return [
     help.some((h) => h.planned) ? '# Documents made for this task' : '# Help you asked for',
     ...help.map((h) => (h.status === 'succeeded' && h.artifact
-      ? `- ${JSON.stringify(h.employee)} made ${h.artifact.name}. It was checked, and it is in the sources above.`
+      ? `- ${JSON.stringify(h.employee)} made ${h.artifact.name}. ${openIn(h).length ? 'It did not pass, but the user accepted it, so it is in the background above.' : 'It was checked, and it is in the sources above.'}`
       : `- ${JSON.stringify(h.employee)} did not deliver ${JSON.stringify(h.goal)}: ${h.text} Do not ask for it again and do not make it up. Work without it, and tag what is missing [CONFIRM]. If the task is pointless without it, answer missing_information and say what failed.`)),
   ]
 }
@@ -207,16 +223,18 @@ export async function runDraft(run: Run, stepId: string, bot: Bot, model: string
   const work = prepareWork(run.id, revision?.previous ?? null)
   const file = path.join(work, run.brief.deliverable)
   const sources = sourcesOf(run)
+  const background = backgroundOf(run)
   const entry = entryOf(bot)
   const skill = run.brief.playbook ? (entry ? `${entry.id}:playbooks` : 'playbooks') : null
-  const folders = { read: [cwd, ...skillFolders(bot), ...run.brief.sources.map((s) => s.path)], write: [workDir(run.id)] }
+  const folders = { read: [cwd, ...skillFolders(bot), ...run.brief.sources.map((s) => s.path), ...run.brief.background.map((b) => b.file.path)], write: [workDir(run.id)] }
   const context = stepContext(bot, bot, run.brief)
   const options = stepOptions(bot, cwd, DRAFT_TOOLS, folders, context)
-  const prompt = draftPrompt(run, file, sources, revision, skill, helping)
+  const prompt = draftPrompt(run, file, sources, background, revision, skill, helping)
   const pieces = [
     ...context.pieces,
     ...(run.brief.playbook ? [piece('Playbook', run.brief.playbook.file, run.brief.playbook.text)] : []),
     ...sources.map((s) => piece('Source', s.name, s.text)),
+    ...background.map((b) => piece('Background, not a source', b.name, b.text)),
     ...helping.help.flatMap((h) => (h.status === 'succeeded' ? [] : [piece('Help that failed', h.employee, h.text)])),
     ...helping.team.map((c) => piece('Employee it could ask', c.name, JSON.stringify(c))),
     ...(revision ? [piece('Feedback on the last draft', 'review', JSON.stringify(revision.failures))] : []),
@@ -247,11 +265,13 @@ export async function runDraft(run: Run, stepId: string, bot: Bot, model: string
 export async function runReview(run: Run, reviewer: Bot, author: Bot, notes: readonly string[], action: Extract<Action, { do: 'review' }>, watch: StepWatch): Promise<StepDone> {
   const cwd = ensureFolder(reviewer)
   const draft = { name: action.artifact.name, text: readArtifact(action.artifact) }
+  const background = backgroundOf(run)
+  const said = [...notes, ...background.flatMap((b) => b.notes)]
   const sources = [
     ...sourcesOf(run),
-    ...(notes.length ? [{ name: USER_NOTES, text: notes.join('\n\n') }] : []),
+    ...(said.length ? [{ name: USER_NOTES, text: said.join('\n\n') }] : []),
   ]
-  const brief = notes.length ? { ...run.brief, sources: [...run.brief.sources, { name: USER_NOTES, path: '', sha256: '', bytes: 0 }] } : run.brief
+  const brief = said.length ? { ...run.brief, sources: [...run.brief.sources, { name: USER_NOTES, path: '', sha256: '', bytes: 0 }] } : run.brief
   const folders = { read: [cwd, ensureFolder(author), ...skillFolders(reviewer), ...skillFolders(author)], write: [] }
   const context = stepContext(reviewer, author, brief)
   const base = stepOptions(reviewer, cwd, REVIEW_TOOLS, folders, context)
@@ -262,10 +282,11 @@ export async function runReview(run: Run, reviewer: Bot, author: Bot, notes: rea
     piece('Criteria', `${author.name}'s verify.md`, JSON.stringify(brief.criteria)),
     ...(brief.playbook ? [piece('Playbook', brief.playbook.file, brief.playbook.text)] : []),
     ...sources.map((s) => piece('Source', s.name, s.text)),
+    ...background.map((b) => piece('Background, not a source', b.name, b.text)),
     piece('Draft', draft.name, draft.text),
   ]
   watch.onContext(pieces)
-  const out = await runHeadless(reviewPrompt(brief, draft, sources, randomBytes(4).toString('hex'), action.problems, ensureFolder(author)), {
+  const out = await runHeadless(reviewPrompt(brief, draft, sources, background, randomBytes(4).toString('hex'), action.problems, ensureFolder(author)), {
     ...base,
     plugins,
     maxBudgetUsd: watch.budgetUsd,

@@ -26,7 +26,7 @@ export type Criterion = z.infer<typeof CriterionSchema>
 
 // A limit code can check: the count of something in one section, or the whole file.
 export const LimitSchema = z.object({
-  kind: z.enum(['words', 'links', 'hashtags']),
+  kind: z.enum(['words', 'characters', 'links', 'hashtags']),
   section: z.string().nullable(),
   min: z.number().int().nonnegative(),
   max: z.number().int().nonnegative(),
@@ -40,6 +40,16 @@ export type Rules = z.infer<typeof RulesSchema>
 export const NoteSchema = z.object({ of: z.enum(['author', 'reviewer', 'user']), date: z.string(), text: z.string(), keep: z.boolean() })
 export type Note = z.infer<typeof NoteSchema>
 
+export const FindingSchema = z.object({ quote: z.string(), problem: z.string(), fix: z.string() })
+export type Finding = z.infer<typeof FindingSchema>
+export const FailureSchema = z.object({ title: z.string(), findings: z.array(FindingSchema) })
+export type Failure = z.infer<typeof FailureSchema>
+
+// A file the user accepted though it had not passed. It shows what was made, but
+// nothing in it counts as proven. notes is what the user said about it, which does.
+export const BackgroundSchema = z.object({ file: ArtifactSchema, from: z.string(), failed: z.array(FailureSchema), notes: z.array(z.string()) })
+export type Background = z.infer<typeof BackgroundSchema>
+
 // Everything a run was asked to do, fixed when it starts, so a later edit to a
 // playbook or a source never changes a run half way.
 export const BriefSchema = z.object({
@@ -48,6 +58,7 @@ export const BriefSchema = z.object({
   deliverable: z.string(),
   playbook: z.object({ file: z.string(), text: z.string() }).nullable(),
   sources: z.array(ArtifactSchema),
+  background: z.array(BackgroundSchema).default([]),
   rules: RulesSchema,
   // What the reviewer does before it judges, from the top of verify.md.
   reviewGuide: z.string(),
@@ -57,9 +68,6 @@ export const BriefSchema = z.object({
   notes: z.array(NoteSchema).nullable().default(null),
 })
 export type Brief = z.infer<typeof BriefSchema>
-
-export const FindingSchema = z.object({ quote: z.string(), problem: z.string(), fix: z.string() })
-export type Finding = z.infer<typeof FindingSchema>
 
 export const MAX_SCORE = 3
 export const PASS_SCORE = 2
@@ -94,6 +102,10 @@ export const HelpResultSchema = z.object({
   status: z.enum(['succeeded', 'failed', 'cancelled', 'refused']),
   artifact: ArtifactSchema.nullable(),
   text: z.string(),
+  // What had not passed in the file, and what the user said when they accepted it.
+  // Empty: it passed. Null: from before this was kept, which says nothing either way.
+  failed: z.array(FailureSchema).nullable().default(null),
+  notes: z.array(z.string()).default([]),
 })
 export type HelpResult = z.infer<typeof HelpResultSchema>
 

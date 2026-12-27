@@ -14,12 +14,13 @@ const LIMIT = /^(?:(.+?)\s+)?(\d+)\s*[-–]\s*(\d+)$/
 
 // sections: Post, Image
 // words: Post 60-150
+// characters: Subject 1-49
 // links: Post 0-1; Email 1-1
 export function parseRules(playbook: string): Rules {
   const { head } = splitFrontmatter(playbook)
   const value = (key: string) => new RegExp(`^${key}:[ \\t]*(.+?)[ \\t]*\\r?$`, 'm').exec(head)?.[1] ?? ''
   const list = (text: string, by: string) => text.split(by).map((s) => s.trim()).filter(Boolean)
-  const limits = (['words', 'links', 'hashtags'] as const).flatMap((kind) => list(value(kind), ';').map((text): Limit => {
+  const limits = (['words', 'characters', 'links', 'hashtags'] as const).flatMap((kind) => list(value(kind), ';').map((text): Limit => {
     const m = LIMIT.exec(text)
     if (!m || Number(m[2]) > Number(m[3])) throw new Error(`"${kind}: ${text}" should look like "${kind}: Post 60-150".`)
     return { kind, section: m[1] ?? null, min: Number(m[2]), max: Number(m[3]) }
@@ -38,7 +39,7 @@ export function workflowFile(playbook: string): string | null {
 // The rules in words, so the writer knows what will be checked.
 export function describeRules({ sections, limits }: Rules): string[] {
   return [
-    ...(sections.length ? [`The file has a heading for each of these sections, named exactly: ${sections.join(', ')}.`] : []),
+    ...(sections.length ? [`The file has a heading for each of these sections, named exactly: ${sections.join(', ')}. None of them is empty.`] : []),
     ...limits.map((l) => `${l.section ? `The ${l.section} section` : 'The file'} has ${l.min === l.max ? l.min : `${l.min} to ${l.max}`} ${l.kind}.`),
   ]
 }
@@ -58,6 +59,8 @@ export function sectionOf(text: string, title: string): string | null {
 const URL = /(?:https?:\/\/|\bwww\.)[^\s)>\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|co)\b(?:\/[^\s)>\]]*)?/gi
 const HASHTAG = /(?<![\w&/])#[a-z]\w*/gi
 
+const COMMENT = /<!--[\s\S]*?-->/g
+
 export function count(kind: Limit['kind'], text: string): number {
   if (kind === 'hashtags') return text.match(HASHTAG)?.length ?? 0
   if (kind === 'links') {
@@ -65,9 +68,10 @@ export function count(kind: Limit['kind'], text: string): number {
     return new Set(urls).size
   }
   // What a reader reads: no comments, addresses, tags for the author, or hashtags.
-  const words = text
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/\[CONFIRM[^\]]*\]/gi, ' ')
+  const read = text.replace(COMMENT, ' ').replace(/\[CONFIRM[^\]]*\]/gi, ' ')
+  // A line break, or marks around the whole text such as bold, are not part of it.
+  if (kind === 'characters') return [...read.replace(/\s+/g, ' ').trim().replace(/^([*_`]+)(.+)\1$/, '$2')].length
+  const words = read
     .replace(/\]\([^)]*\)/g, ' ')
     .replace(URL, ' ')
     .replace(HASHTAG, ' ')
@@ -93,8 +97,12 @@ export function checkDraft(text: string | null, name: string, rules: Rules): Eva
   const verdicts = [verdict('file-exists', 'The file exists', `${name}, ${count('words', text)} words.`, [])]
   if (rules.sections.length) {
     const missing = rules.sections.filter((s) => sectionOf(text, s) === null)
-    verdicts.push(verdict('sections', 'Every section is there', missing.length ? `Missing: ${missing.join(', ')}.` : rules.sections.join(', '),
-      missing.map((s) => ({ quote: '', problem: `There is no "${s}" heading.`, fix: `Add a "## ${s}" section.` }))))
+    const empty = rules.sections.filter((s) => !missing.includes(s) && !/[\p{L}\p{N}]/u.test(sectionOf(text, s)!.replace(COMMENT, '')))
+    const off = [...(missing.length ? [`Missing: ${missing.join(', ')}.`] : []), ...(empty.length ? [`Empty: ${empty.join(', ')}.`] : [])]
+    verdicts.push(verdict('sections', 'Every section is there', off.join(' ') || rules.sections.join(', '), [
+      ...missing.map((s) => ({ quote: '', problem: `There is no "${s}" heading.`, fix: `Add a "## ${s}" section.` })),
+      ...empty.map((s) => ({ quote: '', problem: `There is nothing under "${s}".`, fix: `Write the ${s} section.` })),
+    ]))
   }
   for (const limit of rules.limits) {
     const part = limit.section ? sectionOf(text, limit.section) : text
