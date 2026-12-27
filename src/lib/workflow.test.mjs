@@ -78,7 +78,7 @@ test('broken tries end the run after three, and a plan limit never counts', () =
 
 test('what is still open in a draft comes from its records, not from how the task ended', () => {
   const given = { ...plan.brief, sources: [], background: [] }
-  const open = (...steps) => openFailures({ brief: given, workflow: null }, steps).map((f) => f.title)
+  const open = (...steps) => openFailures({ maxAttempts: 3, brief: given, workflow: null }, steps).map((f) => f.title)
   const accept = step('human', 1, { kind: 'human', decision: 'accept', note: '', by: 'user' })
   const reviewed = (attempt, pass) => evaluated('review', attempt, verdict('clear', pass))
   assert.deepEqual(open(draft(1), ok(1), reviewed(1, true)), [])
@@ -91,7 +91,7 @@ test('what is still open in a draft comes from its records, not from how the tas
   // The second draft is the same file, so what was wrong with the first still is.
   assert.deepEqual(open(draft(1, 'a'), ok(1), reviewed(1, false), draft(2, 'a'), accept), ['clear'])
   assert.deepEqual(open(draft(1), ok(1), reviewed(1, true), draft(2), accept), ['It was never reviewed'])
-  assert.deepEqual(openFailures({ brief: { ...given, criteria: [] }, workflow: null }, [draft(1), ok(1)]), [])
+  assert.deepEqual(openFailures({ maxAttempts: 3, brief: { ...given, criteria: [] }, workflow: null }, [draft(1), ok(1)]), [])
   // A correction that passed leaves nothing of the old failure, and one nobody judged leaves all of it.
   assert.deepEqual(open(draft(1), ok(1), reviewed(1, false), draft(2), ok(2), reviewed(2, true)), [])
   assert.deepEqual(open(draft(1), ok(1), reviewed(1, false), draft(2), accept), ['clear', 'It was never reviewed'])
@@ -99,18 +99,46 @@ test('what is still open in a draft comes from its records, not from how the tas
   assert.deepEqual(open(draft(1), ok(1), reviewed(1, true), step('review', 1, null, { status: 'error' })), [])
   // Two reviews of the same file each keep their own verdict, until the same one judges it again.
   const by = (nodeId, pass) => ({ ...reviewed(1, pass), nodeId })
-  assert.deepEqual(open(draft(1), by('facts', false), by('tone', true), accept), ['clear'])
-  assert.deepEqual(open(draft(1), by('facts', false), by('tone', true), by('facts', true)), [])
+  const two = {
+    start: ['draft'],
+    nodes: {
+      draft: { type: 'draft', tries: 3, next: [{ to: ['facts'] }] }, facts: { type: 'review', tries: 3, next: [{ to: ['tone'] }] }, tone: { type: 'review', tries: 3, next: [{ to: ['you'] }] },
+      you: { type: 'human', next: [{ when: 'accept', to: ['done'] }, { to: ['facts'] }] }, done: { type: 'end', status: 'succeeded' },
+    },
+  }
+  const both = (...steps) => openFailures({ maxAttempts: 3, brief: given, workflow: two }, steps).map((f) => f.title)
+  const again = step('human', 1, { kind: 'human', decision: 'revise', note: '', by: 'user' }, { nodeId: 'you' })
+  const yes = { ...accept, nodeId: 'you' }
+  assert.deepEqual(both(draft(1), by('facts', false), by('tone', true), yes), ['clear'])
+  assert.deepEqual(both(draft(1), by('facts', false), by('tone', true), again, by('facts', true), by('tone', true), yes), [])
+  // The money ran out before the second one, and a review that was done once can't be missing.
+  assert.deepEqual(both(draft(1), by('facts', true), yes), ['A required review never ran'])
+  assert.deepEqual(both(draft(1), by('facts', true)), ['A required review never ran'])
+  assert.deepEqual(both(draft(1), by('facts', true), by('tone', true), again, yes), [])
+  // A review on a way that was not taken is not missing.
+  const fork = { ...two, nodes: { ...two.nodes, facts: { type: 'review', tries: 3, next: [{ when: 'passed', to: ['you'] }, { to: ['tone'] }] } } }
+  const forked = (...steps) => openFailures({ maxAttempts: 3, brief: given, workflow: fork }, steps).map((f) => f.title)
+  assert.deepEqual(forked(draft(1), by('facts', true), yes), [])
+  assert.deepEqual(forked(draft(1), by('facts', false), yes), ['clear', 'A required review never ran'])
+  // It passed, but the workflow still had to work on it. A change the user asked for is no such work.
+  const polish = { ...two, nodes: { ...two.nodes, facts: { type: 'review', tries: 3, next: [{ to: ['polish'] }] }, polish: { type: 'draft', tries: 3, next: [{ to: ['tone'] }] }, you: { ...two.nodes.you, next: [{ when: 'accept', to: ['done'] }, { to: ['polish'] }] } } }
+  const polished = (...steps) => openFailures({ maxAttempts: 3, brief: given, workflow: polish }, steps).map((f) => f.title)
+  assert.deepEqual(polished(draft(1), by('facts', true), yes), ['The work on it was stopped early'])
+  assert.deepEqual(polished(draft(1), by('facts', true), { ...draft(2), nodeId: 'polish' }, { ...by('tone', true), attempt: 2 }, { ...again, attempt: 2 }, { ...yes, attempt: 2 }), [])
   // Before accepted files were kept apart, a review could take one as proof.
   const bad = { name: 'table.md', path: '/t', sha256: 'bad', bytes: 1 }
   const help = step('child', 1, { kind: 'child', help: { planned: false, employee: 'Ann', status: 'succeeded', artifact: bad, text: '', failed: [{ title: 'Sourced', findings: [] }], notes: [] } })
   const cited = (what) => ({ ...reviewed(1, true), context: [{ what, source: 'table.md', chars: 1, sha256: 'bad', leftOut: false }] })
   assert.deepEqual(open(help, draft(1), ok(1), cited('Source')), ['Its review counted an unproven file as a source'])
   assert.deepEqual(open(help, draft(1), ok(1), cited('Background, not a source')), [])
+  const past = { status: 'succeeded', maxAttempts: 3, brief: given, workflow: null }
+  const score = (what) => firstDraft(past, [help, draft(1), ok(1), cited(what)])
+  assert.equal(score('Background, not a source')?.passed, true)
+  assert.notEqual(score('Source')?.passed, true)
   // A joined file has its own faults and those of the parts in it.
   const part = step('child', 1, { kind: 'child', help: { planned: true, employee: 'Ann', status: 'succeeded', artifact: { ...bad, name: 'post.md' }, failed: [{ title: 'Sourced', findings: [] }], notes: [] } }, { nodeId: 'post' })
   const joined = { ...draft(1), node: 'combine', nodeId: 'kit' }
-  const kit = (parts, ...steps) => openFailures({ brief: given, workflow: { start: ['post'], nodes: { kit: { type: 'combine', parts, tries: 3, next: [] } } } }, steps).map((f) => f.title)
+  const kit = (parts, ...steps) => openFailures({ maxAttempts: 3, brief: given, workflow: { start: ['post'], nodes: { post: { type: 'task', tries: 1, next: [{ to: ['kit'] }] }, kit: { type: 'combine', parts, tries: 3, next: [{ to: ['check'] }] }, check: { type: 'check', tries: 3, next: [{ to: ['human'] }] }, human: { type: 'human', next: [{ to: ['done'] }] }, done: { type: 'end', status: 'succeeded' } } } }, steps).map((f) => f.title)
   const check = (pass) => evaluated('check', 1, verdict('sections', pass))
   assert.deepEqual(kit(['post'], part, joined, check(false), accept), ['sections', 'post.md: Sourced'])
   // What counts is the part as it was when the file was joined.
@@ -145,7 +173,7 @@ test('the outcome of an old result comes from its own records, never from its wo
 
 test('a first draft passes only when everything it had to go through ended in a pass', () => {
   const first = (steps, run = {}) => {
-    const r = firstDraft({ status: 'waiting_human', brief: plan.brief, workflow: null, ...run }, steps)
+    const r = firstDraft({ status: 'waiting_human', maxAttempts: 3, brief: { ...plan.brief, sources: [], background: [] }, workflow: null, ...run }, steps)
     return r && [r.complete, r.passed]
   }
   const review = (attempt, pass) => evaluated('review', attempt, verdict('clear', pass))
@@ -158,12 +186,32 @@ test('a first draft passes only when everything it had to go through ended in a 
   // It never reached the review, and didn't need to.
   assert.deepEqual(first([draft(1), evaluated('check', 1, verdict('words', false))]), [true, false])
   // Nobody asked for a review.
-  assert.deepEqual(first([draft(1), ok(1)], { brief: { criteria: [] } }), [true, true])
-  const codeOnly = { start: ['draft'], nodes: { draft: { type: 'draft' }, check: { type: 'check' } } }
+  assert.deepEqual(first([draft(1), ok(1)], { brief: { criteria: [], sources: [], background: [] } }), [true, true])
+  const codeOnly = { start: ['draft'], nodes: { draft: { type: 'draft', tries: 3, next: [{ to: ['check'] }] }, check: { type: 'check', tries: 3, next: [{ to: ['done'] }] }, done: { type: 'end', status: 'succeeded' } } }
   assert.deepEqual(first([draft(1), ok(1)], { workflow: codeOnly }), [true, true])
   // Still at it, or stopped by the user.
   assert.equal(first([draft(1), ok(1)], { status: 'running' }), null)
   assert.equal(first([draft(1), ok(1)], { status: 'cancelled' }), null)
+  // A question or help before it doesn't make it a later draft, and a delivery without a file is one that failed.
+  const asked = step('draft', 1, { kind: 'missing', questions: ['q'] })
+  const said = step('human', 1, { kind: 'human', decision: 'revise', note: 'x', by: 'user' })
+  assert.deepEqual(first([asked, said, draft(2), ok(2), review(2, true)]), [true, true])
+  const empty = step('draft', 1, { kind: 'draft', artifact: null, summary: '' })
+  assert.deepEqual(first([empty, evaluated('check', 1, verdict('file', false)), draft(2), ok(2), review(2, true)]), [true, false])
+  // The user looks at it before its review: waiting for them it is undecided, sent back it did not pass.
+  const gated = {
+    start: ['draft'],
+    nodes: {
+      draft: { type: 'draft', tries: 3, next: [{ to: ['gate'] }] }, gate: { type: 'human', next: [{ when: 'accept', to: ['review'] }, { to: ['draft'] }] },
+      review: { type: 'review', tries: 3, next: [{ to: ['done'] }] }, done: { type: 'end', status: 'succeeded' },
+    },
+  }
+  const at = (decision) => ({ ...step('human', 1, { kind: 'human', decision, note: '', by: 'user' }), nodeId: 'gate' })
+  assert.equal(first([draft(1)], { workflow: gated }), null)
+  assert.deepEqual(first([draft(1), at('accept'), review(1, true)], { workflow: gated }), [true, true])
+  assert.deepEqual(first([draft(1), at('revise'), draft(2), { ...at('accept'), attempt: 2 }, review(2, true)], { workflow: gated }), [false, false])
+  // Nothing in this workflow judges a draft, so there is no score.
+  assert.equal(first([draft(1)], { status: 'succeeded', workflow: { start: ['draft'], nodes: { draft: { type: 'draft', tries: 3, next: [{ to: ['done'] }] }, done: gated.nodes.done } } }), null)
 })
 
 test('live tests count a draft somebody accepted apart from one that passed', async () => {

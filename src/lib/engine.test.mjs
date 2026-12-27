@@ -1329,3 +1329,121 @@ test('a passed format check never clears a failed review, in either order', asyn
     assert.deepEqual(review.options.outputFormat.schema.properties.claims.items.properties.source.enum, ['facts.md', 'none'])
   }
 })
+
+// Workflows with several reviews, that end with the user.
+const yourCall = { type: 'human', next: [{ when: 'accept', to: 'done' }, { to: 'draft' }] }
+const theEnd = { type: 'end', status: 'succeeded' }
+
+function reviewsInARow(count) {
+  const nodes = { draft: { type: 'draft', next: 'review1' } }
+  for (let n = 1; n <= count; n++) {
+    nodes['review' + n] = { type: 'review', next: n === count ? 'you' : 'review' + (n + 1) }
+  }
+  return { start: 'draft', nodes: { ...nodes, you: yourCall, done: theEnd } }
+}
+
+function installFlow(bot, file, flow) {
+  const skill = path.join(bot.folder, '.claude/skills/playbooks')
+  for (const dir of ['playbooks', 'workflows']) fs.mkdirSync(path.join(skill, dir), { recursive: true })
+  fs.writeFileSync(path.join(skill, 'workflows/verify.json'), JSON.stringify(flow))
+  fs.writeFileSync(path.join(skill, 'playbooks', file), '---\nworkflow: verify.json\n---\n# Test\n')
+}
+
+test('a budget stop before the second review keeps the file out of sources', async () => {
+  needsTable()
+  picked = 'table.md'
+  installFlow(analyst, 'table.md', reviewsInARow(2))
+  const normal = reviewer
+  let first = true
+  reviewer = (step) => {
+    if (!first) return normal(step)
+    first = false
+    // The child's $0.10 draft plus $4.90 review use its full $5 test budget.
+    step.end({ structured_output: normal(step), total_cost_usd: 4.90 })
+  }
+  const { id } = await engine.startTask(task({ budgetUsd: 10 }))
+  const child = await childIn(id)
+  assert.equal((await waitsFor(child.id, 'you')).reason, 'budget')
+  assert.deepEqual(runStore.stepsOf(child.id).map(s => s.nodeId), ['draft', 'review1'])
+  engine.decideRun(child.id, 'accept', '', 'user')
+  await until('parent finishes', () => runStore.getRun(id).status === 'succeeded')
+  const last = calls.filter(c => c.role === 'review').at(-1)
+  const allowed = last.options.outputFormat.schema.properties.claims.items.properties.source.enum
+  assert.deepEqual(allowed, ['facts.md', 'none'])
+  assert.ok(helpIn(id)[0].failed.length > 0)
+  // It earns the playbook no pass, and none of this depends on what is kept in memory.
+  const scored = () => improver.improvementsState(analyst).scores.find((s) => s.playbook === 'table.md')
+  assert.deepEqual([scored().tasks, scored().passedFirst], [1, 0])
+  runStore.closeRunStore()
+  assert.deepEqual([scored().tasks, scored().passedFirst], [1, 0])
+  assert.match(endWords(runStore.getRun(child.id), runStore.stepsOf(child.id)), /Not passed: A required review never ran \(The work stopped before "review2"\)/)
+})
+
+test('a file that got both of its reviews can be cited', async () => {
+  needsTable()
+  picked = 'table.md'
+  installFlow(analyst, 'table.md', reviewsInARow(2))
+  const { id } = await engine.startTask(task())
+  const child = await childIn(id)
+  await waitsFor(child.id, 'you')
+  assert.deepEqual(runStore.stepsOf(child.id).map((s) => s.nodeId), ['draft', 'review1', 'review2'])
+  runStore.closeRunStore()
+  engine.decideRun(child.id, 'accept', '', 'user')
+  await until('parent finishes', () => runStore.getRun(id).status === 'succeeded')
+  const last = calls.filter((c) => c.role === 'review').at(-1)
+  assert.deepEqual(last.options.outputFormat.schema.properties.claims.items.properties.source.enum, ['facts.md', 'table.md', 'none'])
+  assert.deepEqual(helpIn(id)[0].failed, [])
+  const score = improver.improvementsState(analyst).scores.find((s) => s.playbook === 'table.md')
+  assert.deepEqual([score.tasks, score.passedFirst], [1, 1])
+})
+
+test('a rejected first draft cannot earn a first pass through its revision', async () => {
+  installFlow(writerBot, 'probe.md', { start: 'draft', nodes: {
+    draft: { type: 'draft', next: 'gate' },
+    gate: { type: 'human', ask: 'Proceed to review?', next: [{ when: 'accept', to: 'facts' }, { to: 'draft' }] },
+    facts: { type: 'review', next: 'you' }, you: yourCall, done: theEnd,
+  } })
+  writer = drafts(BAD, GOOD)
+  const { id } = await engine.startTask(task({ playbook: 'probe.md' }))
+  await waitsFor(id, 'gate')
+  engine.decideRun(id, 'revise', 'Remove the unsupported claim.', 'user')
+  await waitsFor(id, 'gate')
+  engine.decideRun(id, 'accept', '', 'user')
+  await waitsFor(id, 'you')
+  engine.decideRun(id, 'accept', '', 'user')
+  await until('delivery', () => runStore.getRun(id).status === 'succeeded')
+  const score = improver.improvementsState(writerBot).scores.find(s => s.playbook === 'probe.md')
+  assert.equal(score?.passedFirst ?? 0, 0)
+})
+
+test('three reviews of one task cannot trigger the three-task threshold', async () => {
+  installFlow(writerBot, 'probe.md', reviewsInARow(3))
+  writer = drafts(BAD)
+  const { id } = await engine.startTask(task({ playbook: 'probe.md' }))
+  await waitsFor(id, 'you')
+  engine.decideRun(id, 'accept', '', 'user')
+  await until('delivery', () => runStore.getRun(id).status === 'succeeded')
+  improver.noticeRepeats(writerBot.id)
+  const { suggestions } = improver.improvementsState(writerBot)
+  assert.deepEqual(suggestions.filter(s => s.playbook === 'probe.md').map(s => s.reasons), [])
+})
+
+test('three tasks that fail the same reviews are a repeat, with evidence', async () => {
+  installFlow(writerBot, 'probe.md', reviewsInARow(3))
+  const ids = []
+  for (let n = 0; n < 3; n++) {
+    writer = drafts(BAD)
+    const { id } = await engine.startTask(task({ playbook: 'probe.md' }))
+    ids.push(id)
+    await waitsFor(id, 'you')
+    engine.decideRun(id, 'accept', '', 'user')
+    await until('delivery', () => runStore.getRun(id).status === 'succeeded')
+  }
+  improver.noticeRepeats(writerBot.id)
+  const [found] = improver.improvementsState(writerBot).suggestions.filter((s) => s.playbook === 'probe.md')
+  assert.deepEqual(found.reasons.map((r) => [r.count, r.of]), [[3, 3]])
+  assert.equal(found.evidence.length, 2)
+  assert.ok(found.evidence.every((id) => ids.includes(id)))
+  // Every review's finding is still there to read.
+  assert.equal(openFailures(runStore.getRun(ids[0]), runStore.stepsOf(ids[0])).length, 3)
+})

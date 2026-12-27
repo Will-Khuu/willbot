@@ -209,7 +209,7 @@ Put the workflow in a `workflows` folder beside `playbooks`, and name it at the 
 | `task` | A separate document is made and reviewed as a tracked task of its own. `employee` is a marketplace or employee id. Leave it out to keep the task with the same employee; then `playbook` must be set, or `null` for none. `uses` lists earlier tasks whose files it needs. | `succeeded`, `failed` |
 | `combine` | will-bot joins the files of the tasks in `parts` into one. A missing part is marked `[CONFIRM: …]`, and the result names every missing part and any part you accepted though it had not passed. | `drafted` |
 | `check` | will-bot checks the file against the playbook's limits. | `passed`, `failed`, `stuck`, `drafts_used_up` |
-| `review` | The Reviewer judges the file. A failed review stays on record until the same review passes the file or a corrected draft passes. A `check` never clears it. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
+| `review` | The Reviewer judges the file. A failed review stays on record until the same review passes the file or a corrected draft passes. A `check` never clears it. When the budget runs out before a review the file still had to get, you can accept the file, and the result says that review never ran. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
 | `human` | You are asked, with the text in `ask`. | `accept`, `revise` |
 | `join` | Waits until every branch is here. | `all_succeeded`, `any_failed` |
 | `end` | The task is over. `status` is `succeeded` or `failed`. | |

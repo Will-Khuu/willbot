@@ -152,7 +152,10 @@ async function write(s: Suggestion, author: Bot, signal: AbortSignal): Promise<b
   const examples = s.evidence.flatMap((runId) => {
     const run = getRun(runId)
     if (!run) return []
-    const failed = firstDraft(run, stepsOf(runId))?.verdicts.filter((v) => !v.pass && wanted.has(v.id)) ?? []
+    const first = firstDraft(run, stepsOf(runId))
+    // It was judged on something that has since turned out to be unproven.
+    if (!first?.complete) return []
+    const failed = first.verdicts.filter((v) => !v.pass && wanted.has(v.id))
     return [{ goal: run.brief.goal, problems: failed.flatMap((v) => v.findings.map((f) => ({ title: v.title, quote: f.quote, problem: f.problem }))) }]
   })
   let problems: string[] = []

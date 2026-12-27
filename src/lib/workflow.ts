@@ -22,7 +22,8 @@ export type Action =
   | { do: 'ask'; nodeId: string; attempt: number; reason: Reason; question: string | null }
   | { do: 'finish'; status: 'succeeded' | 'failed' | 'cancelled'; reason: Reason }
 
-type Plan = Pick<Run, 'maxAttempts' | 'budgetUsd'> & { workflow?: Workflow | null; brief: Pick<Run['brief'], 'criteria'> }
+type Route = Pick<Run, 'maxAttempts'> & { workflow?: Workflow | null; brief: Pick<Run['brief'], 'criteria'> }
+type Plan = Route & Pick<Run, 'budgetUsd'>
 
 function artifactOf(steps: readonly Step[], attempt: number): Artifact | null {
   const draft = steps.findLast((s) => s.attempt === attempt && s.result?.kind === 'draft')
@@ -35,19 +36,31 @@ function evaluationOf(steps: readonly Step[], attempt: number): Evaluation | nul
   return step?.result?.kind === 'evaluation' ? step.result.evaluation : null
 }
 
-// How the first draft did, before any revision. It can be a later attempt when an
-// answer was needed first. complete: every check and review it had to have ended
-// in a verdict. Null: it is still being judged, or the user stopped it.
+// How the first draft did, by what judged that draft and nothing later. complete:
+// every check and review it had to have ended in a verdict that still counts.
+// Null: it is still being judged, the user stopped it, or nothing ever judges it.
 export type FirstDraft = { complete: boolean; passed: boolean; verdicts: Verdict[]; problems: string[] }
-export function firstDraft(run: Pick<Run, 'brief' | 'workflow' | 'status'>, steps: readonly Step[]): FirstDraft | null {
-  const first = steps.find((s) => s.status === 'done' && (s.result?.kind === 'evaluation' || s.result?.kind === 'invalid_review'))
-  if (!first) return null
-  const own = steps.filter((s) => s.attempt === first.attempt)
-  const verdicts = judgesOf(own).flatMap((j) => j.evaluation?.verdicts ?? [])
-  const complete = unjudged(run, own).length === 0
-  if (!complete && (run.status === 'cancelled' || run.status === 'queued' || run.status === 'running' || run.status === 'waiting_child')) return null
+export function firstDraft(run: Judged & Pick<Run, 'status'>, all: readonly Step[]): FirstDraft | null {
+  const isDraft = (s: Step) => s.status === 'done' && s.result?.kind === 'draft'
+  const graph = workflowOf(run)
+  const at = all.findIndex(isDraft)
+  if (at < 0 || !Object.values(graph.nodes).some((n) => n.type === 'check' || n.type === 'review')) return null
+  const revised = all.findIndex((s, i) => i > at && isDraft(s))
+  // What came after the next draft says nothing about this one.
+  const steps = revised < 0 ? all : all.slice(0, revised)
+  const own = steps.slice(at + 1)
+  const judges = judgesOf(own)
+  const verdicts = judges.flatMap((j) => j.evaluation?.verdicts ?? [])
+  const unproven = outdated(run, steps, judges)
+  const complete = unjudged(run, steps, at + 1).length === 0 && unproven.length === 0
+  if (!complete && revised < 0) {
+    // The user is asked whether it goes on to its review, not whether it is good.
+    const gate = run.status === 'waiting_human' && replay(run, graph, steps).at.some((t) => graph.nodes[t.node]!.type === 'human' && !acceptEnds(graph, t.node))
+    if (gate || run.status === 'cancelled' || run.status === 'queued' || run.status === 'running' || run.status === 'waiting_child') return null
+  }
   const last = own.findLast((s) => s.result?.kind === 'invalid_review')?.result
-  return { complete, passed: complete && verdicts.every((v) => v.pass), verdicts, problems: !complete && last?.kind === 'invalid_review' ? last.problems : [] }
+  const problems = [...(last?.kind === 'invalid_review' ? last.problems : []), ...unproven.map((f) => `${f.title}: ${f.findings[0]!.problem}.`)]
+  return { complete, passed: complete && verdicts.every((v) => v.pass), verdicts, problems: complete ? [] : problems }
 }
 
 // What the user added before anything was drafted.
@@ -80,14 +93,44 @@ const failuresOf = ({ evaluation }: Judge): Failure[] => (evaluation ? failing(e
 const NOT_REVIEWED: Failure = { title: 'It was never reviewed', findings: [] }
 const NOT_CHECKED: Failure = { title: 'A check of the file never finished', findings: [] }
 
-// The judging a draft had to have and didn't get. A draft that failed a check needs
-// no review: it goes back first. A workflow without a review doesn't need one.
-function unjudged(run: Pick<Run, 'brief' | 'workflow'>, steps: readonly Step[]): Failure[] {
-  const judges = judgesOf(steps)
+const STOPPED: Failure = {
+  title: 'The work on it was stopped early', findings: [{ quote: '', problem: 'The workflow was not done with it', fix: 'Let it finish.' }],
+}
+
+// What these helpers need to know of a run to follow its workflow.
+type Judged = Pick<Run, 'brief' | 'workflow' | 'maxAttempts'>
+
+// The judging a draft had to have and didn't get. from is the step after the draft.
+// A draft that failed a check needs no review: it goes back first. A workflow
+// without a review doesn't need one.
+function unjudged(run: Judged, steps: readonly Step[], from: number): Failure[] {
+  const judges = judgesOf(steps.slice(from))
+  const nodes = workflowOf(run).nodes
   const broken = judges.filter((j) => !j.evaluation).map((j) => (j.step.node === 'review' ? NOT_REVIEWED : NOT_CHECKED))
-  const due = run.brief.criteria.length > 0 && Object.values(workflowOf(run).nodes).some((n) => n.type === 'review')
+  const due = run.brief.criteria.length > 0 && Object.values(nodes).some((n) => n.type === 'review')
   const skipped = judges.length === 0 || (due && judges.every((j) => j.step.node !== 'review' && j.evaluation?.pass !== false))
-  return [...new Set([...broken, ...(skipped ? [NOT_REVIEWED] : [])])]
+  const found = [...new Set([...broken, ...(skipped ? [NOT_REVIEWED] : [])])]
+  if (found.length) return found
+  const seen = new Set(judges.map((j) => j.step.nodeId ?? j.step.node))
+  // The workflow can also have been at its next check or review when the user, or the end of the money, stopped it.
+  const cut = [...stopsIn(steps, from), steps.length].flatMap((at) => replay(run, workflowOf(run), steps.slice(0, at)).at.map((t) => t.node))
+  return [...new Set(cut)].filter((name) => !seen.has(name)).flatMap((name) => {
+    const { type } = nodes[name]!
+    if (type !== 'review' && type !== 'check') return []
+    return [{ title: `A required ${type} never ran`, findings: [{ quote: '', problem: `The work stopped before "${name}"`, fix: `Have the ${type} done.` }] }]
+  })
+}
+
+// Where the user stepped in, from this step on.
+const stopsIn = (steps: readonly Step[], from: number): number[] =>
+  steps.flatMap((s, at) => (at >= from && s.status === 'done' && s.result?.kind === 'human' ? [at] : []))
+
+// True when a file that had passed so far was still to be worked on, and the user
+// was asked because the money ran out. After a note from the user it doesn't count: they had the file.
+function stoppedEarly(run: Judged, steps: readonly Step[], from: number): boolean {
+  const graph = workflowOf(run)
+  return stopsIn(steps, from).some((at) => steps.slice(0, at).findLast((s) => s.status === 'done')?.result?.kind !== 'human'
+    && replay(run, graph, steps.slice(0, at)).at.some((t) => graph.nodes[t.node]!.type === 'draft'))
 }
 
 // True when nothing that failed before got better: every old failure is still
@@ -131,7 +174,7 @@ function reasonOf(when: When | undefined, { result }: Step): Reason | null {
 type Token = { node: string; ok: boolean; reason: Reason | null }
 type State = { at: Token[]; ended: Extract<Action, { do: 'finish' }> | null }
 
-function holds(when: When, run: Plan, steps: readonly Step[], step: Step, sinceHuman: number): boolean {
+function holds(when: When, run: Route, steps: readonly Step[], step: Step, sinceHuman: number): boolean {
   const { result } = step
   if (!result) return false
   switch (result.kind) {
@@ -165,7 +208,7 @@ const isBroken = (s: Step) => s.status === 'error' || s.status === 'interrupted'
 // Tries of one step before a technical failure ends the run. Never counts as a draft.
 const MAX_TRIES = 3
 
-function replay(run: Plan, graph: Workflow, all: readonly Step[]): State {
+function replay(run: Route, graph: Workflow, all: readonly Step[]): State {
   const state: State = { at: [], ended: null }
   // How often each limited arrow was taken since the user last stepped in.
   const taken = new Map<Arrow, number>()
@@ -361,13 +404,14 @@ export const openIn = (help: HelpResult): Failure[] => (help.artifact ? help.fai
 // What is still wrong or unproven in the last draft, going by the records and not
 // by how the run ended. Empty: it passed. The user can accept a draft that failed,
 // and a joined file is only as good as the parts in it.
-export function openFailures(run: Pick<Run, 'brief' | 'workflow'>, steps: readonly Step[]): Failure[] {
+export function openFailures(run: Judged, steps: readonly Step[]): Failure[] {
   const drafts = steps.flatMap((s, at) => (s.status === 'done' && s.result?.kind === 'draft' && s.result.artifact ? [{ at, file: s.result.artifact }] : []))
   const last = drafts.at(-1)
   if (!last) return [NOT_REVIEWED]
   const own = steps.slice(last.at + 1)
   const judges = judgesOf(own)
-  const failed = [...judges.flatMap(failuresOf), ...unjudged(run, own), ...outdated(run, steps, judges)]
+  const wrong = [...judges.flatMap(failuresOf), ...unjudged(run, steps, last.at + 1), ...outdated(run, steps, judges)]
+  const failed = wrong.length === 0 && stoppedEarly(run, steps, last.at + 1) ? [STOPPED] : wrong
   const before = drafts.at(-2)
   // A draft can stop before it is judged. What was wrong with the one before it still
   // stands, and that is all there is to say when it is the same file.
@@ -394,17 +438,21 @@ function partsIn(run: Pick<Run, 'workflow'>, steps: readonly Step[], at: number)
   }
 }
 
-// Before accepted files were kept apart, a review could take one as a source. What passed that way is not proven.
+// Before accepted files were kept apart, a review could take one as a source. What
+// passed that way is not proven. Each review goes by the help there was at that moment.
 function outdated(run: Pick<Run, 'brief'>, steps: readonly Step[], judges: readonly Judge[]): Failure[] {
-  const { brief } = withHelp(run, helpOf(steps))
-  const proven = new Set(brief.sources.map((s) => s.sha256))
-  const unproven = new Map(brief.background.filter((b) => !proven.has(b.file.sha256)).map((b) => [b.file.sha256, b.file.name]))
-  const used = new Set(judges.flatMap(({ step }) => (step.node === 'review' ? step.context : [])).flatMap((p) => (p.what === 'Source' && unproven.get(p.sha256)) || []))
+  const used = new Set(judges.flatMap(({ step }) => {
+    if (step.node !== 'review') return []
+    const { brief } = withHelp(run, helpOf(steps.slice(0, steps.indexOf(step))))
+    const proven = new Set(brief.sources.map((s) => s.sha256))
+    const unproven = new Map(brief.background.filter((b) => !proven.has(b.file.sha256)).map((b) => [b.file.sha256, b.file.name]))
+    return step.context.flatMap((p) => (p.what === 'Source' && unproven.get(p.sha256)) || [])
+  }))
   return used.size ? [{ title: 'Its review counted an unproven file as a source', findings: [{ quote: '', problem: [...used].join(', '), fix: 'Have it reviewed again.' }] }] : []
 }
 
 // How a finished run ended, with what had not passed.
-export function endWords(run: Pick<Run, 'brief' | 'workflow' | 'status' | 'reason'>, steps: readonly Step[]): string {
+export function endWords(run: Judged & Pick<Run, 'status' | 'reason'>, steps: readonly Step[]): string {
   const words = REASON_WORDS[run.reason ?? (run.status === 'succeeded' ? 'passed' : 'fatal_error')]
   const failed = run.status === 'succeeded' ? openFailures(run, steps) : []
   if (failed.length === 0) return words

@@ -5,12 +5,14 @@ import { loadLib } from './testing.mjs'
 const { applyEdits, compare, findRepeat, luck, suggestionMarkdown, trialsLeft, versionScores } = await loadLib('improve.ts')
 
 const now = new Date('2026-12-27T12:00:00Z')
+const drafted = (attempt) => ({ node: 'draft', attempt, status: 'done', context: [], result: { kind: 'draft', artifact: { name: 'a.md', path: '/a.md', sha256: `${attempt}`, bytes: 1 }, summary: '' } })
+const checked = (attempt) => ({ node: 'check', attempt, status: 'done', context: [], result: { kind: 'evaluation', evaluation: { pass: true, verdicts: [{ id: 'words', title: 'words', pass: true, findings: [] }] } } })
 const evaluated = (attempt, failed) => ({
-  id: `${attempt}`, node: 'review', attempt, status: 'done',
+  id: `${attempt}`, node: 'review', attempt, status: 'done', context: [],
   result: { kind: 'evaluation', evaluation: { pass: failed.length === 0, verdicts: ['opening', 'proof'].map((id) => ({ id, title: id, pass: !failed.includes(id), findings: [] })) } },
 })
 // Newest first: what failed on each task's first draft.
-const tasks = (...failed) => failed.map((f, i) => ({ run: { id: `t${i}`, brief: { criteria: [] } }, steps: [evaluated(1, f), evaluated(2, [])] }))
+const tasks = (...failed) => failed.map((f, i) => ({ run: { id: `t${i}`, maxAttempts: 3, brief: { criteria: [], sources: [], background: [] } }, steps: [drafted(1), checked(1), evaluated(1, f), drafted(2), checked(2), evaluated(2, [])] }))
 const wrong = (n, date = '2026-12-20') => Array.from({ length: n }, (_, i) => ({ date, playbook: 'a.md', request: `r${i}`, did: 'd', wanted: `w${i}` }))
 const find = (t, c = [], seen = 0) => findRepeat(t, c, seen, now)
 
@@ -121,11 +123,24 @@ test('the suggestion file shows the change, the test and that nothing was change
 })
 
 test('a first draft whose review could not be trusted is no pass, and no fault of the playbook', () => {
-  const run = (id) => ({ id, status: 'waiting_human', createdAt: '2026-12-20', brief: { playbook: { file: 'a.md' }, criteria: [{ id: 'opening' }] } })
-  const check = { node: 'check', attempt: 1, status: 'done', result: { kind: 'evaluation', evaluation: { pass: true, verdicts: [{ id: 'words', title: 'words', pass: true, findings: [] }] } } }
-  const invalid = { node: 'review', attempt: 1, status: 'done', result: { kind: 'invalid_review', problems: ['x'] } }
-  const [score] = versionScores([{ run: run('a'), steps: [check, invalid, invalid], version: 'v' }, { run: run('b'), steps: [check, evaluated(1, [])], version: 'v' }])
+  const run = (id) => ({ id, status: 'waiting_human', createdAt: '2026-12-20', maxAttempts: 3, brief: { playbook: { file: 'a.md' }, sources: [], background: [], criteria: [{ id: 'opening' }] } })
+  const invalid = { node: 'review', attempt: 1, status: 'done', context: [], result: { kind: 'invalid_review', problems: ['x'] } }
+  const [score] = versionScores([{ run: run('a'), steps: [drafted(1), checked(1), invalid, invalid], version: 'v' }, { run: run('b'), steps: [drafted(1), checked(1), evaluated(1, [])], version: 'v' }])
   assert.deepEqual([score.tasks, score.passedFirst], [2, 1])
-  const failed = ['c', 'd', 'e'].map((id) => ({ run: run(id), steps: [check, evaluated(1, ['opening'])] }))
-  assert.equal(find([{ run: run('a'), steps: [check, invalid, invalid] }, ...failed]).reasons[0].of, 3)
+  const failed = ['c', 'd', 'e'].map((id) => ({ run: run(id), steps: [drafted(1), checked(1), evaluated(1, ['opening'])] }))
+  assert.equal(find([{ run: run('a'), steps: [drafted(1), checked(1), invalid, invalid] }, ...failed]).reasons[0].of, 3)
+})
+
+test('a review that took an unproven file as a source counts for nothing', () => {
+  const bad = { name: 'table.md', path: '/t.md', sha256: 'bad', bytes: 1 }
+  const help = { node: 'child', nodeId: null, attempt: 1, status: 'done', context: [], result: { kind: 'child', help: { planned: false, employee: 'Ann', status: 'succeeded', artifact: bad, text: '', failed: [{ title: 'Sourced', findings: [] }], notes: [] } } }
+  const past = (id, what, failed) => ({
+    run: { id, status: 'succeeded', maxAttempts: 3, createdAt: '2026-12-20', brief: { playbook: { file: 'a.md' }, sources: [], background: [], criteria: [{ id: 'opening' }] } },
+    steps: [help, drafted(1), checked(1), { ...evaluated(1, failed), context: [{ what, source: 'table.md', chars: 1, sha256: 'bad', leftOut: false }] }], version: 'v',
+  })
+  const scored = (what) => versionScores([past('a', what, [])])[0].passedFirst
+  assert.deepEqual([scored('Background, not a source'), scored('Source')], [1, 0])
+  const three = (what) => find(['a', 'b', 'c'].map((id) => past(id, what, ['opening'])))
+  assert.equal(three('Source'), null)
+  assert.equal(three('Background, not a source').reasons[0].count, 3)
 })

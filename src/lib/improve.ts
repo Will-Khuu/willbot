@@ -80,7 +80,8 @@ export function findRepeat(tasks: readonly PastTask[], corrections: readonly Cor
     return first?.complete ? [{ id: run.id, failed: first.verdicts.filter((v) => !v.pass) }] : []
   }).slice(0, LAST_TASKS)
   const counts = new Map<string, { title: string; count: number }>()
-  for (const v of judged.flatMap((t) => t.failed)) counts.set(v.id, { title: v.title, count: (counts.get(v.id)?.count ?? 0) + 1 })
+  // Several reviews can fail the same thing in one task. That is still one task.
+  for (const v of judged.flatMap((t) => [...new Map(t.failed.map((f) => [f.id, f])).values()])) counts.set(v.id, { title: v.title, count: (counts.get(v.id)?.count ?? 0) + 1 })
   const reasons = [...counts].flatMap(([id, c]) => (c.count >= MIN_FAILURES ? [{ id, ...c, of: judged.length }] : []))
     .sort((a, b) => b.count - a.count)
 
