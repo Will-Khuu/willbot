@@ -5,28 +5,27 @@ import { draftModel, standardsFor } from './brief'
 import { checkDraft } from './checks'
 import { classify } from './classify'
 import { billingOverride } from './env'
-import { isHr } from './hr'
 import { noticeRepeats, pumpImprovements } from './improver'
+import { candidate, REVIEWER_TEMPLATE, takesTasks } from './routing'
 import {
-  DEFAULT_BUDGET_USD, DEFAULT_MAX_ATTEMPTS, isOver, REASON_WORDS, NO_TOKENS, spent,
-  type Brief, type ContextPiece, type HumanDecision, type NodeId, type Reason, type Run, type Step,
+  DEFAULT_BUDGET_USD, DEFAULT_MAX_ATTEMPTS, isOver, REASON_WORDS, NO_TOKENS, spent, tokensOf,
+  type Brief, type ContextPiece, type HelpResult, type HumanDecision, type NodeId, type Reason, type Run, type Step,
 } from './runs'
 import {
-  addEvent, deleteRuns, endStep, getRun, insertRun, openRuns, runsOf, startStep, stepsOf, unreportedRuns, updateRun,
+  addEvent, childOf, childrenOf, deleteRuns, endStep, getRun, insertRun, openRuns, runsOf, startStep, stepsOf, unreportedRuns, updateRun,
 } from './runStore'
 import { currentUsage, publish, rt } from './runtime'
 import { listPlaybooks, playbooksForRouter } from './skill'
 import { currentNotes, sortNotes } from './taskContext'
-import { runDraft, runReview, type StepDone, type StepWatch } from './step'
+import { runDraft, runReview, type Helping, type StepDone, type StepWatch } from './step'
 import { createItem, getBot, holdSchedulerLock, listBots, listItems, updateItem } from './store'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
-import { latestArtifact, latestEvaluation, nextAction, openQuestions, refuseDelegation, type Action } from './workflow'
+import { helpOf, latestArtifact, latestEvaluation, MAX_HELP, nextAction, openQuestions, refuseDelegation, withHelp, type Action } from './workflow'
 
 // Carries out what workflow.ts decides, and saves each move before the next.
 // Only the process that holds the scheduler lock works on tasks.
 
-export const REVIEWER_TEMPLATE = 'reviewer'
 const MAX_WORKING = 2
 const LIMIT_RETRY_MS = 5 * 60 * 1000
 // How often an employee may answer for the user before the user must do it in the panel.
@@ -56,6 +55,10 @@ export type NewTask = {
   // A playbook file; null for none; left out, will-bot picks one.
   playbook?: string | null
   parentRunId?: string | null
+  // The parent's step that asked for this.
+  parentStepId?: string | null
+  // Why will-bot picked this employee, when nobody was named.
+  routed?: string
   review?: boolean
   maxAttempts?: number
   budgetUsd?: number
@@ -69,6 +72,13 @@ export function reviewerFor(employeeId: BotId): Bot | null {
 function chainOf(run: Run): BotId[] {
   const parent = run.parentRunId ? getRun(run.parentRunId) : null
   return [...(parent ? chainOf(parent) : run.requesterId ? [run.requesterId] : []), run.employeeId]
+}
+
+// Who the user talks to about a run: whoever asked for the whole task, because
+// an employee in the middle of its own step can't answer or be told.
+export function contactFor(run: Run): BotId | null {
+  const parent = run.parentRunId ? getRun(run.parentRunId) : null
+  return parent ? contactFor(parent) : run.requesterId
 }
 
 async function pickPlaybook(bot: Bot, task: NewTask): Promise<string | null> {
@@ -85,7 +95,7 @@ async function pickPlaybook(bot: Bot, task: NewTask): Promise<string | null> {
 export async function startTask(task: NewTask): Promise<Run> {
   const bot = getBot(task.employeeId)
   if (!bot) throw new TaskError('There is no employee with that id.')
-  if (bot.builtin === 'chief' || isHr(bot) || bot.template === REVIEWER_TEMPLATE) throw new TaskError(`${bot.name} doesn't take tasks like this.`)
+  if (!takesTasks(bot)) throw new TaskError(`${bot.name} doesn't take tasks like this.`)
   if (bot.paused) throw new TaskError(`${bot.name} is paused: the user took over.`)
   const parent = task.parentRunId ? getRun(task.parentRunId) : null
   const refused = refuseDelegation(parent ? chainOf(parent) : task.requesterId ? [task.requesterId] : [], bot.id)
@@ -112,11 +122,12 @@ export async function startTask(task: NewTask): Promise<Run> {
   }
   const at = now()
   const run: Run = {
-    id, taskId: parent?.taskId ?? id, parentRunId: parent?.id ?? null, requesterId: task.requesterId, employeeId: bot.id, reviewerId: reviewer?.id ?? null,
+    id, taskId: parent?.taskId ?? id, parentRunId: parent?.id ?? null, parentStepId: task.parentStepId ?? null, requesterId: task.requesterId, employeeId: bot.id, reviewerId: reviewer?.id ?? null,
     status: 'queued', reason: null, brief, maxAttempts: task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS, budgetUsd: task.budgetUsd ?? DEFAULT_BUDGET_USD,
     deliveredPath: null, reported: null, itemId: null, createdAt: at, updatedAt: at,
   }
   insertRun(run)
+  if (task.routed !== undefined) addEvent(id, { type: 'routed', data: { to: bot.id, reason: task.routed } })
   if (notes.length) addEvent(id, { type: 'notes_sorted', data: { kept: notes.filter((n) => n.keep).length, leftOut: notes.filter((n) => !n.keep).length, costUsd } })
   note(bot.id, `Got a task${nameOf(run.requesterId, ' from ')}: ${short(run.brief.goal)}`)
   pump()
@@ -152,6 +163,7 @@ export function pump(): void {
   if (!holdSchedulerLock()) return
   for (const run of openRuns()) {
     if (engine.working.has(run.id)) continue
+    if (run.status === 'waiting_child' && childrenOf(run.id).some((c) => !isOver(c.status))) continue
     // Nobody is working on it, so a step still marked running died with the last process.
     for (const step of stepsOf(run.id)) if (step.status === 'running') endStep(step.id, { status: 'interrupted', error: 'will-bot stopped during this step.' })
     if (engine.working.size >= MAX_WORKING || heldBy(run)) continue
@@ -211,6 +223,8 @@ async function advance(runId: string, ctrl: AbortController): Promise<boolean> {
       endStep(step.id, { status: 'done', result: { kind: 'evaluation', evaluation: checkDraft(text, run.brief.deliverable, run.brief.rules) } })
       return true
     }
+    case 'delegate':
+      return delegate(run, steps, action)
     case 'draft':
     case 'review':
       return modelStep(run, steps, action, ctrl)
@@ -222,20 +236,87 @@ const newStep = (run: Run, node: NodeId, attempt: number, employeeId: BotId | nu
   costUsd: 0, tokens: NO_TOKENS, endedAt: null,
 })
 
-async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 'draft' | 'review' }>, ctrl: AbortController): Promise<boolean> {
+// Why a model can't be called for this run now, after putting it back in line.
+async function blocked(run: Run, folder: string): Promise<boolean> {
   const held = heldBy(run)
+  const billing = held ? null : await billingOverride(folder)
+  const why = held ?? (billing && `${billing} is set, so usage would be billed to the API, not the plan.`)
+  if (why && run.status !== 'queued') updateRun(run.id, { status: 'queued' }, { type: 'held', data: { why } })
+  return Boolean(why)
+}
+
+const budgetLeft = (run: Run, steps: readonly Step[]) =>
+  Math.max(run.budgetUsd * (1 + steps.filter((s) => s.result?.kind === 'human' && s.result.decision === 'revise').length) - spent(steps), 0.01)
+
+// Has another employee make a piece of this run, then hands on what came of it,
+// good or bad. Which child belongs to the step is on record, so a restart never
+// starts a second one.
+async function delegate(run: Run, steps: Step[], { attempt, stepId, request }: Extract<Action, { do: 'delegate' }>): Promise<boolean> {
+  const child = childOf(stepId)
+  if (child && !isOver(child.status)) {
+    if (run.status !== 'waiting_child') updateRun(run.id, { status: 'waiting_child' }, { type: 'waiting_child', data: { child: child.id } })
+    return false
+  }
+  if (child) {
+    const childSteps = stepsOf(child.id)
+    return recordHelp(run, attempt, child.employeeId, helpFrom(child, childSteps), childSteps)
+  }
+  const author = getBot(run.employeeId)
+  if (author && (await blocked(run, author.folder))) return false
+  try {
+    const notes = userNotes(steps).map((n) => `The user added: ${n}`)
+    const started = await startTask({
+      requesterId: run.employeeId, employeeId: request.to, goal: request.goal, details: [request.details, ...notes].join('\n\n'), deliverable: request.deliverable,
+      sources: withHelp(run, helpOf(steps)).brief.sources.map((s) => s.path), parentRunId: run.id, parentStepId: stepId,
+      review: run.brief.criteria.length > 0, budgetUsd: Math.min(budgetLeft(run, steps), DEFAULT_BUDGET_USD),
+    })
+    // Cancelled while its child was being set up.
+    const now = getRun(run.id)
+    if (!now || isOver(now.status)) {
+      cancelRun(started.id)
+      return false
+    }
+    return true
+  } catch (e) {
+    if (!(e instanceof TaskError)) throw e
+    const now = getRun(run.id)
+    if (!now || isOver(now.status)) return false
+    return recordHelp(run, attempt, null, { runId: null, employee: getBot(request.to)?.name ?? request.to, goal: request.goal, status: 'refused', artifact: null, text: e.message }, [])
+  }
+}
+
+// The child's cost counts for the run that asked, so its budget covers both.
+function recordHelp(run: Run, attempt: number, employeeId: BotId | null, help: HelpResult, childSteps: readonly Step[]): boolean {
+  const step = startStep(newStep(run, 'child', attempt, employeeId))
+  endStep(step.id, { status: 'done', result: { kind: 'child', help }, costUsd: spent(childSteps), tokens: tokensOf(childSteps) })
+  return true
+}
+
+function helpFrom(child: Run, steps: readonly Step[]): HelpResult {
+  const artifact = child.status === 'succeeded' ? latestArtifact(steps) : null
+  const error = child.status === 'failed' ? steps.findLast((s) => s.error)?.error : null
+  return {
+    runId: child.id, employee: getBot(child.employeeId)?.name ?? 'A deleted employee', goal: child.brief.goal,
+    status: artifact ? 'succeeded' : child.status === 'cancelled' ? 'cancelled' : 'failed',
+    artifact, text: [REASON_WORDS[child.reason ?? 'fatal_error'], error && `Last error: ${error}`].filter(Boolean).join(' '),
+  }
+}
+
+// Whom a draft may ask for a piece of its work. Never anyone already waiting on this task.
+function helpersFor(run: Run, steps: readonly Step[]): Helping['team'] {
+  if (steps.filter((s) => s.result?.kind === 'help').length >= MAX_HELP) return []
+  const chain = chainOf(run)
+  return listBots().filter((b) => takesTasks(b) && !b.paused && refuseDelegation(chain, b.id) === null).map(candidate)
+}
+
+async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 'draft' | 'review' }>, ctrl: AbortController): Promise<boolean> {
   const author = getBot(run.employeeId)
   const worker = action.do === 'draft' ? author : run.reviewerId ? getBot(run.reviewerId) : null
   if (!author || !worker) {
     updateRun(run.id, { status: 'failed', reason: 'fatal_error' }, { type: 'error', data: { error: 'The employee was deleted.' } })
     return true
   }
-  const billing = held ? null : await billingOverride(worker.folder)
-  const blocked = held ?? (billing && `${billing} is set, so usage would be billed to the API, not the plan.`)
-  if (blocked) {
-    if (run.status !== 'queued') updateRun(run.id, { status: 'queued' }, { type: 'held', data: { why: blocked } })
-    return false
-  }
+  if (await blocked(run, worker.folder)) return false
   // Cancelled during the check above.
   if (ctrl.signal.aborted) return false
 
@@ -244,18 +325,19 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
   rt.tasks.set(worker.id, run.requesterId)
   publish(worker.id, { type: 'status' })
   let context: ContextPiece[] = []
-  const paidFor = run.budgetUsd * (1 + steps.filter((s) => s.result?.kind === 'human' && s.result.decision === 'revise').length)
+  const help = helpOf(steps)
+  const helped = withHelp(run, help)
   const watch: StepWatch = {
     signal: ctrl.signal,
-    budgetUsd: Math.max(paidFor - spent(steps), 0.01),
+    budgetUsd: budgetLeft(run, steps),
     onTool: (tool) => addEvent(run.id, { stepId: step.id, type: 'tool', data: { ...tool } }),
     onContext: (pieces) => (context = pieces),
   }
   let out: StepDone
   try {
     out = action.do === 'draft'
-      ? await runDraft(run, step.id, worker, model, action, watch)
-      : await runReview(run, worker, author, userNotes(steps), action, watch)
+      ? await runDraft(helped, step.id, worker, model, action, watch, { help, team: helpersFor(run, steps) })
+      : await runReview(helped, worker, author, userNotes(steps), action, watch)
   } catch (e) {
     out = { result: null, costUsd: 0, tokens: NO_TOKENS, model: null, sessionId: null, error: (e as Error).message, limited: false, overBudget: false }
   } finally {
@@ -285,10 +367,11 @@ function finish(run: Run, steps: Step[], status: 'succeeded' | 'failed' | 'cance
 
 function askHuman(run: Run, steps: Step[], reason: Reason): void {
   const questions = openQuestions(steps)
+  const contact = contactFor(run)
   let itemId: string | null = null
-  if (run.requesterId && getBot(run.requesterId)) {
+  if (contact && getBot(contact)) {
     try {
-      itemId = createItem(run.requesterId, {
+      itemId = createItem(contact, {
         title: short(`${reason === 'missing_information' ? 'Answer questions about' : 'Decide on'}: ${run.brief.goal}`, 120),
         detail: short([REASON_WORDS[reason], ...questions].join(' '), 1000),
         status: 'needs_you',
@@ -341,7 +424,10 @@ export function cancelRun(id: string): Run {
   const next = updateRun(id, { status: 'cancelled', reason: 'cancelled', reported: 'cancelled' }, { type: 'finished', data: { status: 'cancelled' } })
   engine.working.get(id)?.abort()
   closeItem(run)
+  for (const child of childrenOf(id)) cancelRun(child.id)
   note(run.employeeId, `Stopped the task: ${short(run.brief.goal)}`)
+  // Whoever asked for this goes on without it.
+  if (run.parentRunId) pump()
   return next
 }
 
@@ -383,13 +469,15 @@ async function report(run: Run): Promise<void> {
   if (engine.reporting.has(run.id)) return
   engine.reporting.add(run.id)
   try {
-    const requester = run.requesterId ? getBot(run.requesterId) : null
+    // The run that asked for a child reads its outcome from the records. Only a question needs a person.
+    const to = run.parentRunId && isOver(run.status) ? null : contactFor(run)
+    const requester = to ? getBot(to) : null
     if (requester) {
       if (requester.paused || limitBlocks(currentUsage(), Date.now() / 1000) || (await billingOverride(requester.folder))) return
       const text = resultText(run, stepsOf(run.id))
       sendMessage(requester, text, [], null, { from: run.employeeId, task: { id: run.id, next: NEXT[run.status] ?? '' } })
     }
-    updateRun(run.id, { reported: run.status }, { type: 'reported', data: { to: run.requesterId, status: run.status } })
+    updateRun(run.id, { reported: run.status }, { type: 'reported', data: { to, status: run.status } })
   } catch (e) {
     console.error(`will-bot: could not report the task ${run.id}`, e)
   } finally {

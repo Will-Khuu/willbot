@@ -115,14 +115,24 @@ export function traceOf(id: string): RunTrace | null {
   }
 }
 
+// The task a step asked another employee for.
+export function childOf(stepId: string): Run | null {
+  const row = db().prepare("SELECT data FROM runs WHERE json_extract(data, '$.parentStepId') = ?").get(stepId)
+  return row ? parseRun(row) : null
+}
+
+export function childrenOf(runId: string): Run[] {
+  return db().prepare("SELECT data FROM runs WHERE json_extract(data, '$.parentRunId') = ?").all(runId).map(parseRun)
+}
+
 // Runs still to be worked on, oldest first.
 export function openRuns(): Run[] {
-  return db().prepare("SELECT data FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at").all().map(parseRun)
+  return db().prepare("SELECT data FROM runs WHERE status IN ('queued', 'running', 'waiting_child') ORDER BY created_at").all().map(parseRun)
 }
 
 // Finished or waiting runs whose requester hasn't been told.
 export function unreportedRuns(): Run[] {
-  return db().prepare("SELECT data FROM runs WHERE status NOT IN ('queued', 'running') AND json_extract(data, '$.reported') IS NOT status")
+  return db().prepare("SELECT data FROM runs WHERE status NOT IN ('queued', 'running', 'waiting_child') AND json_extract(data, '$.reported') IS NOT status")
     .all().map(parseRun)
 }
 

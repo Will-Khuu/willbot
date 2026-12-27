@@ -6,7 +6,7 @@ import { z } from 'zod'
 export const DEFAULT_MAX_ATTEMPTS = 3
 export const DEFAULT_BUDGET_USD = 5
 
-export const RUN_STATUSES = ['queued', 'running', 'waiting_human', 'succeeded', 'failed', 'cancelled'] as const
+export const RUN_STATUSES = ['queued', 'running', 'waiting_child', 'waiting_human', 'succeeded', 'failed', 'cancelled'] as const
 export type RunStatus = (typeof RUN_STATUSES)[number]
 
 export const REASONS = [
@@ -78,18 +78,35 @@ export type Evaluation = z.infer<typeof EvaluationSchema>
 export const HUMAN_DECISIONS = ['accept', 'revise', 'cancel'] as const
 export type HumanDecision = (typeof HUMAN_DECISIONS)[number]
 
+// A separate piece of the work that another employee should make first.
+export const HelpRequestSchema = z.object({ to: z.string(), goal: z.string(), details: z.string(), deliverable: z.string() })
+export type HelpRequest = z.infer<typeof HelpRequestSchema>
+
+// How that went. refused: will-bot never started it.
+export const HelpResultSchema = z.object({
+  runId: z.string().nullable(),
+  employee: z.string(),
+  goal: z.string(),
+  status: z.enum(['succeeded', 'failed', 'cancelled', 'refused']),
+  artifact: ArtifactSchema.nullable(),
+  text: z.string(),
+})
+export type HelpResult = z.infer<typeof HelpResultSchema>
+
 export const StepResultSchema = z.discriminatedUnion('kind', [
   // artifact is null when the employee said it was done but left no file.
   z.object({ kind: z.literal('draft'), artifact: ArtifactSchema.nullable(), summary: z.string() }),
   z.object({ kind: z.literal('missing'), questions: z.array(z.string()) }),
   z.object({ kind: z.literal('evaluation'), evaluation: EvaluationSchema }),
+  z.object({ kind: z.literal('help'), request: HelpRequestSchema }),
+  z.object({ kind: z.literal('child'), help: HelpResultSchema }),
   // The reviewer broke its own rules, such as quoting text that isn't there.
   z.object({ kind: z.literal('invalid_review'), problems: z.array(z.string()) }),
   z.object({ kind: z.literal('human'), decision: z.enum(HUMAN_DECISIONS), note: z.string(), by: z.enum(['user', 'employee']) }),
 ])
 export type StepResult = z.infer<typeof StepResultSchema>
 
-export const NODES = ['draft', 'check', 'review', 'human'] as const
+export const NODES = ['draft', 'check', 'review', 'child', 'human'] as const
 export type NodeId = (typeof NODES)[number]
 
 export const TokensSchema = z.object({ input: z.number(), cacheWrite: z.number(), cacheRead: z.number(), output: z.number() })
@@ -125,6 +142,8 @@ export const RunSchema = z.object({
   // Shared by a task and everything delegated from it.
   taskId: z.string(),
   parentRunId: z.string().nullable(),
+  // The step that asked for it, so a restart finds the same child again.
+  parentStepId: z.string().nullable().default(null),
   // Who asked, and hears back. Null when the user started it directly.
   requesterId: z.string().nullable(),
   employeeId: z.string(),

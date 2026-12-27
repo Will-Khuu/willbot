@@ -9,9 +9,9 @@ import { timeOf } from './look'
 const POLL_MS = 3000
 
 const STATUS_WORDS: Record<RunSummary['status'], string> = {
-  queued: 'Waiting to start', running: 'Working', waiting_human: 'Needs you', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled',
+  queued: 'Waiting to start', running: 'Working', waiting_child: 'Waiting for another employee', waiting_human: 'Needs you', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled',
 }
-const NODE_WORDS: Record<Step['node'], string> = { draft: 'Draft', check: 'Checks', review: 'Review', human: 'Answer' }
+const NODE_WORDS: Record<Step['node'], string> = { draft: 'Draft', check: 'Checks', review: 'Review', child: 'Help for draft', human: 'Answer' }
 const STEP_WORDS: Record<Step['status'], string> = {
   running: 'working', done: 'done', error: 'failed, tried again', interrupted: 'interrupted, started again', deferred: 'waited for the plan limit', cancelled: 'cancelled',
 }
@@ -22,6 +22,8 @@ function outcome(step: Step): string {
   if (!result) return step.error ? `${STEP_WORDS[step.status]}: ${step.error}` : STEP_WORDS[step.status]
   switch (result.kind) {
     case 'draft': return result.artifact ? result.summary : 'said it was done, but left no usable file'
+    case 'help': return `asked for help: ${result.request.goal}`
+    case 'child': return result.help.status === 'succeeded' ? `${result.help.employee} made ${result.help.artifact?.name}` : `${result.help.employee} did not deliver: ${result.help.text}`
     case 'missing': return `needs answers: ${result.questions.join(' ')}`
     case 'invalid_review': return `review rejected: ${result.problems.join(' ')}`
     case 'human': return `${result.by === 'user' ? 'you' : 'from chat'}: ${result.decision}${result.note ? `, "${result.note}"` : ''}`
@@ -57,7 +59,7 @@ function StepLine({ step, tools }: { step: Step; tools: string[] }) {
   const seconds = step.endedAt ? Math.round((Date.parse(step.endedAt) - Date.parse(step.startedAt)) / 1000) : null
   const given = step.context.filter((c) => !c.leftOut)
   const leftOut = step.context.filter((c) => c.leftOut)
-  const byModel = step.node === 'draft' || step.node === 'review'
+  const byModel = step.node === 'draft' || step.node === 'review' || step.node === 'child'
   return (
     <li>
       <span>

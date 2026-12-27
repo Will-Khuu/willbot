@@ -42,6 +42,7 @@ import { parseQuestions } from './questions'
 import { abortSignalOf, ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools'
 import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, resolvePlaybook, type Alias, type Route } from './router'
 import {
+  hopsOf,
   AsyncQueue,
   awaitDecision,
   busyInOwnChat,
@@ -141,7 +142,7 @@ function teammateTools(bot: Bot) {
   return [
     tool('list_teammates', 'List the other will-bot employees you can message.', {}, async () => {
       const others = listBots().filter((b) => b.id !== bot.id)
-      return text(JSON.stringify(others.map((b) => ({ id: b.id, name: b.name, job: b.job, paused: b.paused })), null, 2))
+      return text(JSON.stringify(others.map((b) => ({ id: b.id, name: b.name, job: b.job, responsibilities: entryOf(b)?.responsibilities, paused: b.paused })), null, 2))
     }),
     ...(isHr(bot) ? [] : [tool(
       'message_teammate',
@@ -161,7 +162,7 @@ function teammateTools(bot: Bot) {
         // The chat route refuses the user's own messages in this state too.
         const owner = delegatedBy(mate.id)
         if (owner) return fail(`${mate.name} is working for ${getBot(owner)?.name ?? owner}. Try again later.`)
-        if (nextHops(rt.hops.get(bot.id) ?? 0) === null) return fail(HOP_LIMIT_REASON)
+        if (nextHops(hopsOf(bot.id)) === null) return fail(HOP_LIMIT_REASON)
         // The same plan-billing check the chat route and the scheduler make.
         const billingVar = await billingOverride(mate.folder)
         if (billingVar) return fail(`${mate.name} can't run: ${billingVar} is set, so usage would be billed to the API. Tell the user.`)
@@ -1093,14 +1094,14 @@ export function sendMessage(
     lastUserAt: ongoing ? (chat.items.findLast((i) => i.kind === 'user')?.at ?? null) : null,
   }
   // A task's outcome is one more turn nobody asked for in the assigner's own chain.
-  const hops = nextHops(opts.task ? (rt.hops.get(bot.id) ?? 0) : from ? (rt.hops.get(from) ?? 0) : null)
+  const hops = nextHops(opts.task ? hopsOf(bot.id) : from ? hopsOf(from) : null)
   if (hops !== null) rt.hops.set(bot.id, hops)
   save(bot.id, {
     kind: 'user',
     id: newId(),
     text,
     ...(attachments.length ? { attachments: [...attachments] } : {}),
-    ...(from ? { from } : {}),
+    ...(from ? { from, hops: hopsOf(bot.id) } : {}),
     ...(opts.phone ? { phone: true as const } : {}),
     at: now(),
   })

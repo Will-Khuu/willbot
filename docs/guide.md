@@ -171,6 +171,12 @@ Ask your Chief of Staff for a finished piece of writing and it gives the right e
 
 **Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. A task picks up where it was after will-bot restarts.
 
+**Who gets it.** When nobody was named, the Chief can leave the choice to will-bot. One small Sonnet call compares the task with everyone's job, responsibilities and playbooks. The task starts only when it fits exactly one employee. When it fits several, the Chief asks you to pick. When it fits nobody, the Chief says so.
+
+**Asking a teammate.** An employee in the middle of a task can ask another one for a separate document it needs, at most twice per task. That is a tracked task of its own, with its own review, and the finished file becomes a source for the first task. If it fails, the first employee is told what went wrong and never gets a made-up result. Its cost counts toward the first task's budget. Cancelling a task cancels what it asked for. If the teammate has a question, it reaches you through whoever you gave the task to.
+
+**No circles.** Work can't go back to someone who is already waiting on it, and can be passed on at most 3 times. An employee that keeps assigning tasks without hearing from you is stopped after 6 results or messages in a row. All of this still holds after a restart.
+
 Each step is told only what its task needs. When a task starts, one small Haiku call reads the employee's memory and your notes in the handbook, and leaves out the ones that are plainly about something else. If that call fails, everything goes in. A step that follows a playbook can open only the skills that the playbook, the checklist, the handbook or the employee's job names. A step without a playbook can open them all. What was remembered at the start stays fixed until the task ends, so a memory saved half way counts from the next task.
 
 **What it was given**, under each step, lists the job, handbook version, notes, playbook, sources, feedback, instruction files and skills. The short code after each one changes when its text changes. Notes that were left out are listed below that.

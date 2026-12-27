@@ -6,7 +6,7 @@ import { addTokens, NO_TOKENS, type Criterion, type Evaluation, type Run, type S
 import { runDraft, runReview, type StepDone, type StepWatch } from './step'
 import { currentNotes, refreshNotes } from './taskContext'
 import type { Bot } from './types'
-import { notesBeforeDraft } from './workflow'
+import { beforeDraft, helpOf, notesBeforeDraft, withHelp } from './workflow'
 
 // Does a past task again, up to its first judged draft, to test a playbook. It
 // delivers nothing, tells nobody and leaves no task behind.
@@ -29,7 +29,8 @@ export async function tryTask(author: Bot, reviewer: Bot, past: Run, pastSteps: 
   const standards = { ...now, criteria: [...now.criteria, ...extra] }
   const notes = notesBeforeDraft(pastSteps)
   const details = [past.brief.details, ...notes.map((n) => `The user added: ${n}`)].filter(Boolean).join('\n\n')
-  const run: Run = { ...past, id: randomUUID(), brief: { ...past.brief, ...standards, details, notes: refreshNotes(past.brief.notes, currentNotes(author, reviewer)) } }
+  const { brief } = withHelp(past, helpOf(beforeDraft(pastSteps)))
+  const run: Run = { ...past, id: randomUUID(), brief: { ...brief, ...standards, details, notes: refreshNotes(past.brief.notes, currentNotes(author, reviewer)) } }
   const writing: Run = playbookText === undefined ? run : { ...run, brief: { ...run.brief, playbook: standardsFor(author, file, playbookText).playbook } }
 
   let costUsd = 0

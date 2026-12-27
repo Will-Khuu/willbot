@@ -41,6 +41,7 @@ const agent = await import('./agent.ts')
 const runStore = await import('./runStore.ts')
 const engine = await import('./engine.ts')
 const improver = await import('./improver.ts')
+const { taskTools } = await import('./assignTask.ts')
 const { learningTools } = await import('./learning.ts')
 const { runEvals } = await import('./evalRunner.ts')
 process.chdir(repo)
@@ -55,13 +56,14 @@ let writer
 let reviewer
 let suggester
 let sorter
+let router
 let writerBot
 // Stands in for Claude Code. A chat session keeps its prompt open; a task step has an answer format.
 globalThis.__engineSdk = ({ prompt, options }) => {
   if (typeof prompt !== 'string') return chatSession(prompt)
   const events = new AsyncQueue()
-  const { criteria, edits, unrelated } = options.outputFormat.schema.properties
-  const role = unrelated ? 'sort' : edits ? 'suggest' : criteria ? 'review' : 'draft'
+  const { criteria, edits, unrelated, fits } = options.outputFormat.schema.properties
+  const role = fits ? 'route' : unrelated ? 'sort' : edits ? 'suggest' : criteria ? 'review' : 'draft'
   const call = { role, prompt, options }
   calls.push(call)
   const count = calls.filter((c) => c.role === role).length
@@ -71,7 +73,7 @@ globalThis.__engineSdk = ({ prompt, options }) => {
     // A one-prompt session is over once it has answered.
     events.close()
   }
-  const file = path.join(options.additionalDirectories?.[0] ?? tmp, 'post.md')
+  const file = path.join(options.additionalDirectories?.[0] ?? tmp, /^Write the finished work to .*?([^/\\]+\.md)\. /m.exec(prompt)?.[1] ?? 'post.md')
   const write = (text) => {
     events.push({ type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-test', content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { file_path: file, content: text } }] } })
     fs.writeFileSync(file, text)
@@ -81,7 +83,7 @@ globalThis.__engineSdk = ({ prompt, options }) => {
   events.push({ type: 'system', subtype: 'hook_response', hook_event: 'SessionStart', output: 'You have testkit. Use it.' })
   events.push({ type: 'system', subtype: 'init' })
   void (async () => {
-    const answer = await (role === 'draft' ? writer : role === 'review' ? reviewer : role === 'sort' ? sorter : suggester)({ call, count, write, end })
+    const answer = await (role === 'draft' ? writer : role === 'review' ? reviewer : role === 'sort' ? sorter : role === 'route' ? router : suggester)({ call, count, write, end })
     if (answer) end({ structured_output: answer })
   })()
   const getContextUsage = async () => ({
@@ -134,7 +136,7 @@ async function until(what, ready) {
 }
 const settled = (id) => until('the task to settle', () => {
   const run = runStore.getRun(id)
-  return !['queued', 'running'].includes(run.status) && (run.requesterId === null || run.reported === run.status) && run
+  return !['queued', 'running', 'waiting_child'].includes(run.status) && (run.requesterId === null || run.reported === run.status) && run
 })
 const steps = (id) => runStore.stepsOf(id).map((s) => `${s.node}${s.attempt}:${s.status}`)
 const task = (over = {}) => ({ requesterId: null, employeeId: writerBot.id, goal: 'Write a post about PartFinder', deliverable: 'post.md', sources: [SOURCE], playbook: null, ...over })
@@ -154,6 +156,7 @@ beforeEach(async () => {
   writer = drafts(GOOD)
   reviewer = honest
   sorter = () => ({ unrelated: [] })
+  router = () => ({ reason: '', fits: [] })
   globalThis.__billing = null
 })
 after(async () => {
@@ -613,4 +616,188 @@ test('a memory saved half way does not change a task under way', async () => {
   }
   await doTasks(1)
   assert.ok(calls.filter((c) => c.role === 'draft').every((c) => !c.options.systemPrompt.append.includes('New rule')))
+})
+
+// Handing work on: a task nobody was named for, and a step that asks another
+// employee for a piece of its own.
+const assign = async (from, over = {}) => {
+  const [, , , run] = taskTools(store.getBot(from)).find(([name]) => name === 'assign_task')
+  const out = await run({ goal: 'Write a post', details: '', deliverable: 'post.md', sources: [SOURCE], playbook: null, ...over })
+  return { said: out.content[0].text, isError: out.isError }
+}
+
+test('a task for nobody in particular goes to the one employee it fits', async () => {
+  router = () => ({ reason: 'Posts are its job.', fits: [writerBot.id] })
+  const { said } = await assign('chief')
+  assert.match(said, /started by Writer/)
+  const [run] = runStore.runsOf(writerBot.id)
+  assert.deepEqual(runStore.traceOf(run.id).events.find((e) => e.type === 'routed').data, { to: writerBot.id, reason: 'Posts are its job.' })
+  const offered = calls.find((c) => c.role === 'route').options.outputFormat.schema.properties.fits.items.enum
+  assert.ok(offered.includes(writerBot.id))
+  for (const id of ['chief', 'egg', engine.reviewerFor(writerBot.id).id]) assert.ok(!offered.includes(id), id)
+})
+
+test('when it fits several, nobody, or cannot be worked out, nothing starts and the user is asked', async () => {
+  router = () => ({ reason: 'Both write.', fits: [writerBot.id, 'research'] })
+  assert.match((await assign('chief')).said, /Ask the user to pick.*Writer.*Research Bot/)
+  router = () => ({ reason: 'No plumber.', fits: [] })
+  assert.match((await assign('chief')).said, /nobody's job/)
+  router = () => ({ reason: '', fits: ['made-up'] })
+  assert.match((await assign('chief')).said, /couldn't work out/)
+  router = ({ end }) => end({ subtype: 'error_during_execution', is_error: true })
+  assert.match((await assign('chief')).said, /couldn't work out/)
+  assert.deepEqual(runStore.runsOf('chief'), [])
+})
+
+const PART = 'The table lists 12 parts.'
+let analyst
+// The writer asks for a table first, and uses it when it gets one.
+function needsTable(to = () => analyst.id) {
+  analyst = store.createBot('Analyst', 'Makes tables.', { router: false })
+  // The table makes no claim about PartFinder to check.
+  reviewer = ({ call }) => (call.prompt.includes(`>\n${PART}\n</draft`) ? { ...honest({ call }), claims: [] } : honest({ call }))
+  writer = ({ call, write }) => {
+    if (call.options.systemPrompt.append.startsWith('You are Analyst')) return (write(PART), delivered)
+    if (/# Help you asked for/.test(call.prompt)) return (write(GOOD), delivered)
+    return { status: 'needs_help', summary: '', questions: [], help: { to: to(), goal: 'Make the parts table', details: 'For the post.', deliverable: 'table.md' } }
+  }
+}
+const helpIn = (id) => runStore.stepsOf(id).flatMap((s) => (s.result?.kind === 'child' ? [s.result.help] : []))
+const childIn = (id) => until('the child', () => runStore.childrenOf(id)[0])
+
+test("another employee's piece becomes a source, and only the finished work is reported", async () => {
+  needsTable()
+  const run = await settled((await engine.startTask(task({ requesterId: 'chief' }))).id)
+  assert.equal(run.status, 'succeeded')
+  assert.deepEqual(steps(run.id), ['draft1:done', 'child1:done', 'draft1:done', 'check1:done', 'review1:done'])
+  const [help] = helpIn(run.id)
+  assert.equal(help.status, 'succeeded')
+  const child = runStore.getRun(help.runId)
+  assert.deepEqual([child.parentRunId, child.taskId, child.requesterId, child.employeeId], [run.id, run.id, writerBot.id, analyst.id])
+  assert.ok(runStore.stepsOf(child.id).some((s) => s.node === 'review'))
+  const final = calls.filter((c) => c.role === 'draft').at(-1).prompt
+  assert.match(final, /<source name="table.md">\nThe table lists 12 parts/)
+  const review = calls.filter((c) => c.role === 'review').at(-1)
+  assert.ok(review.options.outputFormat.schema.properties.claims.items.properties.source.enum.includes('table.md'))
+  // What the child cost counts for the task that asked.
+  assert.ok(Math.abs(runStore.stepsOf(run.id)[1].costUsd - 0.2) < 1e-9)
+  await until('the chat', () => chats.length)
+  await pause(20)
+  assert.equal(chats.length, 1)
+  assert.match(chats[0], /Writer's task/)
+})
+
+test('a child that fails reaches its parent as a failure', async () => {
+  needsTable()
+  const normal = writer
+  writer = (step) => (step.call.options.systemPrompt.append.startsWith('You are Analyst') ? step.end({ subtype: 'error_during_execution', is_error: true, errors: ['The disk is full'] }) : normal(step))
+  const run = await settled((await engine.startTask(task())).id)
+  const [help] = helpIn(run.id)
+  assert.equal(help.status, 'failed')
+  assert.equal(help.artifact, null)
+  assert.match(help.text, /technical reason/)
+  assert.equal(runStore.getRun(help.runId).status, 'failed')
+  const final = calls.filter((c) => c.role === 'draft').at(-1).prompt
+  assert.match(final, /"Analyst" did not deliver "Make the parts table": It kept failing/)
+  assert.doesNotMatch(final, /table\.md">/)
+  assert.equal(run.status, 'succeeded')
+})
+
+test('work never goes back to someone already waiting on it, also after a restart', async () => {
+  needsTable()
+  // The analyst asks the writer, who waits for the analyst.
+  const normal = writer
+  let hold
+  const held = new Promise((resolve) => (hold = resolve))
+  writer = async (step) => {
+    if (!step.call.options.systemPrompt.append.startsWith('You are Analyst')) return normal(step)
+    if (/# Help you asked for/.test(step.call.prompt)) return (step.write(PART), delivered)
+    await held
+    return { status: 'needs_help', summary: '', questions: [], help: { to: writerBot.id, goal: 'Do it for me', details: '', deliverable: 'x.md' } }
+  }
+  const { id } = await engine.startTask(task())
+  const child = await childIn(id)
+  await until('the parent to wait', () => runStore.getRun(id).status === 'waiting_child')
+  const asked = await until('the analyst', () => calls.find((c) => c.role === 'draft' && c.options.systemPrompt.append.startsWith('You are Analyst')))
+  assert.ok(!asked.options.outputFormat.schema.properties.help?.properties.to.enum.includes(writerBot.id))
+  runStore.closeRunStore()
+  hold()
+  assert.equal((await settled(id)).status, 'succeeded')
+  const [refused] = helpIn(child.id)
+  assert.equal(refused.status, 'refused')
+  assert.match(refused.text, /circle/)
+  assert.equal(runStore.childrenOf(id).length, 1)
+  assert.equal(runStore.childrenOf(child.id).length, 0)
+})
+
+test('a restart while a child works finds the same child', async () => {
+  needsTable()
+  const normal = writer
+  let stuck = true
+  writer = (step) => (stuck && step.call.options.systemPrompt.append.startsWith('You are Analyst') ? new Promise(() => {}) : normal(step))
+  const { id } = await engine.startTask(task())
+  const child = await childIn(id)
+  await until('the child to run', () => runStore.stepsOf(child.id).length > 0 && runStore.getRun(id).status === 'waiting_child')
+  // What a new process knows: only the records.
+  globalThis.__willbotEngine.working.clear()
+  runStore.closeRunStore()
+  stuck = false
+  engine.pump()
+  assert.equal((await settled(id)).status, 'succeeded')
+  assert.deepEqual(runStore.childrenOf(id).map((c) => c.id), [child.id])
+})
+
+test('cancelling a task cancels what it asked for, and cancelling only that lets the task go on', async () => {
+  needsTable()
+  const normal = writer
+  writer = (step) => (step.call.options.systemPrompt.append.startsWith('You are Analyst') ? new Promise(() => {}) : normal(step))
+  const one = await engine.startTask(task())
+  const child = await childIn(one.id)
+  await until('the parent to wait', () => runStore.getRun(one.id).status === 'waiting_child')
+  engine.cancelRun(one.id)
+  assert.equal(runStore.getRun(child.id).status, 'cancelled')
+  const two = await engine.startTask(task())
+  const other = await childIn(two.id)
+  await until('the parent to wait', () => runStore.getRun(two.id).status === 'waiting_child')
+  engine.cancelRun(other.id)
+  assert.equal((await settled(two.id)).status, 'succeeded')
+  assert.equal(helpIn(two.id)[0].status, 'cancelled')
+})
+
+test("a child's question goes to whoever the user is talking to, and the answer goes on from there", async () => {
+  needsTable()
+  const normal = writer
+  writer = (step) => (step.call.options.systemPrompt.append.startsWith('You are Analyst') && !/12 parts, please/.test(step.call.prompt)
+    ? { status: 'missing_information', summary: '', questions: ['How many parts?'] } : normal(step))
+  const { id } = await engine.startTask(task({ requesterId: 'chief' }))
+  const child = await childIn(id)
+  await until('the question in chat', () => chats.some((c) => /How many parts/.test(c)))
+  assert.equal(runStore.getRun(id).status, 'waiting_child')
+  assert.deepEqual(store.listItems().filter((i) => i.status === 'needs_you').map((i) => i.botId), ['chief'])
+  const [, , , answer] = taskTools(store.getBot('chief')).find(([name]) => name === 'answer_task')
+  assert.equal((await answer({ task: child.id, decision: 'revise', answer: '12 parts, please' })).isError, false)
+  assert.equal((await settled(id)).status, 'succeeded')
+})
+
+test('a task can ask for help only so often', async () => {
+  needsTable()
+  writer = ({ call, write }) => {
+    if (call.options.systemPrompt.append.startsWith('You are Analyst')) return (write(PART), delivered)
+    if (!call.options.outputFormat.schema.properties.help) return (write(GOOD), delivered)
+    return { status: 'needs_help', summary: '', questions: [], help: { to: analyst.id, goal: 'Another table', details: '', deliverable: 'table.md' } }
+  }
+  const run = await settled((await engine.startTask(task())).id)
+  assert.equal(run.status, 'succeeded')
+  assert.equal(helpIn(run.id).length, 2)
+  const sources = calls.filter((c) => c.role === 'review').at(-1).options.outputFormat.schema.properties.claims.items.properties.source.enum
+  assert.deepEqual(sources, ['facts.md', 'table.md', '2-table.md', 'none'])
+})
+
+test('assigning over and over without the user ends, also after a restart', async () => {
+  writer = () => new Promise(() => {})
+  for (let i = 0; i < 6; i++) agent.sendMessage(store.getBot('chief'), 'News', [], null, { from: writerBot.id, task: { id: 'x', next: '' } })
+  rt.hops.clear()
+  assert.match((await assign('chief', { to: writerBot.id })).said, /limit of 6/)
+  agent.sendMessage(store.getBot('chief'), 'Go on', [], null)
+  assert.match((await assign('chief', { to: writerBot.id })).said, /started by Writer/)
 })

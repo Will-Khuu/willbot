@@ -68,6 +68,8 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     attachments: z.array(AttachmentSchema).optional(),
     // The teammate who sent it; absent when the user wrote it.
     from: z.string().optional(),
+    // How many messages in a row nobody but employees sent. Absent after the user's.
+    hops: z.number().int().optional(),
     phone: z.literal(true).optional(),
     at: z.string(),
   }),

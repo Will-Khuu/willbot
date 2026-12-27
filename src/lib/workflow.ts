@@ -1,4 +1,4 @@
-import { spent, type Artifact, type Evaluation, type Finding, type Reason, type Run, type Step, type Verdict } from './runs'
+import { spent, type Artifact, type Evaluation, type Finding, type HelpRequest, type HelpResult, type Reason, type Run, type Step, type Verdict } from './runs'
 
 // What a tracked task does next. Worked out only from its saved steps, with no
 // I/O and no model, so a restart picks up exactly where the records end.
@@ -6,6 +6,9 @@ import { spent, type Artifact, type Evaluation, type Finding, type Reason, type 
 //   draft -> check -> review -> pass: finish
 //     ^                 |
 //     +---- revise -----+--- limit reached, stuck or blocked: ask a human
+//
+// A draft can also end by asking for help: another employee's task runs, and
+// the same draft is tried again with what came of it.
 
 // Tries of one step before a technical failure ends the run. Never counts as a draft.
 export const MAX_TRIES = 3
@@ -17,6 +20,7 @@ export type Action =
   | { do: 'draft'; attempt: number; revision: Revision | null }
   | { do: 'check'; attempt: number; artifact: Artifact | null }
   | { do: 'review'; attempt: number; artifact: Artifact; problems: string[] }
+  | { do: 'delegate'; attempt: number; stepId: string; request: HelpRequest }
   | { do: 'ask'; attempt: number; reason: Reason }
   | { do: 'finish'; status: 'succeeded' | 'failed' | 'cancelled'; reason: Reason }
 
@@ -41,8 +45,12 @@ export function firstEvaluation(steps: readonly Step[]): Evaluation | null {
 
 // What the user added before anything was drafted.
 export function notesBeforeDraft(steps: readonly Step[]): string[] {
+  return humanNotes(beforeDraft(steps))
+}
+
+export function beforeDraft(steps: readonly Step[]): readonly Step[] {
   const drafted = steps.findIndex((s) => s.result?.kind === 'draft')
-  return humanNotes(drafted < 0 ? steps : steps.slice(0, drafted))
+  return drafted < 0 ? steps : steps.slice(0, drafted)
 }
 
 const failing = (e: Evaluation): Verdict[] => e.verdicts.filter((v) => !v.pass)
@@ -76,6 +84,11 @@ function draftAgain(steps: readonly Step[], last: number): Action {
   }
 }
 
+// Going back to a draft that stopped to ask for help uses up no attempt.
+function draftSame(steps: readonly Step[], attempt: number): Action {
+  return attempt === 1 ? { do: 'draft', attempt, revision: null } : draftAgain(steps, attempt - 1)
+}
+
 export function nextAction(run: Plan, all: readonly Step[]): Action {
   const steps = all.filter((s) => s.status === 'done')
   const last = steps.at(-1)
@@ -94,13 +107,17 @@ export function nextAction(run: Plan, all: readonly Step[]): Action {
   const { result } = last
 
   switch (result.kind) {
+    case 'help':
+      return paid({ do: 'delegate', attempt, stepId: last.id, request: result.request })
+    case 'child':
+      return paid(draftSame(steps, attempt))
     case 'missing':
       return { do: 'ask', attempt, reason: 'missing_information' }
     case 'draft': {
       const before = artifactOf(steps, attempt - 1)
       // A person's note may need no change to the file, so only the reviewer's loop stops here.
       const unchanged = before !== null && result.artifact?.sha256 === before.sha256
-      const byHuman = steps.at(-2)?.node === 'human'
+      const byHuman = steps.slice(0, -1).findLast((s) => s.result?.kind !== 'help' && s.result?.kind !== 'child')?.node === 'human'
       if (unchanged && !byHuman) return { do: 'ask', attempt, reason: 'no_improvement' }
       return { do: 'check', attempt, artifact: result.artifact }
     }
@@ -146,6 +163,26 @@ export function openQuestions(steps: readonly Step[]): string[] {
   const last = steps.findLast((s) => s.status === 'done')
   return last?.result?.kind === 'missing' ? last.result.questions : []
 }
+
+export function helpOf(steps: readonly Step[]): HelpResult[] {
+  return steps.flatMap((s) => (s.result?.kind === 'child' ? [s.result.help] : []))
+}
+
+// The sources, plus the files other employees made for this task. Each was
+// reviewed on its own, so it counts as a source.
+export function withHelp<T extends Pick<Run, 'brief'>>(run: T, help: readonly HelpResult[]): T {
+  const sources = [...run.brief.sources]
+  for (const { status, artifact } of help) {
+    if (status !== 'succeeded' || !artifact) continue
+    let name = artifact.name
+    for (let n = 2; sources.some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${n}-${artifact.name}`
+    sources.push({ ...artifact, name })
+  }
+  return { ...run, brief: { ...run.brief, sources } }
+}
+
+// How often one task may ask other employees for something.
+export const MAX_HELP = 2
 
 // Why an employee may not be given a task. chain is everyone already working on
 // it, from whoever first assigned it down to whoever is assigning now.

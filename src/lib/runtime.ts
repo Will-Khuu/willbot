@@ -5,7 +5,7 @@ import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { dataPath } from './dataDir'
 import type { Alias } from './router'
 import { delegatedBots, isWorking, type SessionState } from './session'
-import { readUsage, writeUsage } from './store'
+import { readChat, readUsage, writeUsage } from './store'
 import { markRejected, mergeUsage, parseLimitError, parseRateLimit, type Usage } from './usage'
 import { TelegramConfigSchema, type PartialAnswers } from './telegramCore'
 import type { Answers, Bot, BotId, BotStatus, BotView, Capabilities, Effort, Question, StreamEvent } from './types'
@@ -302,4 +302,11 @@ export function noteRateLimit(info: unknown): void {
 export function noteLimitError(text: string): void {
   const hit = parseLimitError(text, new Date())
   if (hit) setUsage(markRejected(currentUsage(), hit, new Date().toISOString()))
+}
+
+// How far an employee is into a chain of messages that no person sent. The chat
+// keeps it too, so a restart does not start a chain over.
+export function hopsOf(id: BotId): number {
+  const last = () => readChat(id).items.findLast((i) => i.kind === 'user')
+  return rt.hops.get(id) ?? last()?.hops ?? 0
 }
