@@ -3,6 +3,7 @@ import type { FileHit, Upload } from '@/lib/context'
 import type { EvalTestInput } from '@/lib/evals'
 import type { Answers, Bot, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model, PastChat } from '@/lib/types'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
+import type { HumanDecision, RunTrace, RunSummary } from '@/lib/runs'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
 import type { TelegramAction, TelegramSettings } from '@/lib/telegramCore'
@@ -101,6 +102,10 @@ export const api = {
   addEvalTest: (botId: string, input: EvalTestInput) => call<EvalFile>(`/api/evals/${botId}`, { method: 'POST', json: input }),
   deleteEvalTest: (botId: string, testId: string) =>
     call<EvalFile>(`/api/evals/${botId}?testId=${encodeURIComponent(testId)}`, { method: 'DELETE' }),
+  runs: (botId: string) => call<RunSummary[]>(`/api/runs?botId=${encodeURIComponent(botId)}`),
+  run: (id: string) => call<RunTrace & { draft: string | null }>(`/api/runs/${id}`),
+  decideRun: (id: string, decision: HumanDecision, note: string) =>
+    call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { decision, note } }),
   runEvals: (botId: string) => call<{ ok: true }>(`/api/evals/${botId}/run`, { method: 'POST' }),
 }
 

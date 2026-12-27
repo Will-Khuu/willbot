@@ -2388,6 +2388,30 @@ button.footRow:hover {
   color: var(--danger);
 }
 
+/* Tasks: the same styles as Tests, plus the trace. */
+.taskLine {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.taskTrace {
+  padding-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.taskMore {
+  margin: 0;
+}
+
+.taskFinding {
+  margin: var(--space-1) 0 0 calc(1em + var(--space-1));
+  overflow-wrap: anywhere;
+}
+
+.taskDraft {
+  max-height: 24em;
+}
+
 .testHistory,
 .testReply {
   margin-left: 0;

@@ -1,3 +1,10 @@
+---
+sections: Account, Post, Image
+words: Post 60-150
+links: Post 0-1
+hashtags: Post 0-3
+---
+
 # LinkedIn post
 
 1. **Pick the account:** the AMS company page for product news, blog posts and events, or Scott for his take on maintenance and JDE. They sound different: the company page is brand voice, Scott's is first person.

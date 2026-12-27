@@ -27,7 +27,8 @@ import { contextTokens, outgrown } from './contextSize'
 import { keepSession, restoreSession } from './sessionFiles'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
-import { actorOf, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
+import { taskTools } from './assignTask'
+import { actorOf, ANSWER_TASK, ASSIGN_TASK, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { employeeBlock } from './employeeBlock'
 import { reportText } from './health'
 import { teamHealth } from './healthData'
@@ -118,7 +119,7 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
           return text(local.length ? JSON.stringify(local, null, 2) : `No messages contain all of: ${query}`)
         },
       ),
-      ...(isHr(bot) ? [teamHealthTool] : []),
+      ...(isHr(bot) ? [teamHealthTool] : taskTools(bot)),
       ...teammateTools(bot),
       ...routineTools(bot, managed, confirm),
       ...itemTools(bot),
@@ -258,6 +259,8 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   [SEARCH_HISTORY]: (i) => `Searched past chat for "${short(str(i, 'query'), 40)}"`,
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,
   [LIST_TEAMMATES]: () => 'Listed teammates',
+  [ASSIGN_TASK]: (i, nameOf) => `Gave ${nameOf(str(i, 'to'))} a task: ${short(str(i, 'goal'), 60)}`,
+  [ANSWER_TASK]: (i) => (i.decision === 'cancel' ? 'Cancelled a task' : 'Passed your answer on to a task'),
   [TEAM_HEALTH]: () => 'Checked the team',
   [MESSAGE_PHONE]: (i) => `Messaged your phone: ${short(str(i, 'text'), 60)}`,
   mcp__willbot__log_correction: (i) => `Logged a correction: ${short(str(i, 'wanted'), 60)}`,

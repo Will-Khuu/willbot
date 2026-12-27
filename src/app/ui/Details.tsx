@@ -8,6 +8,7 @@ import { api } from './api'
 import { Icon } from './icons'
 import { Routines } from './Routines'
 import { Screen } from './Screen'
+import { Tasks } from './Tasks'
 import { Tests } from './Tests'
 
 export type PanelTarget = 'top' | 'job' | 'settings'
@@ -311,6 +312,8 @@ export function Details(props: Props) {
             </button>
           </form>
         </section>
+
+        <Tasks bot={bot} />
 
         <Tests bot={bot} />
 

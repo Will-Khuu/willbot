@@ -1,3 +1,8 @@
+---
+sections: Approval status, Case study, Short version
+words: Case study 300-500
+---
+
 # Case study
 
 1. **Confirm permission first.** Ask the user whether the customer has given written OK to be named. If not, write it anonymously, for example "a Pacific Northwest winery," or stop.

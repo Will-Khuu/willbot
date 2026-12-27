@@ -140,6 +140,9 @@ export type Run = z.infer<typeof RunSchema>
 export type RunEvent = { id: number; runId: string; stepId: string | null; at: string; type: string; data: Record<string, unknown> }
 export type RunTrace = { run: Run; steps: Step[]; events: RunEvent[] }
 
+// One line of an employee's task list.
+export type RunSummary = Pick<Run, 'id' | 'status' | 'reason' | 'createdAt' | 'deliveredPath'> & { goal: string; employee: string; requester: string | null }
+
 export const NO_TOKENS: Tokens = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 }
 
 export function isOver(status: RunStatus): boolean {

@@ -1,4 +1,4 @@
-import { LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SEARCH_HISTORY } from './guard'
+import { ASSIGN_TASK, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SEARCH_HISTORY } from './guard'
 import { handbookPrompt } from './handbook'
 import { HR_PROMPT, isHr } from './hr'
 import { entryOf } from './marketplace'
@@ -59,6 +59,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
       ...(isHr(bot) ? [] : [ASK_WITH_CARDS]),
       'To automate recurring work, create a will-bot routine with create_routine. Routines persist, show in the user\'s panel, and run while will-bot is open. Never use CronCreate or ScheduleWakeup.',
       ...(isHr(bot) ? [] : [`You can message other employees with the ${MESSAGE_TEAMMATE} tool (list them with ${LIST_TEAMMATES}). A message lands in their own chat, and their reply comes back to you as a new message later, so don't wait for it in the same turn.`,
+        `When the user wants a finished piece of writing that another employee makes, such as a post, an email, an article or a report, give it to them with the ${ASSIGN_TASK} tool instead of a message or the Agent tool, unless the user only wants a quick draft or ideas. It keeps the file, checks it against its sources and has it fixed before you hear back.`,
         'When you pass unfinished work to another employee, use the employee-kit:handoff skill to write the message. A quick question needs only a plain message.']),
       `Use the ${MESSAGE_PHONE} tool when the user asks to be texted, when a routine says to, `
         + 'or to answer a message the user sent from their phone. Never use it for unrequested progress updates.',
@@ -75,7 +76,7 @@ export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot
   if (opts.messaged?.length) {
     lines.push(
       '',
-      `These teammates work only in their own chat, where their playbooks load. Give them work with ${MESSAGE_TEAMMATE}, never the Agent tool. Their reply reaches you later as a new message, so tell the user who has the work and don't wait.`,
+      `These teammates work only in their own chat, where their playbooks load. Give them work with ${ASSIGN_TASK} or ${MESSAGE_TEAMMATE}, never the Agent tool. Their reply reaches you later as a new message, so tell the user who has the work and don't wait.`,
       `Teammates to message (${ROSTER_NOTE}):`,
       rosterData(opts.messaged),
     )

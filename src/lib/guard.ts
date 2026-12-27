@@ -6,6 +6,8 @@ export const SEARCH_HISTORY = 'mcp__willbot__search_history'
 export const LIST_TEAMMATES = 'mcp__willbot__list_teammates'
 export const MESSAGE_TEAMMATE = 'mcp__willbot__message_teammate'
 export const MESSAGE_PHONE = 'mcp__willbot__message_phone'
+export const ASSIGN_TASK = 'mcp__willbot__assign_task'
+export const ANSWER_TASK = 'mcp__willbot__answer_task'
 export const LIST_ROUTINES = 'mcp__willbot__list_routines'
 export const CREATE_ROUTINE = 'mcp__willbot__create_routine'
 export const UPDATE_ROUTINE = 'mcp__willbot__update_routine'
@@ -73,6 +75,9 @@ export function guardToolCall(call: ToolCall, lookup: (id: BotId) => Employee | 
   if (call.toolName === REMEMBER && call.agentId) return 'Only the employee the user is talking to can remember, not a subagent.'
   if (call.toolName === MESSAGE_TEAMMATE && call.agentId) {
     return 'Only the employee the user is talking to can message teammates, not a subagent.'
+  }
+  if ((call.toolName === ASSIGN_TASK || call.toolName === ANSWER_TASK) && call.agentId) {
+    return 'Only the employee the user is talking to can assign tasks, not a subagent.'
   }
   if (call.toolName === MESSAGE_PHONE && call.agentId) {
     return "Only the employee the user is talking to can message the user's phone, not a subagent."

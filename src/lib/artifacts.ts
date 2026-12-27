@@ -114,7 +114,7 @@ function realOf(file: string): string {
     return fs.realpathSync(file)
   } catch {
     const parent = path.dirname(file)
-    return parent === file ? file : path.join(realOf(parent), path.basename(file))
+    return parent === file ? file : `${realOf(parent)}${path.sep}${path.basename(file)}`
   }
 }
 

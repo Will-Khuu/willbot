@@ -200,7 +200,7 @@ export async function runReview(run: Run, reviewer: Bot, author: Bot, notes: rea
     ...sources.map((s) => piece('Source', s.name, s.text)),
     piece('Draft', draft.name, draft.text),
   ])
-  const out = await runHeadless(reviewPrompt(brief, draft, sources, randomBytes(4).toString('hex'), action.problems), {
+  const out = await runHeadless(reviewPrompt(brief, draft, sources, randomBytes(4).toString('hex'), action.problems, ensureFolder(author)), {
     ...base,
     plugins,
     maxBudgetUsd: watch.budgetUsd,
