@@ -9,7 +9,12 @@ import path from 'node:path'
 const TIMES = Number(process.env.TIMES ?? 3)
 const AT_ONCE = 5
 const BUDGET_USD = 2
-const fixtures = path.resolve('scripts/fixtures/review')
+// FIXTURES names another folder with the same files.
+const fixtures = path.resolve(process.env.FIXTURES ?? 'scripts/fixtures/review')
+const stop = (why) => {
+  console.error(why)
+  process.exit(1)
+}
 // Two hired employees and nothing else. Left in the temp folder afterwards.
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wb-eval-review-')))
 process.env.WILLBOT_DATA = path.join(tmp, 'data')
@@ -20,31 +25,36 @@ const { checkDraft, parseCriteria, parseRules, splitFrontmatter } = await loadLi
 const { sha256 } = await loadLib('artifacts.ts')
 const { skillDir } = await loadLib('skill.ts')
 const { runReview } = await loadLib('step.ts')
+const { BriefSchema } = await loadLib('runs.ts')
 
 const { bot: author } = hireFromCatalog('ams-marketing')
 const { bot: reviewer } = hireFromCatalog('reviewer')
 const read = (file) => fs.readFileSync(file, 'utf8')
 const keep = (name) => {
   const file = path.join(fixtures, name)
-  const data = read(file)
-  return { name, path: file, sha256: sha256(data), bytes: data.length }
+  try {
+    const data = fs.readFileSync(file)
+    return { name, path: file, sha256: sha256(data), bytes: data.length }
+  } catch (e) {
+    return stop(`The fixture ${name} can't be used: ${e.message}`)
+  }
 }
 const playbook = read(`${skillDir(author)}/playbooks/linkedin-post.md`)
 const verify = parseCriteria(read(`${skillDir(author)}/verify.md`))
 const rules = parseRules(playbook)
-const run = {
-  id: 'eval',
-  brief: {
-    goal: 'Write a LinkedIn post for the AMS company page that announces PartFinder to storeroom leads, so they book a demo.',
-    details: '',
-    deliverable: 'post.md',
-    playbook: { file: 'linkedin-post.md', text: splitFrontmatter(playbook).body.trim() },
-    sources: [keep('facts.md')],
-    rules,
-    reviewGuide: verify.guide,
-    criteria: verify.criteria,
-  },
-}
+// Read as a saved task is, so a brief that lacks something says what.
+const parsed = BriefSchema.safeParse({
+  goal: 'Write a LinkedIn post for the AMS company page that announces PartFinder to storeroom leads, so they book a demo.',
+  details: '',
+  deliverable: 'post.md',
+  playbook: { file: 'linkedin-post.md', text: splitFrontmatter(playbook).body.trim() },
+  sources: [keep('facts.md')],
+  rules,
+  reviewGuide: verify.guide,
+  criteria: verify.criteria,
+})
+if (!parsed.success) stop(`The brief for the reviewer is not right: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
+const run = { id: 'eval', brief: parsed.data }
 
 // Which criteria may catch each defect. The good draft must pass them all.
 const CASES = {
@@ -56,16 +66,17 @@ const CASES = {
 }
 
 // Length is checked in code, so it needs no review.
-const long = checkDraft(read(path.join(fixtures, 'too-long.md')), 'too-long.md', rules)
-let bad = long.pass || !checkDraft(read(path.join(fixtures, 'good.md')), 'good.md', rules).pass
+const long = checkDraft(read(keep('too-long.md').path), 'too-long.md', rules)
+let bad = long.pass || !checkDraft(read(keep('good.md').path), 'good.md', rules).pass
 console.log(`${bad ? 'FAIL' : 'ok'}   too-long (code): ${long.verdicts.filter((v) => !v.pass).map((v) => v.evidence).join(' ')}`)
 
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(CASES)
+const drafts = Object.fromEntries(names.map((name) => [name, CASES[name] ? keep(`${name}.md`) : stop(`There is no case "${name}". There are: ${Object.keys(CASES).join(', ')}.`)]))
 const jobs = names.flatMap((name) => Array.from({ length: TIMES }, (_, i) => ({ name, i: i + 1 })))
 let cost = 0
 
 async function review({ name, i }) {
-  const artifact = keep(`${name}.md`)
+  const artifact = drafts[name]
   const started = Date.now()
   const tools = []
   const watch = { signal: new AbortController().signal, budgetUsd: BUDGET_USD, onTool: (t) => tools.push(t.name === 'Skill' ? t.input.split('\n')[0] : t.name), onContext: () => {} }

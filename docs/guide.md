@@ -177,7 +177,7 @@ Ask your Chief of Staff for a finished piece of writing and it gives the right e
 
 **Who gets it.** When nobody was named, the Chief can leave the choice to will-bot. One small Sonnet call compares the task with everyone's job, responsibilities and playbooks. The task starts only when it fits exactly one employee. When it fits several, the Chief asks you to pick. When it fits nobody, the Chief says so.
 
-**Asking a teammate.** An employee in the middle of a task can ask another one for a separate document it needs, at most twice per task. It can ask employees that have playbooks or listed responsibilities. That is a tracked task of its own, with its own review, and a file that passes becomes a source for the first task. If you accept one that did not pass, the first employee and the Reviewer get it as background, with what failed. Nothing that is only in there counts as proven, unless you confirm it in your answer. If it fails, the first employee is told what went wrong and never gets a made-up result. Its cost counts toward the first task's budget. Cancelling a task cancels what it asked for. If the teammate has a question, it reaches you through whoever you gave the task to.
+**Asking a teammate.** An employee in the middle of a task can ask another one for a separate document it needs, at most twice per task. It can ask employees that have playbooks or listed responsibilities. That is a tracked task of its own, with its own review, and a file that passes becomes a source for the first task. If you accept one that did not pass, the first employee and the Reviewer get it as background, with what failed. Nothing that is only in there counts as proven, unless you confirm it in your answer. That also holds for tasks saved before will-bot kept this: it works out from their records what had passed, and a file whose records are gone counts as not proven. If it fails, the first employee is told what went wrong and never gets a made-up result. Its cost counts toward the first task's budget. Cancelling a task cancels what it asked for. If the teammate has a question, it reaches you through whoever you gave the task to.
 
 **No circles.** Work can't go back to someone who is already waiting on it, and can be passed on at most 3 times. An employee that keeps assigning tasks without hearing from you is stopped after 6 results or messages in a row. All of this still holds after a restart.
 
@@ -207,9 +207,9 @@ Put the workflow in a `workflows` folder beside `playbooks`, and name it at the 
 |---|---|---|
 | `draft` | The employee writes the file. | `drafted`, `missing`, `unchanged` |
 | `task` | A separate document is made and reviewed as a tracked task of its own. `employee` is a marketplace or employee id. Leave it out to keep the task with the same employee; then `playbook` must be set, or `null` for none. `uses` lists earlier tasks whose files it needs. | `succeeded`, `failed` |
-| `combine` | will-bot joins the files of the tasks in `parts` into one. A missing part is marked `[CONFIRM: …]`, and the result names any part you accepted though it had not passed. | `drafted` |
+| `combine` | will-bot joins the files of the tasks in `parts` into one. A missing part is marked `[CONFIRM: …]`, and the result names every missing part and any part you accepted though it had not passed. | `drafted` |
 | `check` | will-bot checks the file against the playbook's limits. | `passed`, `failed`, `stuck`, `drafts_used_up` |
-| `review` | The Reviewer judges the file. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
+| `review` | The Reviewer judges the file. A failed review stays on record until the same review passes the file or a corrected draft passes. A `check` never clears it. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
 | `human` | You are asked, with the text in `ask`. | `accept`, `revise` |
 | `join` | Waits until every branch is here. | `all_succeeded`, `any_failed` |
 | `end` | The task is over. `status` is `succeeded` or `failed`. | |

@@ -102,8 +102,9 @@ export const HelpResultSchema = z.object({
   status: z.enum(['succeeded', 'failed', 'cancelled', 'refused']),
   artifact: ArtifactSchema.nullable(),
   text: z.string(),
-  // What had not passed in the file when the user accepted it, and what they said. Empty: it passed.
-  failed: z.array(FailureSchema).default([]),
+  // What had not passed in the file, and what the user said when they accepted it.
+  // Empty: it passed. Null: from before this was kept, which says nothing either way.
+  failed: z.array(FailureSchema).nullable().default(null),
   notes: z.array(z.string()).default([]),
 })
 export type HelpResult = z.infer<typeof HelpResultSchema>

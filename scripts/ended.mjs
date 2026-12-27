@@ -8,3 +8,20 @@ export function endedAs(run, openFailures) {
 }
 
 export const tally = (endings) => ENDINGS.map((e) => `${endings.filter((x) => x === e).length} ${e}`).join(', ')
+
+// How the first draft did, whatever became of the task later.
+export function firstDraftWords(first) {
+  if (!first) return 'no first draft was judged'
+  const failed = first.verdicts.filter((v) => !v.pass).map((v) => v.id).join(', ')
+  if (first.complete) return failed ? `failed ${failed}` : 'passed'
+  return `not fully checked, ${first.problems.length ? `the review was invalid: ${first.problems.join(' ')}` : 'a check or review never ended'}${failed && `; failed ${failed}`}`
+}
+
+// Points come only from first drafts that went through every check, so half a check never looks like a full score.
+export function firstDraftTotals(firsts) {
+  const judged = firsts.filter((f) => f?.complete)
+  const verdicts = judged.flatMap((f) => f.verdicts)
+  const left = firsts.length - judged.length
+  return `First drafts passed ${judged.filter((f) => f.passed).length}/${firsts.length}${left ? `, ${left} not fully checked` : ''}. `
+    + (judged.length ? `${verdicts.reduce((n, v) => n + v.score, 0)}/${verdicts.length * 3} points in the ${judged.length} fully checked.` : 'No points, because none was fully checked.')
+}

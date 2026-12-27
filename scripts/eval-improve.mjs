@@ -29,7 +29,8 @@ const { createBot, updateBot } = await import('../src/lib/store.ts')
 const engine = await import('../src/lib/engine.ts')
 const { startSuggestion } = await import('../src/lib/improver.ts')
 const { compare } = await import('../src/lib/improve.ts')
-const { firstEvaluation } = await import('../src/lib/workflow.ts')
+const { firstDraft } = await import('../src/lib/workflow.ts')
+const { firstDraftWords } = await import('./ended.mjs')
 const { isOver } = await import('../src/lib/runs.ts')
 const runs = await import('../src/lib/runStore.ts')
 
@@ -102,8 +103,8 @@ for (const [name, does, limit, state, date] of PRODUCTS) {
 }
 await until('the tasks', () => ids.every((id) => isOver(runs.getRun(id).status) || runs.getRun(id).status === 'waiting_human'))
 for (const id of ids) {
-  const failed = firstEvaluation(runs.stepsOf(id))?.verdicts.filter((v) => !v.pass).map((v) => v.title) ?? []
-  say(`${runs.getRun(id).deliveredPath ? 'delivered' : 'not delivered'}: ${runs.getRun(id).brief.goal} First draft failed: ${failed.join(', ') || 'nothing'}`)
+  const first = firstDraft(runs.getRun(id), runs.stepsOf(id))
+  say(`${runs.getRun(id).deliveredPath ? 'delivered' : 'not delivered'}: ${runs.getRun(id).brief.goal} First draft: ${firstDraftWords(first)}`)
 }
 await pause(500)
 const [found] = runs.suggestionsOf(author)

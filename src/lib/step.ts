@@ -13,7 +13,7 @@ import { HelpRequestSchema, type ContextPiece, type HelpResult, type Run, type S
 import type { Candidate } from './routing'
 import { ensureFolder } from './store'
 import type { Bot } from './types'
-import type { Action, Revision } from './workflow'
+import { openIn, type Action, type Revision } from './workflow'
 
 // One step of a tracked task that a model runs. Nobody is there to approve
 // anything, so a step gets only file tools and skills: it can't run commands,
@@ -158,7 +158,7 @@ function helpPrompt(help: readonly HelpResult[]): string[] {
   return [
     help.some((h) => h.planned) ? '# Documents made for this task' : '# Help you asked for',
     ...help.map((h) => (h.status === 'succeeded' && h.artifact
-      ? `- ${JSON.stringify(h.employee)} made ${h.artifact.name}. ${h.failed.length ? 'It did not pass, but the user accepted it, so it is in the background above.' : 'It was checked, and it is in the sources above.'}`
+      ? `- ${JSON.stringify(h.employee)} made ${h.artifact.name}. ${openIn(h).length ? 'It did not pass, but the user accepted it, so it is in the background above.' : 'It was checked, and it is in the sources above.'}`
       : `- ${JSON.stringify(h.employee)} did not deliver ${JSON.stringify(h.goal)}: ${h.text} Do not ask for it again and do not make it up. Work without it, and tag what is missing [CONFIRM]. If the task is pointless without it, answer missing_information and say what failed.`)),
   ]
 }

@@ -22,7 +22,7 @@ import { runDraft, runReview, type Helping, type StepDone, type StepWatch } from
 import { createItem, getBot, holdSchedulerLock, listBots, listItems, updateItem } from './store'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
-import { askOf, endWords, helpOf, humanNotes, latestArtifact, latestEvaluation, MAX_HELP, nextActions, openFailures, openQuestions, partOf, refuseDelegation, withHelp, type Action } from './workflow'
+import { askOf, endWords, helpOf, humanNotes, latestArtifact, latestEvaluation, MAX_HELP, nextActions, openFailures, openIn, openQuestions, partOf, refuseDelegation, withHelp, type Action } from './workflow'
 
 // Carries out what workflow.ts decides, and saves each move before the next.
 // Only the process that holds the scheduler lock works on tasks.
@@ -269,11 +269,17 @@ async function advance(runId: string, ctrl: AbortController): Promise<boolean> {
     case 'combine': {
       const step = startStep(newStep(run, 'combine', action.nodeId, action.attempt, null))
       const nodes = run.workflow?.nodes ?? {}
-      const parts = action.parts.map((id) => ({ goal: nodes[id]?.type === 'task' ? nodes[id].goal : id, artifact: partOf(steps, id)?.artifact ?? null, failed: partOf(steps, id)?.failed ?? [] }))
-      const accepted = parts.flatMap((p) => (p.artifact && p.failed.length ? [p.artifact.name] : []))
+      const parts = action.parts.map((id) => ({ id, goal: nodes[id]?.type === 'task' ? nodes[id].goal : id, help: partOf(steps, id), artifact: partOf(steps, id)?.artifact ?? null }))
+      const missing = parts.flatMap((p) => (p.artifact ? [] : [p.id]))
+      const accepted = parts.flatMap((p) => (p.help?.artifact && openIn(p.help).length ? [p.help.artifact.name] : []))
+      const summary = [
+        `Joined ${parts.length - missing.length} of ${parts.length} documents.`,
+        ...(missing.length ? [`Missing: ${missing.join(', ')}.`] : []),
+        ...(accepted.length ? [`Accepted without passing: ${accepted.join(', ')}.`] : []),
+      ].join(' ')
       try {
         const artifact = combineDraft(runId, step.id, run.brief.deliverable, parts)
-        endStep(step.id, { status: 'done', result: { kind: 'draft', artifact, summary: `Joined ${parts.filter((p) => p.artifact).length} of ${parts.length} documents.${accepted.length ? ` Accepted without passing: ${accepted.join(', ')}.` : ''}` } })
+        endStep(step.id, { status: 'done', result: { kind: 'draft', artifact, summary } })
       } catch (e) {
         endStep(step.id, { status: 'error', error: (e as Error).message })
       }
@@ -570,14 +576,16 @@ export function resultText(run: Run, steps: readonly Step[]): string {
     return `${head}\n\nFailed ${times}. ${REASON_WORDS[run.reason ?? 'fatal_error']}${error ? `\n\nLast error: ${error}` : ''}`
   }
   const questions = openQuestions(steps)
-  const problems = (latestEvaluation(steps)?.verdicts ?? []).filter((v) => !v.pass)
   const artifact = latestArtifact(steps)
+  const last = (latestEvaluation(steps)?.verdicts ?? []).filter((v) => !v.pass)
+  const open = artifact ? openFailures(run, steps) : []
+  const problems = [...open, ...last.filter((v) => !open.some((f) => f.title === v.title))]
   const ask = run.status === 'waiting_human' ? askOf(run, steps) : null
-  const parts = helpOf(steps).flatMap((h) => (h.planned && h.artifact ? [`- ${h.artifact.path}${h.failed.length ? ` (accepted without passing: ${h.failed.map((f) => f.title).join('; ')})` : ''}`] : []))
+  const parts = helpOf(steps).flatMap((h) => (h.planned && h.artifact ? [`- ${h.artifact.path}${openIn(h).length ? ` (accepted without passing: ${openIn(h).map((f) => f.title).join('; ')})` : ''}`] : []))
   return [
     `${head}\n\nNeeds you ${times}. ${REASON_WORDS[run.reason ?? 'max_attempts']}`,
     ...(ask?.question ? [ask.question] : []),
-    ...(questions.length ? [questions.map((q) => `- ${q}`).join('\n')] : problems.length ? [problems.map((v) => `- ${v.title}: ${v.findings[0]?.problem ?? v.evidence}`).join('\n')] : []),
+    ...(questions.length ? [questions.map((q) => `- ${q}`).join('\n')] : problems.length ? [problems.map((v) => `- ${v.title}: ${v.findings[0]?.problem ?? 'nobody could say if it is right.'}`).join('\n')] : []),
     ...(artifact ? [`Last draft: ${artifact.path}`] : []),
     ...(parts.length ? [`Made so far:\n${parts.join('\n')}`] : []),
     ...(ask && !ask.final ? ['Only the user can approve this, with Approve in the Tasks list of the details panel. Pass on what they want changed with answer_task.'] : []),

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { splitFrontmatter } from './checks'
 import type { Correction } from './health'
 import type { Run, Step } from './runs'
-import { firstEvaluation } from './workflow'
+import { firstDraft } from './workflow'
 
 // Turns repeated failures into a suggested playbook edit, and decides whether
 // the edit really helped. No I/O and no model here. Nothing in will-bot edits a
@@ -75,8 +75,9 @@ export type Repeat = Pick<Suggestion, 'reasons' | 'corrections' | 'correctionsSe
 // earlier suggestion already used.
 export function findRepeat(tasks: readonly PastTask[], corrections: readonly Correction[], seen: number, now: Date): Repeat | null {
   const judged = tasks.flatMap(({ run, steps }) => {
-    const evaluation = firstEvaluation(steps)
-    return evaluation ? [{ id: run.id, failed: evaluation.verdicts.filter((v) => !v.pass) }] : []
+    const first = firstDraft(run, steps)
+    // A review that could not be trusted says nothing about the playbook.
+    return first?.complete ? [{ id: run.id, failed: first.verdicts.filter((v) => !v.pass) }] : []
   }).slice(0, LAST_TASKS)
   const counts = new Map<string, { title: string; count: number }>()
   for (const v of judged.flatMap((t) => t.failed)) counts.set(v.id, { title: v.title, count: (counts.get(v.id)?.count ?? 0) + 1 })
@@ -300,12 +301,12 @@ export type VersionScore = { playbook: string; version: string; since: string; t
 export function versionScores(tasks: readonly (PastTask & { version: string })[]): VersionScore[] {
   const scores = new Map<string, VersionScore>()
   for (const { run, steps, version } of tasks) {
-    const evaluation = firstEvaluation(steps)
-    if (!evaluation || !run.brief.playbook) continue
+    const first = firstDraft(run, steps)
+    if (!first || !run.brief.playbook) continue
     const { file } = run.brief.playbook
     const key = `${file} ${version}`
     const s = scores.get(key) ?? { playbook: file, version, since: run.createdAt, tasks: 0, passedFirst: 0 }
-    scores.set(key, { ...s, since: run.createdAt < s.since ? run.createdAt : s.since, tasks: s.tasks + 1, passedFirst: s.passedFirst + (evaluation.pass ? 1 : 0) })
+    scores.set(key, { ...s, since: run.createdAt < s.since ? run.createdAt : s.since, tasks: s.tasks + 1, passedFirst: s.passedFirst + (first.passed ? 1 : 0) })
   }
   return [...scores.values()].sort((a, b) => a.playbook.localeCompare(b.playbook) || b.since.localeCompare(a.since))
 }

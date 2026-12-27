@@ -35,10 +35,19 @@ function evaluationOf(steps: readonly Step[], attempt: number): Evaluation | nul
   return step?.result?.kind === 'evaluation' ? step.result.evaluation : null
 }
 
-// How the first draft did. It can be a later attempt when an answer was needed first.
-export function firstEvaluation(steps: readonly Step[]): Evaluation | null {
-  const first = steps.find((s) => s.status === 'done' && s.result?.kind === 'evaluation')
-  return first ? evaluationOf(steps, first.attempt) : null
+// How the first draft did, before any revision. It can be a later attempt when an
+// answer was needed first. complete: every check and review it had to have ended
+// in a verdict. Null: it is still being judged, or the user stopped it.
+export type FirstDraft = { complete: boolean; passed: boolean; verdicts: Verdict[]; problems: string[] }
+export function firstDraft(run: Pick<Run, 'brief' | 'workflow' | 'status'>, steps: readonly Step[]): FirstDraft | null {
+  const first = steps.find((s) => s.status === 'done' && (s.result?.kind === 'evaluation' || s.result?.kind === 'invalid_review'))
+  if (!first) return null
+  const own = steps.filter((s) => s.attempt === first.attempt)
+  const verdicts = judgesOf(own).flatMap((j) => j.evaluation?.verdicts ?? [])
+  const complete = unjudged(run, own).length === 0
+  if (!complete && (run.status === 'cancelled' || run.status === 'queued' || run.status === 'running' || run.status === 'waiting_child')) return null
+  const last = own.findLast((s) => s.result?.kind === 'invalid_review')?.result
+  return { complete, passed: complete && verdicts.every((v) => v.pass), verdicts, problems: !complete && last?.kind === 'invalid_review' ? last.problems : [] }
 }
 
 // What the user added before anything was drafted.
@@ -52,7 +61,34 @@ export function beforeDraft(steps: readonly Step[]): readonly Step[] {
 }
 
 const failing = (e: Evaluation): Verdict[] => e.verdicts.filter((v) => !v.pass)
-const failuresOf = (e: Evaluation): Failure[] => failing(e).map(({ title, findings }) => ({ title, findings }))
+
+// Each check and review that looked at a draft, with its last verdict. One can't
+// clear what another found. evaluation is null when it never gave a usable one.
+type Judge = { step: Step; evaluation: Evaluation | null }
+function judgesOf(steps: readonly Step[]): Judge[] {
+  const judges = new Map<string, Judge>()
+  for (const step of steps) {
+    if ((step.node !== 'check' && step.node !== 'review') || step.status === 'running' || step.status === 'deferred' || step.status === 'cancelled') continue
+    const name = step.nodeId ?? step.node
+    const evaluation = step.status === 'done' && step.result?.kind === 'evaluation' ? step.result.evaluation : null
+    judges.set(name, evaluation ? { step, evaluation } : judges.get(name) ?? { step, evaluation })
+  }
+  return [...judges.values()]
+}
+const failuresOf = ({ evaluation }: Judge): Failure[] => (evaluation ? failing(evaluation).map(({ title, findings }) => ({ title, findings })) : [])
+
+const NOT_REVIEWED: Failure = { title: 'It was never reviewed', findings: [] }
+const NOT_CHECKED: Failure = { title: 'A check of the file never finished', findings: [] }
+
+// The judging a draft had to have and didn't get. A draft that failed a check needs
+// no review: it goes back first. A workflow without a review doesn't need one.
+function unjudged(run: Pick<Run, 'brief' | 'workflow'>, steps: readonly Step[]): Failure[] {
+  const judges = judgesOf(steps)
+  const broken = judges.filter((j) => !j.evaluation).map((j) => (j.step.node === 'review' ? NOT_REVIEWED : NOT_CHECKED))
+  const due = run.brief.criteria.length > 0 && Object.values(workflowOf(run).nodes).some((n) => n.type === 'review')
+  const skipped = judges.length === 0 || (due && judges.every((j) => j.step.node !== 'review' && j.evaluation?.pass !== false))
+  return [...new Set([...broken, ...(skipped ? [NOT_REVIEWED] : [])])]
+}
 
 // True when nothing that failed before got better: every old failure is still
 // there, scored no higher and with no fewer problems.
@@ -71,10 +107,9 @@ export function humanNotes(steps: readonly Step[]): string[] {
 }
 
 function revisionOf(steps: readonly Step[], last: number): Revision {
-  const evaluation = evaluationOf(steps, last)
   return {
     previous: artifactOf(steps, last),
-    failures: evaluation ? failuresOf(evaluation) : [],
+    failures: judgesOf(steps.filter((s) => s.attempt === last)).flatMap(failuresOf),
     notes: humanNotes(steps),
   }
 }
@@ -311,26 +346,61 @@ export function partOf(steps: readonly Step[], nodeId: string): HelpResult | nul
   return step?.result?.kind === 'child' ? step.result.help : null
 }
 
-const NOT_REVIEWED: Failure = { title: 'It was never reviewed', findings: [] }
+export function helpOf(steps: readonly Step[]): HelpResult[] {
+  // A task the workflow did again replaces what it made before.
+  return steps.flatMap((s, i) => (s.result?.kind === 'child' && !(s.nodeId && steps.slice(i + 1).some((x) => x.nodeId === s.nodeId)) ? [s.result.help] : []))
+}
+
+const UNKNOWN: Failure = {
+  title: 'It is not known whether it passed',
+  findings: [{ quote: '', problem: 'The record of how it was made is missing or incomplete', fix: 'Check it against a source.' }],
+}
+// What had not passed in the file of a finished task. No record is not a pass.
+export const openIn = (help: HelpResult): Failure[] => (help.artifact ? help.failed ?? [UNKNOWN] : [])
 
 // What is still wrong or unproven in the last draft, going by the records and not
 // by how the run ended. Empty: it passed. The user can accept a draft that failed,
 // and a joined file is only as good as the parts in it.
 export function openFailures(run: Pick<Run, 'brief' | 'workflow'>, steps: readonly Step[]): Failure[] {
-  const done = steps.filter((s) => s.status === 'done')
-  const at = done.findLastIndex((s) => s.result?.kind === 'draft' && s.result.artifact)
-  if (at < 0) return []
-  const judged = latestEvaluation(done.slice(at))
-  // A draft can stop before it is judged. What was wrong with the one before it still stands.
-  const evaluation = judged ?? latestEvaluation(done)
-  const failed = evaluation ? failuresOf(evaluation) : []
-  if (failed.length === 0 && done.slice(at).some((s) => s.node === 'review' && s.result?.kind === 'evaluation')) return []
-  const parts = done[at]!.node === 'combine' ? helpOf(done).filter((h) => h.planned) : []
-  const reviewed = run.brief.criteria.length > 0 && Object.values(workflowOf(run).nodes).some((n) => n.type === 'review')
-  return [
-    ...(failed.length === 0 && (reviewed || !judged) ? [NOT_REVIEWED] : failed),
-    ...parts.flatMap((h) => h.failed.map((f) => ({ ...f, title: `${h.artifact?.name ?? h.goal}: ${f.title}` }))),
-  ]
+  const drafts = steps.flatMap((s, at) => (s.status === 'done' && s.result?.kind === 'draft' && s.result.artifact ? [{ at, file: s.result.artifact }] : []))
+  const last = drafts.at(-1)
+  if (!last) return [NOT_REVIEWED]
+  const own = steps.slice(last.at + 1)
+  const judges = judgesOf(own)
+  const failed = [...judges.flatMap(failuresOf), ...unjudged(run, own), ...outdated(run, steps, judges)]
+  const before = drafts.at(-2)
+  // A draft can stop before it is judged. What was wrong with the one before it still
+  // stands, and that is all there is to say when it is the same file.
+  if (judges.length === 0 && before) {
+    const old = judgesOf(steps.slice(before.at + 1, last.at)).flatMap(failuresOf)
+    if (old.length) return before.file.sha256 === last.file.sha256 ? old : [...old, ...failed]
+  }
+  const { gone, accepted } = partsIn(run, steps, last.at)
+  // The Reviewer judged the joined file as a whole, with an accepted part as no source. It can't bring back a missing one.
+  const cleared = failed.length === 0 && judges.some((j) => j.step.node === 'review')
+  return [...failed, ...gone, ...(cleared ? [] : accepted)]
+}
+
+// What the draft at this place took from other tasks, when will-bot joined it from
+// their files: those parts and no others, as they were at that moment.
+function partsIn(run: Pick<Run, 'workflow'>, steps: readonly Step[], at: number): { gone: Failure[]; accepted: Failure[] } {
+  const node = workflowOf(run).nodes[steps[at]!.nodeId ?? '']
+  const parts = node?.type === 'combine' ? node.parts.map((id) => ({ id, help: partOf(steps.slice(0, at), id) })) : []
+  return {
+    gone: parts.flatMap(({ id, help }) => (help?.artifact ? [] : [{
+      title: `The part "${id}" is missing`, findings: [{ quote: '', problem: help ? `${help.employee} did not deliver it: ${help.text}` : 'It was never made.', fix: 'Have it made.' }],
+    }])),
+    accepted: parts.flatMap(({ help }) => (help?.artifact ? openIn(help).map((f) => ({ ...f, title: `${help.artifact!.name}: ${f.title}` })) : [])),
+  }
+}
+
+// Before accepted files were kept apart, a review could take one as a source. What passed that way is not proven.
+function outdated(run: Pick<Run, 'brief'>, steps: readonly Step[], judges: readonly Judge[]): Failure[] {
+  const { brief } = withHelp(run, helpOf(steps))
+  const proven = new Set(brief.sources.map((s) => s.sha256))
+  const unproven = new Map(brief.background.filter((b) => !proven.has(b.file.sha256)).map((b) => [b.file.sha256, b.file.name]))
+  const used = new Set(judges.flatMap(({ step }) => (step.node === 'review' ? step.context : [])).flatMap((p) => (p.what === 'Source' && unproven.get(p.sha256)) || []))
+  return used.size ? [{ title: 'Its review counted an unproven file as a source', findings: [{ quote: '', problem: [...used].join(', '), fix: 'Have it reviewed again.' }] }] : []
 }
 
 // How a finished run ended, with what had not passed.
@@ -338,13 +408,31 @@ export function endWords(run: Pick<Run, 'brief' | 'workflow' | 'status' | 'reaso
   const words = REASON_WORDS[run.reason ?? (run.status === 'succeeded' ? 'passed' : 'fatal_error')]
   const failed = run.status === 'succeeded' ? openFailures(run, steps) : []
   if (failed.length === 0) return words
-  const lead = run.reason === 'accepted' ? words : 'It passed its own checks, but it holds parts that you accepted as they were.'
+  const lead = run.reason === 'accepted' ? words : 'The file passed its last check, but not everything in it did.'
   return `${lead} Not passed: ${failed.map((f) => (f.findings[0] ? `${f.title} (${f.findings[0].problem.replace(/[.\s]+$/, '')})` : f.title)).join('; ')}.`
 }
 
-export function helpOf(steps: readonly Step[]): HelpResult[] {
-  // A task the workflow did again replaces what it made before.
-  return steps.flatMap((s, i) => (s.result?.kind === 'child' && !(s.nodeId && steps.slice(i + 1).some((x) => x.nodeId === s.nodeId)) ? [s.result.help] : []))
+// The outcome of a task from before it was kept with the result, taken from the
+// task's own records. child is null when they are gone.
+export function recoverHelp(help: HelpResult, child: Run | null, steps: readonly Step[]): HelpResult {
+  if (!help.artifact) return { ...help, failed: [] }
+  if (child?.status !== 'succeeded' || latestArtifact(steps)?.sha256 !== help.artifact.sha256) return { ...help, failed: [UNKNOWN], text: `${UNKNOWN.title}. ${UNKNOWN.findings[0]!.problem}.` }
+  const failed = openFailures(child, steps)
+  return { ...help, failed, notes: failed.length ? humanNotes(steps) : [], text: endWords(child, steps) }
+}
+
+// The same for what a task was given. Files that others made for its parent went
+// in as sources, also the ones that had only been accepted.
+export function recoverBrief(brief: Run['brief'], parent: Run | null, before: readonly Step[]): Run['brief'] {
+  if (!parent) return brief
+  const { brief: given } = withHelp(parent, helpOf(before))
+  const proven = new Set(given.sources.map((s) => s.sha256))
+  const unproven = new Map(given.background.filter((b) => !proven.has(b.file.sha256)).map((b) => [b.file.sha256, b]))
+  return {
+    ...brief,
+    sources: brief.sources.filter((s) => !unproven.has(s.sha256)),
+    background: brief.sources.flatMap((file) => (unproven.has(file.sha256) ? [{ ...unproven.get(file.sha256)!, file }] : [])),
+  }
 }
 
 // The sources, plus the files other employees made for this task. One that passed
@@ -353,7 +441,9 @@ export function helpOf(steps: readonly Step[]): HelpResult[] {
 export function withHelp<T extends Pick<Run, 'brief'>>(run: T, help: readonly HelpResult[]): T {
   const sources = [...run.brief.sources]
   const background = [...run.brief.background]
-  for (const { status, artifact, employee, failed, notes } of help) {
+  for (const h of help) {
+    const { status, artifact, employee, notes } = h
+    const failed = openIn(h)
     if (status !== 'succeeded' || !artifact) continue
     let name = artifact.name
     const taken = [...sources, ...background.map((b) => b.file)].map((f) => f.name.toLowerCase())

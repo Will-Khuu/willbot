@@ -17,7 +17,7 @@ import { listPlaybooks, readOrEmpty } from './skill'
 import { createItem, ensureFolder, getBot, holdSchedulerLock, listItems, updateItem } from './store'
 import { tryTask } from './trial'
 import type { Bot, BotId } from './types'
-import { firstEvaluation } from './workflow'
+import { firstDraft } from './workflow'
 
 // The slow loop: notices that a playbook keeps causing the same failure, and,
 // when the user asks, writes an edit and tests it on past tasks. Every try is
@@ -151,8 +151,9 @@ async function write(s: Suggestion, author: Bot, signal: AbortSignal): Promise<b
   const criteria = standardsFor(author, s.playbook).criteria.filter((c) => wanted.has(c.id)).map((c) => c.text)
   const examples = s.evidence.flatMap((runId) => {
     const run = getRun(runId)
-    const failed = firstEvaluation(stepsOf(runId))?.verdicts.filter((v) => !v.pass && wanted.has(v.id)) ?? []
-    return run ? [{ goal: run.brief.goal, problems: failed.flatMap((v) => v.findings.map((f) => ({ title: v.title, quote: f.quote, problem: f.problem }))) }] : []
+    if (!run) return []
+    const failed = firstDraft(run, stepsOf(runId))?.verdicts.filter((v) => !v.pass && wanted.has(v.id)) ?? []
+    return [{ goal: run.brief.goal, problems: failed.flatMap((v) => v.findings.map((f) => ({ title: v.title, quote: f.quote, problem: f.problem }))) }]
   })
   let problems: string[] = []
   for (let go = 0; go < 2; go++) {

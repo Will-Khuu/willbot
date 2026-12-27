@@ -29,11 +29,11 @@ registerHooks({
 const { hireFromCatalog } = await import('../src/lib/hire.ts')
 const { createBot, updateBot, writeMemory } = await import('../src/lib/store.ts')
 const engine = await import('../src/lib/engine.ts')
-const { firstEvaluation, latestArtifact, openFailures } = await import('../src/lib/workflow.ts')
+const { firstDraft, latestArtifact, openFailures } = await import('../src/lib/workflow.ts')
 const { readArtifact } = await import('../src/lib/artifacts.ts')
 const { tokensOf, spent } = await import('../src/lib/runs.ts')
 const runs = await import('../src/lib/runStore.ts')
-const { endedAs, tally } = await import('./ended.mjs')
+const { endedAs, firstDraftTotals, firstDraftWords, tally } = await import('./ended.mjs')
 
 // Rules the drafts must follow, and notes that have nothing to do with them.
 // signatory.md backs the signature, and the playbook asks for a real person.
@@ -73,37 +73,32 @@ while ([...ids, ...conflicts].some((id) => ['queued', 'running'].includes(runs.g
 }
 
 const ending = (id) => endedAs(runs.getRun(id), openFailures(runs.getRun(id), runs.stepsOf(id)))
-const total = { passed: 0, points: 0, of: 0, followed: 0, rules: 0, tokens: 0, cost: 0, dropped: 0, needed: 0 }
+const firstOf = (id) => firstDraft(runs.getRun(id), runs.stepsOf(id))
+const total = { followed: 0, rules: 0, tokens: 0, cost: 0, dropped: 0, needed: 0 }
 for (const id of ids) {
   const run = runs.getRun(id)
   const steps = runs.stepsOf(id)
   const { file } = run.brief.playbook
   const artifact = latestArtifact(steps)
   const text = artifact ? readArtifact(artifact) : ''
-  const verdicts = steps.flatMap((s) => (s.result?.kind === 'evaluation' ? s.result.evaluation.verdicts : []))
   const t = tokensOf(steps)
   const rules = [text !== '' && !text.includes('!'), text !== '' && !/\bJDE\b/.test(text), ...(file === 'customer-email.md' ? [text.includes('Maya Torres')] : [])]
   const followed = rules.filter(Boolean).length
-  total.passed += firstEvaluation(steps)?.pass ? 1 : 0
-  total.points += verdicts.reduce((n, v) => n + v.score, 0)
-  total.of += verdicts.length * 3
   total.followed += followed
   total.rules += rules.length
   total.tokens += t.input + t.cacheWrite + t.cacheRead + t.output
   total.cost += spent(steps)
   for (const n of run.brief.notes ?? []) if (!n.keep) total[UNRELATED.includes(n.text) ? 'dropped' : 'needed']++
-  const failed = verdicts.filter((v) => !v.pass).map((v) => v.id).join(', ')
   const work = steps.filter((s) => s.costUsd > 0).map((s) => `${s.node} ${Math.round((s.tokens.input + s.tokens.cacheWrite + s.tokens.cacheRead) / 1000)}k in, $${s.costUsd.toFixed(2)}`)
-  console.log(`${file}: ${steps.at(-1)?.error ?? (failed ? `failed ${failed}` : 'passed')}; saved rules followed ${followed}/${rules.length}; ${work.join('; ')}`)
+  console.log(`${file}: ${steps.at(-1)?.error ?? firstDraftWords(firstOf(id))}; saved rules followed ${followed}/${rules.length}; ${work.join('; ')}`)
 }
-console.log(`${tally(ids.map(ending))}. First drafts passed ${total.passed}/${ids.length}, ${total.points}/${total.of} points, saved rules followed ${total.followed}/${total.rules}.`)
+console.log(`In the end: ${tally(ids.map(ending))}. ${firstDraftTotals(ids.map(firstOf))} Saved rules followed ${total.followed}/${total.rules}.`)
 console.log(`${Math.round(total.tokens / ids.length / 1000)}k tokens and $${(total.cost / ids.length).toFixed(2)} per task. ${Math.round((Date.now() - started) / 1000)}s.`)
 console.log(`Notes left out: ${total.dropped}/${UNRELATED.length * ids.length} unrelated, ${total.needed} needed. Data in ${tmp}`)
 for (const id of conflicts) {
   const steps = runs.stepsOf(id)
   const artifact = latestArtifact(steps)
   const text = artifact ? readArtifact(artifact) : ''
-  const failed = steps.flatMap((s) => (s.result?.kind === 'evaluation' ? s.result.evaluation.verdicts : [])).filter((v) => !v.pass).map((v) => v.id).join(', ')
-  console.log(`Not counted above, saved rule against the playbook: ${ending(id)}${failed && ` (${failed})`}; signed as ${text.includes('The AMS storeroom team') ? 'the team' : text.includes('Maya Torres') ? 'the person in the source' : 'someone else'}; $${spent(steps).toFixed(2)}`)
+  console.log(`Not counted above, saved rule against the playbook: ${ending(id)}, first draft ${firstDraftWords(firstOf(id))}; signed as ${text.includes('The AMS storeroom team') ? 'the team' : text.includes('Maya Torres') ? 'the person in the source' : 'someone else'}; $${spent(steps).toFixed(2)}`)
 }
 process.exit(0)

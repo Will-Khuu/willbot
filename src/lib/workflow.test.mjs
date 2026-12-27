@@ -14,7 +14,7 @@ const hooks = registerHooks({
     return nextResolve(local ? `${specifier}.ts` : specifier, context)
   },
 })
-const { nextActions, openFailures, refuseDelegation, withHelp } = await import('./workflow.ts')
+const { firstDraft, nextActions, openFailures, recoverHelp, refuseDelegation, withHelp } = await import('./workflow.ts')
 const { checkDraft, count, describeRules, parseCriteria, parseRules, sectionOf } = await import('./checks.ts')
 const nextAction = (...args) => nextActions(...args)[0]
 const { HelpResultSchema } = await import('./runs.ts')
@@ -27,7 +27,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 const plan = { maxAttempts: 3, budgetUsd: 5, brief: { criteria: [{ id: 'clear', title: 'Clear', text: '' }] } }
 let n = 0
-const step = (node, attempt, result, over = {}) => ({ id: `s${++n}`, node, attempt, status: 'done', costUsd: 0, result, ...over })
+const step = (node, attempt, result, over = {}) => ({ id: `s${++n}`, node, attempt, status: 'done', costUsd: 0, context: [], result, ...over })
 const draft = (attempt, sha256 = `sha${attempt}`) => step('draft', attempt, { kind: 'draft', artifact: { name: 'a.md', path: '/a.md', sha256, bytes: 1 }, summary: '' })
 const verdict = (id, pass, findings = 1, score = pass ? 3 : 1) => ({ id, title: id, by: 'reviewer', score, pass, evidence: '', findings: Array(pass ? 0 : findings).fill({ quote: '', problem: 'p', fix: 'f' }) })
 const evaluated = (node, attempt, ...verdicts) => step(node, attempt, { kind: 'evaluation', evaluation: { pass: verdicts.every((v) => v.pass), verdicts } })
@@ -77,7 +77,8 @@ test('broken tries end the run after three, and a plan limit never counts', () =
 })
 
 test('what is still open in a draft comes from its records, not from how the task ended', () => {
-  const open = (...steps) => openFailures({ brief: plan.brief, workflow: null }, steps).map((f) => f.title)
+  const given = { ...plan.brief, sources: [], background: [] }
+  const open = (...steps) => openFailures({ brief: given, workflow: null }, steps).map((f) => f.title)
   const accept = step('human', 1, { kind: 'human', decision: 'accept', note: '', by: 'user' })
   const reviewed = (attempt, pass) => evaluated('review', attempt, verdict('clear', pass))
   assert.deepEqual(open(draft(1), ok(1), reviewed(1, true)), [])
@@ -90,20 +91,79 @@ test('what is still open in a draft comes from its records, not from how the tas
   // The second draft is the same file, so what was wrong with the first still is.
   assert.deepEqual(open(draft(1, 'a'), ok(1), reviewed(1, false), draft(2, 'a'), accept), ['clear'])
   assert.deepEqual(open(draft(1), ok(1), reviewed(1, true), draft(2), accept), ['It was never reviewed'])
-  assert.deepEqual(openFailures({ brief: { criteria: [] }, workflow: null }, [draft(1), ok(1)]), [])
+  assert.deepEqual(openFailures({ brief: { ...given, criteria: [] }, workflow: null }, [draft(1), ok(1)]), [])
+  // A correction that passed leaves nothing of the old failure, and one nobody judged leaves all of it.
+  assert.deepEqual(open(draft(1), ok(1), reviewed(1, false), draft(2), ok(2), reviewed(2, true)), [])
+  assert.deepEqual(open(draft(1), ok(1), reviewed(1, false), draft(2), accept), ['clear', 'It was never reviewed'])
+  // A review that breaks later takes nothing from one that ended.
+  assert.deepEqual(open(draft(1), ok(1), reviewed(1, true), step('review', 1, null, { status: 'error' })), [])
+  // Two reviews of the same file each keep their own verdict, until the same one judges it again.
+  const by = (nodeId, pass) => ({ ...reviewed(1, pass), nodeId })
+  assert.deepEqual(open(draft(1), by('facts', false), by('tone', true), accept), ['clear'])
+  assert.deepEqual(open(draft(1), by('facts', false), by('tone', true), by('facts', true)), [])
+  // Before accepted files were kept apart, a review could take one as proof.
+  const bad = { name: 'table.md', path: '/t', sha256: 'bad', bytes: 1 }
+  const help = step('child', 1, { kind: 'child', help: { planned: false, employee: 'Ann', status: 'succeeded', artifact: bad, text: '', failed: [{ title: 'Sourced', findings: [] }], notes: [] } })
+  const cited = (what) => ({ ...reviewed(1, true), context: [{ what, source: 'table.md', chars: 1, sha256: 'bad', leftOut: false }] })
+  assert.deepEqual(open(help, draft(1), ok(1), cited('Source')), ['Its review counted an unproven file as a source'])
+  assert.deepEqual(open(help, draft(1), ok(1), cited('Background, not a source')), [])
   // A joined file has its own faults and those of the parts in it.
-  const part = step('child', 1, { kind: 'child', help: { planned: true, status: 'succeeded', artifact: { name: 'post.md' }, failed: [{ title: 'Sourced', findings: [] }] } }, { nodeId: 'post' })
-  const joined = { ...draft(1), node: 'combine' }
-  assert.deepEqual(open(part, joined, evaluated('check', 1, verdict('sections', false)), accept), ['sections', 'post.md: Sourced'])
+  const part = step('child', 1, { kind: 'child', help: { planned: true, employee: 'Ann', status: 'succeeded', artifact: { ...bad, name: 'post.md' }, failed: [{ title: 'Sourced', findings: [] }], notes: [] } }, { nodeId: 'post' })
+  const joined = { ...draft(1), node: 'combine', nodeId: 'kit' }
+  const kit = (parts, ...steps) => openFailures({ brief: given, workflow: { start: ['post'], nodes: { kit: { type: 'combine', parts, tries: 3, next: [] } } } }, steps).map((f) => f.title)
+  const check = (pass) => evaluated('check', 1, verdict('sections', pass))
+  assert.deepEqual(kit(['post'], part, joined, check(false), accept), ['sections', 'post.md: Sourced'])
+  // What counts is the part as it was when the file was joined.
+  assert.deepEqual(kit(['post'], part, joined, check(true), { ...part, result: { kind: 'child', help: { ...part.result.help, failed: [] } } }), ['post.md: Sourced'])
+  assert.deepEqual(kit(['post', 'email'], part, joined, check(true)), ['The part "email" is missing', 'post.md: Sourced'])
 })
 
 test('help from before this was kept still reads, and files never share a name', () => {
   const file = { name: 'a.md', path: '/a.md', sha256: 'x', bytes: 1 }
   const old = HelpResultSchema.parse({ runId: 'r', employee: 'Ann', goal: 'g', status: 'succeeded', artifact: file, text: '' })
-  assert.deepEqual([old.failed, old.notes], [[], []])
-  const { brief } = withHelp({ brief: { sources: [file], background: [] } }, [old, { ...old, failed: [{ title: 'Sourced', findings: [] }] }, old])
+  // It doesn't say how it ended, and that is no pass.
+  assert.deepEqual([old.failed, old.notes], [null, []])
+  assert.equal(withHelp({ brief: { sources: [], background: [] } }, [old]).brief.sources.length, 0)
+  const passed = { ...old, failed: [] }
+  const { brief } = withHelp({ brief: { sources: [file], background: [] } }, [passed, { ...old, failed: [{ title: 'Sourced', findings: [] }] }, passed])
   assert.deepEqual(brief.sources.map((s) => s.name), ['a.md', '2-a.md', '4-a.md'])
   assert.deepEqual(brief.background.map((b) => b.file.name), ['3-a.md'])
+})
+
+test('the outcome of an old result comes from its own records, never from its words', () => {
+  const steps = [draft(1), ok(1), evaluated('review', 1, verdict('clear', true))]
+  const child = { status: 'succeeded', reason: 'passed', brief: { ...plan.brief, sources: [], background: [] }, workflow: null }
+  const old = { runId: 'r', planned: false, employee: 'Ann', goal: 'g', status: 'succeeded', artifact: steps[0].result.artifact, text: 'You accepted it as it is.', failed: null, notes: [] }
+  assert.deepEqual([recoverHelp(old, child, steps).failed, recoverHelp(old, child, steps).text], [[], 'Passed every check.'])
+  const lies = { ...old, text: 'Passed every check.' }
+  for (const [run, kept] of [[null, []], [child, []], [child, [{ ...draft(1, 'other') }]], [{ ...child, status: 'cancelled' }, steps]]) {
+    const { failed, text } = recoverHelp(lies, run, kept)
+    assert.deepEqual([failed.length, /not known whether it passed/.test(text)], [1, true])
+  }
+  assert.deepEqual(recoverHelp({ ...old, artifact: null }, null, []).failed, [])
+})
+
+test('a first draft passes only when everything it had to go through ended in a pass', () => {
+  const first = (steps, run = {}) => {
+    const r = firstDraft({ status: 'waiting_human', brief: plan.brief, workflow: null, ...run }, steps)
+    return r && [r.complete, r.passed]
+  }
+  const review = (attempt, pass) => evaluated('review', attempt, verdict('clear', pass))
+  const invalid = step('review', 1, { kind: 'invalid_review', problems: ['x'] })
+  assert.deepEqual(first([draft(1), ok(1), review(1, true)]), [true, true])
+  assert.deepEqual(first([draft(1), ok(1), invalid, invalid]), [false, false])
+  assert.deepEqual(first([draft(1), ok(1), invalid, review(1, true)]), [true, true])
+  assert.deepEqual(first([draft(1), ok(1), review(1, false), step('human', 1, { kind: 'human', decision: 'accept', note: '', by: 'user' })]), [true, false])
+  assert.deepEqual(first([draft(1), ok(1), review(1, false), draft(2), ok(2), review(2, true)]), [true, false])
+  // It never reached the review, and didn't need to.
+  assert.deepEqual(first([draft(1), evaluated('check', 1, verdict('words', false))]), [true, false])
+  // Nobody asked for a review.
+  assert.deepEqual(first([draft(1), ok(1)], { brief: { criteria: [] } }), [true, true])
+  const codeOnly = { start: ['draft'], nodes: { draft: { type: 'draft' }, check: { type: 'check' } } }
+  assert.deepEqual(first([draft(1), ok(1)], { workflow: codeOnly }), [true, true])
+  // Still at it, or stopped by the user.
+  assert.equal(first([draft(1), ok(1)], { status: 'running' }), null)
+  assert.equal(first([draft(1), ok(1)], { status: 'cancelled' }), null)
 })
 
 test('live tests count a draft somebody accepted apart from one that passed', async () => {
@@ -114,6 +174,15 @@ test('live tests count a draft somebody accepted apart from one that passed', as
     endedAs({ status: 'succeeded', reason: 'passed' }, open), endedAs({ status: 'waiting_human', reason: 'max_attempts' }, []),
   ]
   assert.equal(tally(endings), '1 passed by itself, 2 accepted by a person, 1 did not pass')
+  const { firstDraftTotals, firstDraftWords } = await import('../../scripts/ended.mjs')
+  const v = (id, pass) => ({ id, pass, score: pass ? 3 : 0 })
+  const passed = { complete: true, passed: true, verdicts: [v('words', true), v('clear', true)], problems: [] }
+  const failed = { ...passed, passed: false, verdicts: [v('words', true), v('clear', false)] }
+  const invalid = { complete: false, passed: false, verdicts: [v('words', true)], problems: ['It left out "40%".'] }
+  assert.deepEqual([passed, failed, invalid, null].map(firstDraftWords),
+    ['passed', 'failed clear', 'not fully checked, the review was invalid: It left out "40%".', 'no first draft was judged'])
+  assert.equal(firstDraftTotals([passed, failed, invalid]), 'First drafts passed 1/3, 1 not fully checked. 9/12 points in the 2 fully checked.')
+  assert.equal(firstDraftTotals([invalid]), 'First drafts passed 0/1, 1 not fully checked. No points, because none was fully checked.')
 })
 
 test('who may pass a task on', () => {

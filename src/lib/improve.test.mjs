@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { loadLib } from './testing.mjs'
 
-const { applyEdits, compare, findRepeat, luck, suggestionMarkdown, trialsLeft } = await loadLib('improve.ts')
+const { applyEdits, compare, findRepeat, luck, suggestionMarkdown, trialsLeft, versionScores } = await loadLib('improve.ts')
 
 const now = new Date('2026-12-27T12:00:00Z')
 const evaluated = (attempt, failed) => ({
@@ -10,7 +10,7 @@ const evaluated = (attempt, failed) => ({
   result: { kind: 'evaluation', evaluation: { pass: failed.length === 0, verdicts: ['opening', 'proof'].map((id) => ({ id, title: id, pass: !failed.includes(id), findings: [] })) } },
 })
 // Newest first: what failed on each task's first draft.
-const tasks = (...failed) => failed.map((f, i) => ({ run: { id: `t${i}` }, steps: [evaluated(1, f), evaluated(2, [])] }))
+const tasks = (...failed) => failed.map((f, i) => ({ run: { id: `t${i}`, brief: { criteria: [] } }, steps: [evaluated(1, f), evaluated(2, [])] }))
 const wrong = (n, date = '2026-12-20') => Array.from({ length: n }, (_, i) => ({ date, playbook: 'a.md', request: `r${i}`, did: 'd', wanted: `w${i}` }))
 const find = (t, c = [], seen = 0) => findRepeat(t, c, seen, now)
 
@@ -23,7 +23,7 @@ test('three first drafts failing the same check are a repeat; one-off failures a
 test('only the last ten tasks count, and only their first draft', () => {
   const old = tasks(...Array(8).fill([]), ['opening'], ['opening'], ['opening'])
   assert.equal(find(old), null)
-  const fixedLater = [1, 2, 3].map((i) => ({ run: { id: `t${i}` }, steps: [evaluated(1, []), evaluated(2, ['opening'])] }))
+  const fixedLater = [1, 2, 3].map((i) => ({ run: { id: `t${i}`, brief: { criteria: [] } }, steps: [evaluated(1, []), evaluated(2, ['opening'])] }))
   assert.equal(find(fixedLater), null)
 })
 
@@ -118,4 +118,14 @@ test('the suggestion file shows the change, the test and that nothing was change
   assert.doesNotMatch(text, /still failed/)
   const partly = suggestionMarkdown({ ...s, trials: s.trials.map((t, i) => (i === 7 ? { ...t, passed: false, failed: [{ id: 'proof', title: 'Proof' }] } : t)) }, '', (id) => id)
   assert.match(partly, /still failed: Proof \(1\)\./)
+})
+
+test('a first draft whose review could not be trusted is no pass, and no fault of the playbook', () => {
+  const run = (id) => ({ id, status: 'waiting_human', createdAt: '2026-12-20', brief: { playbook: { file: 'a.md' }, criteria: [{ id: 'opening' }] } })
+  const check = { node: 'check', attempt: 1, status: 'done', result: { kind: 'evaluation', evaluation: { pass: true, verdicts: [{ id: 'words', title: 'words', pass: true, findings: [] }] } } }
+  const invalid = { node: 'review', attempt: 1, status: 'done', result: { kind: 'invalid_review', problems: ['x'] } }
+  const [score] = versionScores([{ run: run('a'), steps: [check, invalid, invalid], version: 'v' }, { run: run('b'), steps: [check, evaluated(1, [])], version: 'v' }])
+  assert.deepEqual([score.tasks, score.passedFirst], [2, 1])
+  const failed = ['c', 'd', 'e'].map((id) => ({ run: run(id), steps: [check, evaluated(1, ['opening'])] }))
+  assert.equal(find([{ run: run('a'), steps: [check, invalid, invalid] }, ...failed]).reasons[0].of, 3)
 })
