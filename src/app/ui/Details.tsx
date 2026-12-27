@@ -6,8 +6,10 @@ import { MODELS, type BotView, type Capabilities, type MemoryEntry, type Model }
 import { MODEL_LABELS } from '@/lib/router'
 import { api } from './api'
 import { Icon } from './icons'
+import { Improvements } from './Improvements'
 import { Routines } from './Routines'
 import { Screen } from './Screen'
+import { Tasks } from './Tasks'
 import { Tests } from './Tests'
 
 export type PanelTarget = 'top' | 'job' | 'settings'
@@ -31,6 +33,8 @@ type Props = {
   onSaveModel: (model: Model) => Promise<void>
   onSaveBrowser: (browser: boolean) => Promise<void>
   onSaveRouter: (router: boolean) => Promise<void>
+  team: readonly BotView[]
+  onSaveManager: (managerId: string | null) => Promise<void>
   onDelete: () => Promise<void>
 }
 
@@ -47,6 +51,8 @@ function setupChips(caps: Capabilities, botId: string): string[] {
 
 export function Details(props: Props) {
   const { bot, memory, caps, open, focus, onClose, onSaveJob, onSaveMemory, onDelete } = props
+  // Reloads the tests when a task was saved as one.
+  const [testsSaved, setTestsSaved] = useState(0)
   const [editingJob, setEditingJob] = useState(false)
   const [job, setJob] = useState(bot.job)
   const [editing, setEditing] = useState<number | null>(null)
@@ -231,6 +237,16 @@ export function Details(props: Props) {
           ) : (
             <p className="detailText">{bot.job}</p>
           )}
+          {bot.contract.constraints.length > 0 && (
+            <>
+              <h4 className="fieldLabel">Always holds</h4>
+              <ul className="routineRuns">
+                {bot.contract.constraints.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
 
         <section className="panelSection" aria-labelledby="memory-label">
@@ -312,7 +328,11 @@ export function Details(props: Props) {
           </form>
         </section>
 
-        <Tests bot={bot} />
+        <Tasks bot={bot} onTestSaved={() => setTestsSaved((n) => n + 1)} />
+
+        <Improvements bot={bot} />
+
+        <Tests key={testsSaved} bot={bot} />
 
         <section className="panelSection" ref={settingsRef} aria-labelledby="settings-label">
           <h3 className="sectionLabel" id="settings-label">
@@ -336,6 +356,27 @@ export function Details(props: Props) {
               </option>
             ))}
           </select>
+          {bot.builtin !== 'chief' && (
+            <>
+              <label className="fieldLabel" htmlFor="manager-field">
+                Reports to
+              </label>
+              <select
+                id="manager-field"
+                className="field"
+                value={bot.contract.managerId ?? ''}
+                onChange={(e) => void props.onSaveManager(e.target.value === 'chief' ? null : e.target.value)}
+              >
+                {props.team
+                  .filter((b) => b.id !== bot.id)
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+              </select>
+            </>
+          )}
           <div className="toggleList">
             <label className="toggle">
               <span>Pick the model per task (pstack table)</span>

@@ -221,7 +221,7 @@ export function App() {
     await refreshChat(selectedId)
   }
 
-  const patch = (body: { folder?: string; extraFolders?: string[]; model?: Model; browser?: boolean; router?: boolean }) => async () => {
+  const patch = (body: { folder?: string; extraFolders?: string[]; model?: Model; browser?: boolean; router?: boolean; managerId?: string | null }) => async () => {
     await api.patchBot(selectedId, body)
     await refreshBots()
   }
@@ -347,6 +347,8 @@ export function App() {
             onSaveExtraFolders={(extraFolders) => patch({ extraFolders })()}
             onSaveModel={(model) => run(patch({ model }))()}
             onSaveBrowser={(browser) => run(patch({ browser }))()}
+            team={bots}
+            onSaveManager={(managerId) => run(patch({ managerId }))()}
             onSaveRouter={(router) => run(patch({ router }))()}
             onDelete={async () => {
               await api.deleteBot(bot.id)

@@ -13,7 +13,7 @@ AMS sells add-on software for Oracle JD Edwards EnterpriseOne, built for mainten
 2. **Open that playbook** at `playbooks/<file>`. Copy its steps into your task list word for word. A step that doesn't apply stays on the list as `skip: <reason>`. Never drop a step quietly.
 3. **Check the brief.** Before drafting, confirm you have the reader, the one point, the call to action, and a source for every fact you'll use. If anything is missing, run the `ams-marketing:grilling` skill on just those gaps. If nothing is missing, say "Brief complete" and move on. When nobody can answer, as in a routine, write down what you assumed and tag those parts `[CONFIRM]`. When one playbook calls another, as the release pack does, the brief carries over and isn't checked again.
 4. **Do the steps in order.** Write with the model the Models table names.
-5. **Verify.** Hand the draft to a fresh checker agent that follows `verify.md`. Fix every fail and run the checker again, up to 3 rounds. After 3 rounds, stop and show the user what still fails.
+5. **Verify.** Hand the draft to a fresh checker agent that follows `verify.md`. Fix every fail and run the checker again, up to 3 rounds. After 3 rounds, stop and show the user what still fails. In a tracked task, skip this step: will-bot checks the draft and has the Reviewer verify it.
 6. **Reply** with exactly what the playbook's **Reply:** line asks for.
 7. **No match?** Ask the user which playbook fits, or propose a new one.
 8. **Corrected by the user?** Fix the draft, log the correction, and remember it if it should apply from now on. These files come with will-bot, so don't edit them.

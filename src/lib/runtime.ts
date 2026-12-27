@@ -5,7 +5,7 @@ import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { dataPath } from './dataDir'
 import type { Alias } from './router'
 import { delegatedBots, isWorking, type SessionState } from './session'
-import { readUsage, writeUsage } from './store'
+import { readChat, readUsage, writeUsage } from './store'
 import { markRejected, mergeUsage, parseLimitError, parseRateLimit, type Usage } from './usage'
 import { TelegramConfigSchema, type PartialAnswers } from './telegramCore'
 import type { Answers, Bot, BotId, BotStatus, BotView, Capabilities, Effort, Question, StreamEvent } from './types'
@@ -100,6 +100,8 @@ type Runtime = {
   sendTail: Map<BotId, Promise<void>>
   // Teammate messages since the employee's last message from the user or a routine.
   hops: Map<BotId, number>
+  // Employees working on a step of a tracked task, and who asked for it.
+  tasks: Map<BotId, BotId | null>
   keepAwake?: { child: ChildProcess | null; lastSpawnAt: number | null; errorLogged: boolean }
   capabilities?: { at: number; ttl: number; value: Promise<Capabilities> }
   // Plan usage from the latest rate_limit_event; undefined until read from data/usage.json.
@@ -141,11 +143,13 @@ export const rt: Runtime = (g.__willbotSessions ??= {
   sending: new Map(),
   sendTail: new Map(),
   hops: new Map(),
+  tasks: new Map(),
 })
 // A runtime kept across an HMR from before these fields existed.
 rt.sending ??= new Map()
 rt.sendTail ??= new Map()
 rt.hops ??= new Map()
+rt.tasks ??= new Map()
 rt.keepAwake ??= { child: null, lastSpawnAt: null, errorLogged: false }
 
 const CAPABILITIES_TTL_MS = 10 * 60 * 1000
@@ -258,24 +262,32 @@ export function viewBot(
   names: Map<BotId, string>,
   nextRoutine: string | null,
   chat: Pick<BotView, 'last' | 'lastReplyAt'>,
-): Omit<BotView, 'avatar' | 'pluginMissing' | 'needs'> {
+): Omit<BotView, 'avatar' | 'pluginMissing' | 'contract' | 'needs'> {
   const waiting = [...rt.decisions.values()].some((d) => d.botId === bot.id || d.ownerId === bot.id)
   const live = rt.sessions.get(bot.id)
   const delegator = delegatedBy(bot.id)
+  const workingFor = delegator ?? rt.tasks.get(bot.id)
   const status: BotStatus = bot.paused
     ? 'paused'
     : waiting
       ? 'needs_approval'
-      : (live && isWorking(live.state)) || delegator || rt.sending.get(bot.id)?.size
+      : (live && isWorking(live.state)) || delegator || rt.tasks.has(bot.id) || rt.sending.get(bot.id)?.size
         ? 'working'
         : 'idle'
   const statusLine = {
     paused: 'Paused · you are driving',
     needs_approval: 'Needs your answer',
-    working: delegator ? `Working for ${names.get(delegator) ?? delegator}` : 'Working',
+    working: workingFor ? `Working for ${names.get(workingFor) ?? workingFor}` : 'Working',
     idle: nextRoutine ? `Idle · next: ${nextRoutine}` : 'Idle',
   }[status]
   return { ...bot, status, statusLine, delegatedBy: delegator, ...chat }
+}
+
+// What an employee's own chat is doing, apart from any tracked task.
+export function chatState(botId: BotId): 'idle' | 'working' | 'asking' {
+  if ([...rt.decisions.values()].some((d) => d.botId === botId || d.ownerId === botId)) return 'asking'
+  const live = rt.sessions.get(botId)
+  return (live && isWorking(live.state)) || rt.sending.get(botId)?.size ? 'working' : 'idle'
 }
 
 export function currentUsage(): Usage | null {
@@ -297,4 +309,11 @@ export function noteRateLimit(info: unknown): void {
 export function noteLimitError(text: string): void {
   const hit = parseLimitError(text, new Date())
   if (hit) setUsage(markRejected(currentUsage(), hit, new Date().toISOString()))
+}
+
+// How far an employee is into a chain of messages that no person sent. The chat
+// keeps it too, so a restart does not start a chain over.
+export function hopsOf(id: BotId): number {
+  const last = () => readChat(id).items.findLast((i) => i.kind === 'user')
+  return rt.hops.get(id) ?? last()?.hops ?? 0
 }

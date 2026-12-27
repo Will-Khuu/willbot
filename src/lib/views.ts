@@ -1,6 +1,7 @@
 import { chatSummary, listBots, readItems, readRoutines } from './store'
 import { avatarUrl, entryOf } from './marketplace'
 import { pendingDecisions, viewBot } from './runtime'
+import { contractOf } from './employee'
 import { nextLabel, soonest } from './routines'
 import type { BotView } from './types'
 
@@ -22,6 +23,7 @@ export function botViews(): BotView[] {
       needs: waiting.filter((id) => id === b.id).length,
       avatar: avatarUrl(entry),
       pluginMissing: b.template !== null && entry === null,
+      contract: contractOf(b, bots, entry),
     }
   })
 }

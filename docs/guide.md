@@ -63,8 +63,9 @@ Ask Dr Egg "how's the team doing?" at any time. Every Monday at 9:00 AM his **We
 | A watch that turned itself off | After 5 runs with no reply from you |
 | Errors | 2 or more in a chat within 7 days, outside routines |
 | Unanswered cards | 2 or more expired within 7 days, or a Needs you item is over 7 days old |
-| Falling test scores | 2 or more fewer tests passed than in the run before, or the same test failed twice |
+| Falling test scores | 2 or more fewer tests passed than in the run before, or the same test failed twice. Routing tests and task tests are counted separately |
 | Repeated corrections | 3 in 30 days, or 2 for the same playbook |
+| A playbook that keeps causing the same problem | As soon as it repeats, and again when a fix tested better |
 | An account that needs sign-in | For marketplace employees that list it as required |
 | A missing plugin or working folder | As soon as it is gone |
 | An unused employee | After 21 days with no messages and no routine on. He reports it once; the Chief is exempt |
@@ -84,6 +85,8 @@ The first four are for a job search: **Job Scout**, **Application Tracker**, **I
 A marketplace employee's playbooks come with will-bot and improve when will-bot updates. Its chat, memory, files, job, settings and routines stay as you have them. You can't edit its playbooks. Correct it in chat instead, and it remembers what you prefer.
 
 Employees are folders in `marketplace/`. To add one, copy an existing folder, change its files and run `npm test`, which checks that it is complete and contains no email address or home folder path. The repo is public, so also read it yourself for anything private. Before a release, run `npm run check-plugins` on a Mac and on Windows. To retire one, set `"listed": false` in its `employee.json`; never delete its folder, because people who hired it still use it.
+
+Two optional lists in `employee.json` say more about the job. `responsibilities` is the work it can be given. `constraints` is what always holds, such as "Never publish anything"; the employee is told these in every chat and task, and they show under its job. **Reports to**, in an employee's settings, is the Chief of Staff unless you pick someone else.
 
 ### Messaging each other
 
@@ -157,11 +160,74 @@ Each employee has one long-lived Claude Code session, not one process per messag
 
 The team handbook holds **How we work**, your methodology in free text, and **About you**, dated facts about you. Every employee reads it in its prompt, including teammates a lead delegates to. When an employee calls its `remember` tool with `about_user` set, the fact goes into the handbook instead of that employee's own memory. The Handbook and Plugins pages are hidden from the sidebar for now; employees still follow the saved handbook and use their plugins. Changes apply when each employee's session next opens.
 
+## Tracked tasks
+
+Ask your Chief of Staff for a finished piece of writing and it gives the right employee a tracked task. Hire the **Reviewer** from the marketplace first.
+
+1. The employee writes one file from the sources you approved. It has no web, accounts or commands while it does.
+2. will-bot checks the file: that it exists, and any limits the playbook sets.
+3. The Reviewer checks it against its sources and the employee's `verify.md`. Fixes go back to the writer, up to 3 drafts. A newly hired Reviewer uses Sonnet, which caught every planted mistake in our tests of posts for about 60% less than Opus. You can pick another model in its details.
+4. The finished file goes to the employee's `drafts/` folder and the Chief tells you. If it can't pass, or something is missing, it appears in **Needs you**.
+
+**Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. A task picks up where it was after will-bot restarts.
+
+**Tasks inside a task.** A document made by someone else is one line, with its own steps under **Its steps**, as deep as it goes. Times count from when the whole task was given, so "0:00 to 2:36 · side by side with "post"" shows what ran at once.
+
+**Workflow check.** When a task ends, will-bot compares its records with its workflow, without a model: the right employees did it, each step was due when it came, and it ended where it should. Success needs a file and a passed last check, or your OK. The result is at the bottom of the task, and a warning lists anything that is off. It judges how the work went, not how good the writing is.
+
+**Who gets it.** When nobody was named, the Chief can leave the choice to will-bot. One small Sonnet call compares the task with everyone's job, responsibilities and playbooks. The task starts only when it fits exactly one employee. When it fits several, the Chief asks you to pick. When it fits nobody, the Chief says so.
+
+**Asking a teammate.** An employee in the middle of a task can ask another one for a separate document it needs, at most twice per task. It can ask employees that have playbooks or listed responsibilities. That is a tracked task of its own, with its own review, and the finished file becomes a source for the first task. If it fails, the first employee is told what went wrong and never gets a made-up result. Its cost counts toward the first task's budget. Cancelling a task cancels what it asked for. If the teammate has a question, it reaches you through whoever you gave the task to.
+
+**No circles.** Work can't go back to someone who is already waiting on it, and can be passed on at most 3 times. An employee that keeps assigning tasks without hearing from you is stopped after 6 results or messages in a row. All of this still holds after a restart.
+
+Each step is told only what its task needs. When a task starts, one small Haiku call reads the employee's memory and your notes in the handbook, and leaves out the ones that are plainly about something else. If that call fails, everything goes in. A step that follows a playbook can open only the skills that the playbook, the checklist, the handbook or the employee's job names. A step without a playbook can open them all. What was remembered at the start stays fixed until the task ends, so a memory saved half way counts from the next task.
+
+**What it was given**, under each step, lists the job, handbook version, notes, playbook, sources, feedback, instruction files and skills. The short code after each one changes when its text changes. Notes that were left out are listed below that.
+
+To have limits checked, add them to the top of a playbook. Each name is a heading the file must have:
+
+```
+---
+sections: Account, Post, Image
+words: Post 60-150
+links: Post 0-1
+hashtags: Post 0-3
+---
+```
+
+### Workflows
+
+Every tracked task follows a workflow: which steps there are, and what comes next. The standard one is write, check, review, and revise until it passes or you are needed. A playbook can name its own, for example to have two documents made at the same time and ask you before they go into one file.
+
+Put the workflow in a `workflows` folder beside `playbooks`, and name it at the top of the playbook: `workflow: launch-kit.json`. `scripts/fixtures/workflow/launch-kit.json` is a working example. `start` says where it begins, and `nodes` holds the steps:
+
+| Type | What happens | How it can end |
+|---|---|---|
+| `draft` | The employee writes the file. | `drafted`, `missing`, `unchanged` |
+| `task` | A separate document is made and reviewed as a tracked task of its own. `employee` is a marketplace or employee id. Leave it out to keep the task with the same employee; then `playbook` must be set, or `null` for none. `uses` lists earlier tasks whose files it needs. | `succeeded`, `failed` |
+| `combine` | will-bot joins the files of the tasks in `parts` into one. A missing part is marked `[CONFIRM: …]`. | `drafted` |
+| `check` | will-bot checks the file against the playbook's limits. | `passed`, `failed`, `stuck`, `drafts_used_up` |
+| `review` | The Reviewer judges the file. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
+| `human` | You are asked, with the text in `ask`. | `accept`, `revise` |
+| `join` | Waits until every branch is here. | `all_succeeded`, `any_failed` |
+| `end` | The task is over. `status` is `succeeded` or `failed`. | |
+
+`next` is the name of the next step, or a list of arrows. The first arrow whose `when` is true is taken; one without `when` always is. `"to": ["post", "email"]` starts both at once. Only tasks can run side by side, and will-bot works on two at a time.
+
+- **Limits.** `atMost` says how often an arrow may be taken until you step in, or `"drafts"` for the task's own number of drafts.
+- **Failures.** `tries` says how often a step is tried before it counts as failed: 3 for technical errors, 1 for a `task` unless you say otherwise. An arrow with `"when": "error"` says where to go then. Without one the task ends as failed.
+- **Budget.** Tasks that start together share what is left of the budget.
+
+A workflow with a mistake is refused before anything starts, and the message says what to change. That covers a step that doesn't exist, a step with no way to an end, a loop without a limit, branches that don't meet, and success without a check, a review or your OK. A task that a workflow starts follows the standard workflow itself. A task keeps the workflow it started with, also after a restart or an edit.
+
 ## Tests
 
 Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks/` in its working folder, or in its plugin for a marketplace employee. Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.
 
-**Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the employee opened the expected playbook (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes.
+**Run tests** sends each request to the employee one at a time, as a plan-only training test. The employee gets its real prompt and settings but only the Read, Glob, Grep and Skill tools, so nothing is sent, written or contacted. It replies with the playbook it would use, its steps and its check. A test passes when the employee opened the expected playbook (or no playbook, for a direct answer) and a Haiku grader judges the plan against that playbook and your note. Each test times out after 3 minutes. The panel calls these routing tests, because they check the plan and not the work.
+
+**Task tests** check the work. Open a finished tracked task and click **Save as a test**. Running the test does that task again from the same sources, and the Reviewer judges the first draft. Nothing is delivered. A task test takes a minute or two and needs the Reviewer.
 
 **Run history** shows each run's pass count, the playbooks skill's git commit, its cost and its time, so you can see whether a playbook edit made the employee better or worse. A marketplace employee shows the will-bot version instead of a commit. Click a run for each test's result and reply. A run cut off by a restart shows as interrupted.
 
@@ -170,6 +236,27 @@ Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks
 When you correct an employee, it calls `log_correction`. The correction goes into `corrections.md` in its working folder: the request, what it did, what you wanted, the playbook it belongs to and the playbook fix it suggests. If the playbook is one of its own, the correction is also saved as a test, with what you wanted as the pass criteria.
 
 An employee can run its own tests with `run_my_tests`. A weekly review routine uses it, reads the week's corrections, and writes `reviews/<date>.md` in the working folder with a scorecard, failures by cause, and suggested playbook edits. Employees never edit their playbooks themselves; you paste in the edits you agree with.
+
+When you correct a tracked task, the correction counts for the employee who did the work, and the saved test does that task again.
+
+### Improvements
+
+will-bot counts what goes wrong in tracked tasks. Counting uses none of your plan. A playbook appears under **Improvements** in the employee's details, and under **Needs you**, when either of these happens:
+
+- The same check failed on the first draft in 3 or more of its last 10 tasks with that version of the playbook.
+- You corrected work from the same playbook twice in 30 days.
+
+Nothing more happens until you click **Write and test a fix**. The panel first shows about how many drafts and reviews that uses. will-bot then does this:
+
+1. It writes a small edit to the playbook from some of the failed tasks.
+2. It does up to two other past tasks again, 3 times with the current playbook and 3 times with the edit. The edit was not written from those tasks. The Reviewer judges both versions by the current checklist.
+3. It saves the result in `suggestions/` in the working folder: the change, the reasons and the scores.
+
+The result says **clearly better** only when luck is an unlikely reason for the difference (5% or less). Otherwise it says there is no clear improvement, that the edit is worse, or that there were too few tasks to test it. Testing stops at $20 at API prices, waits when your plan limit is reached, and goes on after a restart.
+
+will-bot never edits a playbook. You make the edits you agree with. A suggestion that changes the playbook's own **Check** line says so, because that changes what the work is held to. A marketplace employee's playbook comes with will-bot, so its fix has to go into the will-bot repo.
+
+**First drafts by playbook version** shows how often first drafts passed with each version, so you can see whether an edit helped with real work.
 
 ## Model router
 
@@ -233,7 +320,8 @@ A routine is a saved message that will-bot sends to an employee on a schedule. A
 - **One server runs routines.** A lock in `data/scheduler.lock` lets only one will-bot server run them, so a second copy (for example a dev server) cannot fire them twice.
 - **Skips.** A routine does not run while you have taken over the employee, while the employee is working for the Chief, while the employee has a pending approval or question card, while a plan limit with a known reset time holds, or while a billing variable is set. The row says why, and the routine waits for its next time.
 - **Run now** sends it at once through the same checks except the pending-card skip and leaves the schedule as it was. The switch turns a routine off without deleting it.
-- **History.** Each routine keeps its last 20 runs: when it ran, and whether it ran or why it was skipped.
+- **History.** Each routine keeps its last 20 runs: when it ran and how it went, or why it was skipped.
+- **Results.** The row says how the last run went: working, needs you, finished, failed with the reason, or stopped. Finished means the employee answered without an error and every tracked task it gave out in that turn is done. An answer alone is not enough while such a task is open. It does not say whether the work is good. When will-bot can't tell, for example because another message came in before the answer, History says so.
 - **Prechecks.** A routine can have a shell command that runs in the employee's folder before each scheduled run. If it succeeds, the routine runs. If it fails, that run is skipped and no conversation starts, so a routine with nothing to do costs nothing. A command that can't run at all (not found, timed out) shows as "Skipped: the precheck couldn't run" with its output. Run now ignores the precheck.
 - **Watch mode.** Tick "Watch" under a precheck and the routine runs only when the command's output changed since the last check, for example a feed, a file listing or `gh pr checks`. The first check saves the output as a starting point. The employee gets only the new lines, marked as information rather than instructions. Changes to blank lines alone don't count. A watch turns itself off after 5 runs in a row with no reply from you, and only you can turn it back on. will-bot keeps the last 16 KB of output in `data/routine-watch.json`.
 - **Roster.** An idle employee with a routine on shows the next one, for example "Idle · next: Evening summary 6 PM".

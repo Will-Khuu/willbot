@@ -1,5 +1,5 @@
 import { oneLine } from './memory'
-import { GradeSchema, type EvalFile, type EvalResult, type EvalRun, type EvalTest, type Grade } from './types'
+import { GradeSchema, type EvalFile, type EvalResult, type EvalRun, type EvalTest, type Grade, type TestKind } from './types'
 
 // Saved tests for an employee's playbooks skill. A test is plan-only: the
 // employee names the playbook it would use and the steps it would take.
@@ -10,7 +10,7 @@ const REASON_MAX = 200
 // Matches an employee's own folder (.claude/skills/…) and a plugin (<id>/skills/…).
 const PLAYBOOK_DIR = '/skills/playbooks/playbooks/'
 
-export type EvalTestInput = Pick<EvalTest, 'input' | 'expectPlaybook' | 'lookFor'>
+export type EvalTestInput = Pick<EvalTest, 'input' | 'expectPlaybook' | 'lookFor'> & { runId?: string | null }
 export type ToolUse = { name: string; input: unknown }
 
 export const EMPTY_EVAL_FILE: EvalFile = { tests: [], runs: [] }
@@ -91,7 +91,7 @@ export function parseGrade(value: unknown): Grade | null {
 }
 
 export function addTest(file: EvalFile, input: EvalTestInput, id: string, now: Date): EvalFile {
-  const test: EvalTest = { id, ...input, createdAt: now.toISOString() }
+  const test: EvalTest = { runId: null, ...input, id, createdAt: now.toISOString() }
   return { ...file, tests: [...file.tests, test] }
 }
 
@@ -122,6 +122,15 @@ export function finishRun(file: EvalFile, runId: string, now: Date): EvalFile {
 
 export function summary(run: EvalRun): { passed: number; total: number } {
   return { passed: run.results.filter((r) => r.pass).length, total: run.total }
+}
+
+export const TEST_KIND_WORDS: Record<TestKind, string> = { routing: 'Routing test', task: 'Task test' }
+
+// "3/4 routing, 1/2 tasks": a plan and finished work are never added up.
+export function kindWords(run: EvalRun): string {
+  const of = (kind: TestKind) => run.results.filter((r) => r.kind === kind)
+  const part = (kind: TestKind, name: string) => (of(kind).length ? [`${of(kind).filter((r) => r.pass).length}/${of(kind).length} ${name}`] : [])
+  return [...part('routing', 'routing'), ...part('task', 'tasks')].join(', ')
 }
 
 export function runCost(run: EvalRun): number {

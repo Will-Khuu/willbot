@@ -1,0 +1,14 @@
+{
+  "start": ["post", "email"],
+  "nodes": {
+    "post": { "type": "task", "goal": "Write a LinkedIn post that announces the feature.", "deliverable": "linkedin-post.md", "playbook": "linkedin-post.md", "tries": 2, "next": "both" },
+    "email": { "type": "task", "goal": "Write an email that tells customers about the feature.", "deliverable": "customer-email.md", "playbook": "customer-email.md", "tries": 2, "next": "both" },
+    "both": { "type": "join", "next": [{ "when": "all_succeeded", "to": "approve" }, { "to": "gap" }] },
+    "gap": { "type": "human", "ask": "A part of the kit failed. Go on without it, or send it back to try both again?", "next": [{ "when": "accept", "to": "kit" }, { "to": ["post", "email"] }] },
+    "approve": { "type": "human", "ask": "Are the post and the email good enough to go in one kit?", "next": [{ "when": "accept", "to": "kit" }, { "to": ["post", "email"] }] },
+    "kit": { "type": "combine", "parts": ["post", "email"], "next": "check" },
+    "check": { "type": "check", "next": [{ "when": "passed", "to": "done" }, { "to": "fix" }] },
+    "fix": { "type": "human", "next": [{ "when": "accept", "to": "done" }, { "to": ["post", "email"] }] },
+    "done": { "type": "end", "status": "succeeded" }
+  }
+}

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { save, sendMessage } from './agent'
 import { needsReport, reportText, type HealthReport } from './health'
 import { teamHealth } from './healthData'
+import { pump } from './engine'
 import { startHr } from './hrMigration'
 import { syncKeepAwake } from './keepAwake'
 import { billingOverride } from './env'
@@ -110,6 +111,16 @@ async function runCheck(original: Routine, now: Date, nextRunAt: string | null):
   deliver(bot, { ...routine, prompt, nextRunAt: original.nextRunAt }, now, manual ? null : lateBy(original, now))
 }
 
+// Picks up tasks a restart, a pause or a plan limit left waiting. A problem
+// there must not stop the routines.
+function workOnTasks(): void {
+  try {
+    pump()
+  } catch (error) {
+    console.error('will-bot: could not go on with the tracked tasks', error)
+  }
+}
+
 export async function tick(now: Date = new Date()): Promise<void> {
   const holdsLock = holdSchedulerLock()
   if (holdsLock) startHr()
@@ -117,6 +128,7 @@ export async function tick(now: Date = new Date()): Promise<void> {
   const wanted = holdsLock && keepsAwake(routines)
   syncKeepAwake(wanted)
   if (!holdsLock) return
+  workOnTasks()
   const routineOwners = new Set(due(routines, now).map((routine) => routine.botId))
   let waiting: Item[] = []
   let overdue: Item[] = []

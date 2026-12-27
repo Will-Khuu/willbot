@@ -1,19 +1,19 @@
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { query, type Options, type Query } from '@anthropic-ai/claude-agent-sdk'
-import { employeeBlock } from './agent'
-import { sdkEnv } from './env'
 import {
   addResult, finishRun, GRADE_SCHEMA, graderPrompt, isRouted, NO_PLAYBOOK_TEXT, openedPlaybooks, parseGrade,
-  REPLY_MAX, startRun, testPrompt, type ToolUse,
+  REPLY_MAX, startRun, testPrompt,
 } from './evals'
+import { ANSWER_TOOL, employeeOptions, runHeadless, type Outcome } from './headless'
 import pkg from '../../package.json'
+import { reviewerFor } from './engine'
 import { entryOf } from './marketplace'
-import { playbookReminder, sessionPlugins } from './pluginOptions'
-import { noteRateLimit } from './runtime'
+import { playbookReminder } from './pluginOptions'
+import { getRun, stepsOf } from './runStore'
 import { listPlaybooks, skillDir } from './skill'
 import { ensureFolder, getBot, readEvals, readHandbook, updateEvals } from './store'
+import { tryTask } from './trial'
 import type { Bot, BotId, EvalResult, EvalTest, Grade } from './types'
 
 const TEST_TIMEOUT_MS = 3 * 60 * 1000
@@ -54,64 +54,27 @@ function standingRules(bot: Bot): string {
   return `${readHandbook().howWeWork}\n\n${skill}`
 }
 
-type Attempt = { toolUses: ToolUse[]; reply: string; costUsd: number; error: string | null }
-
 // The employee's real system prompt and settings, with only read tools, so
 // nothing is sent, written or contacted.
-async function attempt(bot: Bot, test: EvalTest): Promise<Attempt> {
-  const abortController = new AbortController()
-  const timer = setTimeout(() => abortController.abort(), TEST_TIMEOUT_MS)
-  const out: Attempt = { toolUses: [], reply: '', costUsd: 0, error: null }
-  let q: Query | null = null
-  try {
-    const options: Options = {
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: employeeBlock(bot, { canRemember: false }), snapshot: false },
-      settingSources: ['user', 'project', 'local'],
-      cwd: ensureFolder(bot),
-      model: bot.model ?? undefined,
-      persistSession: false,
-      maxTurns: 10,
-      // tools takes every other built-in tool away, so an allow rule in the
-      // user's settings cannot let Write or Bash through canUseTool.
-      tools: READ_ONLY_TOOLS,
-      allowedTools: READ_ONLY_TOOLS,
-      mcpServers: {},
-      hooks: playbookReminder(bot),
-      plugins: sessionPlugins(bot).plugins.map((p) => ({ ...p, skipMcpDiscovery: true })),
-      strictMcpConfig: true,
-      canUseTool: async () => ({ behavior: 'deny', message: 'Training test: read-only' }),
-      abortController,
-      env: sdkEnv(),
-    }
-    q = query({ prompt: testPrompt(test.input), options })
-    for await (const msg of q) {
-      if (msg.type === 'rate_limit_event') noteRateLimit(msg.rate_limit_info)
-      if (msg.type === 'assistant') {
-        for (const block of msg.message.content) {
-          if (block.type === 'tool_use') out.toolUses.push({ name: block.name, input: block.input })
-        }
-      }
-      if (msg.type === 'result') {
-        out.costUsd = msg.total_cost_usd
-        if (msg.subtype === 'success') out.reply = msg.result.slice(0, REPLY_MAX)
-        else out.error = `The employee stopped early (${msg.subtype}).`
-      }
-    }
-    if (!out.reply && !out.error) out.error = 'The employee gave no reply.'
-  } catch (e) {
-    out.error = abortController.signal.aborted ? 'Timed out after 3 minutes.' : `The test failed: ${(e as Error).message}`
-  } finally {
-    clearTimeout(timer)
-    q?.close()
-  }
-  return out
+async function attempt(bot: Bot, test: EvalTest): Promise<Outcome> {
+  const out = await runHeadless(testPrompt(test.input), {
+    ...employeeOptions(bot, ensureFolder(bot)),
+    maxTurns: 10,
+    // tools takes every other built-in tool away, so an allow rule in the
+    // user's settings cannot let Write or Bash through canUseTool.
+    tools: READ_ONLY_TOOLS,
+    allowedTools: READ_ONLY_TOOLS,
+    hooks: playbookReminder(bot),
+    canUseTool: async () => ({ behavior: 'deny', message: 'Training test: read-only' }),
+  }, { timeoutMs: TEST_TIMEOUT_MS })
+  return { ...out, reply: out.reply.slice(0, REPLY_MAX), error: out.error ?? (out.reply ? null : 'The employee gave no reply.') }
 }
 
 // One small Haiku call, like classify.ts, with turns to retry a bad answer.
 async function grade(bot: Bot, test: EvalTest, reply: string): Promise<{ grade: Grade | null; costUsd: number }> {
-  const q = query({
-    prompt: graderPrompt({ input: test.input, lookFor: test.lookFor, rules: standingRules(bot), playbookText: playbookText(bot, test.expectPlaybook), reply }),
-    options: {
+  const out = await runHeadless(
+    graderPrompt({ input: test.input, lookFor: test.lookFor, rules: standingRules(bot), playbookText: playbookText(bot, test.expectPlaybook), reply }),
+    {
       model: 'haiku',
       maxTurns: 3,
       settingSources: [],
@@ -120,31 +83,39 @@ async function grade(bot: Bot, test: EvalTest, reply: string): Promise<{ grade: 
       persistSession: false,
       outputFormat: { type: 'json_schema', schema: GRADE_SCHEMA },
       canUseTool: async (toolName, input) =>
-        toolName === 'StructuredOutput' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'No tools.' },
-      env: sdkEnv(),
+        toolName === ANSWER_TOOL ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'No tools.' },
     },
+    { timeoutMs: TEST_TIMEOUT_MS },
+  )
+  return { grade: out.error ? null : parseGrade(out.answer), costUsd: out.costUsd }
+}
+
+// Does a past tracked task again and has the Reviewer judge the draft.
+async function runTaskTest(bot: Bot, test: EvalTest, runId: string): Promise<EvalResult> {
+  const result = (over: Partial<EvalResult>): EvalResult => ({
+    testId: test.id, kind: 'task', input: test.input, expectPlaybook: test.expectPlaybook, opened: [], routed: true, grade: null, pass: false, reply: '', tokens: null, costUsd: 0, error: null, ...over,
   })
-  try {
-    for await (const msg of q) {
-      if (msg.type === 'result') {
-        return { grade: msg.subtype === 'success' ? parseGrade(msg.structured_output) : null, costUsd: msg.total_cost_usd }
-      }
-    }
-    return { grade: null, costUsd: 0 }
-  } catch {
-    return { grade: null, costUsd: 0 }
-  } finally {
-    q.close()
-  }
+  const run = getRun(runId)
+  const reviewer = reviewerFor(bot.id)
+  if (!run) return result({ error: 'The task this test repeats was deleted.' })
+  if (!reviewer) return result({ error: 'Task tests need the Reviewer. Hire it from the marketplace.' })
+  const extra = test.lookFor ? [{ id: 'you-asked-for', title: 'What you asked for', text: test.lookFor }] : []
+  const out = await tryTask(bot, reviewer, run, stepsOf(runId), { extra })
+  const failed = out.evaluation?.verdicts.filter((v) => !v.pass) ?? []
+  const pass = out.evaluation?.pass === true
+  const reason = out.asked.length ? `Asked instead of writing: ${out.asked.join(' ')}` : pass ? 'The draft passed every check.' : failed.map((v) => `${v.title}: ${v.findings[0]?.problem ?? v.evidence}`).join(' ')
+  return result({ pass, grade: out.error ? null : { pass, reason: reason.slice(0, 500) }, reply: out.draft.slice(0, REPLY_MAX), tokens: out.tokens, costUsd: out.costUsd, error: out.error })
 }
 
 async function runTest(bot: Bot, test: EvalTest): Promise<EvalResult> {
+  if (test.runId) return runTaskTest(bot, test, test.runId)
   const a = await attempt(bot, test)
   const opened = openedPlaybooks(a.toolUses)
   const routed = isRouted(test.expectPlaybook, opened)
   const graded = a.error ? { grade: null, costUsd: 0 } : await grade(bot, test, a.reply)
   return {
     testId: test.id,
+    kind: 'routing',
     input: test.input,
     expectPlaybook: test.expectPlaybook,
     opened,
@@ -152,6 +123,7 @@ async function runTest(bot: Bot, test: EvalTest): Promise<EvalResult> {
     grade: graded.grade,
     pass: routed && graded.grade?.pass === true,
     reply: a.reply,
+    tokens: null,
     costUsd: a.costUsd + graded.costUsd,
     error: a.error,
   }

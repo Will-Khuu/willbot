@@ -3,6 +3,7 @@ import { getCapabilities } from './capabilities'
 import { checkEmployee, parseCorrections, type EmployeeSnapshot, type HealthReport } from './health'
 import { isHr } from './hr'
 import { entryOf } from './marketplace'
+import { suggestionsOf } from './runStore'
 import { listBots, loadEvals, loadRunHistory, readItems, readRoutines, readTimeline } from './store'
 import type { Bot, Capabilities, ChatItem, Connector } from './types'
 
@@ -56,6 +57,7 @@ export async function teamHealth(now: Date = new Date(), capabilities: () => Pro
       items: items.filter((i) => i.botId === b.id),
       testRuns: attempt(`${b.name}'s tests`, () => loadEvals(b.id).runs, []),
       corrections: attempt(`${b.name}'s corrections`, () => parseCorrections(readCorrections(b.folder)), []),
+      suggestions: attempt(`${b.name}'s playbook suggestions`, () => suggestionsOf(b.id), []),
     }
   }
   const snapshots = team.map(snapshot)

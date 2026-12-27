@@ -1,3 +1,8 @@
+---
+sections: Headline, Post, Suggested visual
+words: Post 600-900
+---
+
 # AMS Academy blog post
 
 1. **Pick one pain point** a planner or storeroom lead says out loud, such as "I can't find the part" or "PMs keep slipping." Check AMS Academy so it doesn't repeat an existing post.

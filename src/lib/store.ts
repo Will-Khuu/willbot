@@ -70,6 +70,7 @@ function newBot(seed: Seed, createdAt: string): Bot {
   return {
     ...seed,
     template: null,
+    managerId: null,
     folder: defaultFolder(seed.id),
     extraFolders: [],
     model: null,
@@ -158,7 +159,7 @@ export function createBot(name: string, job: string, settings: BotSettings = {})
   return bot
 }
 
-export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned'>>
+export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned' | 'managerId'>>
 
 export function updateBot(id: BotId, patch: BotPatch): Bot | null {
   const bots = listBots()

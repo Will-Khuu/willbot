@@ -13,7 +13,7 @@ const day = (n) => ago(n * DAY).slice(0, 10)
 
 const employee = (over = {}) => ({
   id: 'scout', name: 'Scout', chief: false, paused: false, createdAt: ago(DAY), folder: '/work', folderMissing: false,
-  pluginMissing: false, accounts: [], chat: [], chatUnreadable: false, cards: [], routines: [], items: [], testRuns: [], corrections: [], ...over,
+  pluginMissing: false, accounts: [], chat: [], chatUnreadable: false, cards: [], routines: [], items: [], testRuns: [], corrections: [], suggestions: [], ...over,
 })
 const routine = (over = {}) => ({
   id: 'r1', name: 'Morning scan', enabled: true, watchFires: 0, schedule: { kind: 'daily', time: '09:00' }, lastRunAt: null, runs: [], ...over,
@@ -124,7 +124,7 @@ test('an item waiting on the user for over a week is reported', () => {
 })
 
 test('falling and stuck tests are reported, comparing only tests in both runs', () => {
-  const results = (passes) => Object.entries(passes).map(([testId, pass]) => ({ testId, pass, error: null }))
+  const results = (passes) => Object.entries(passes).map(([testId, pass]) => ({ testId, kind: testId.startsWith('task') ? 'task' : 'routing', pass, error: null }))
   const runs = (latest, previous) => [latest, previous].map((p, i) => ({ startedAt: ago((i + 1) * DAY), finishedAt: ago((i + 1) * DAY), results: results(p) }))
   assert.deepEqual(kinds({ testRuns: runs({ a: false, b: true, c: true }, { a: true, b: true, c: true }) }), [])
   assert.deepEqual(kinds({ testRuns: runs({ a: false, b: false, c: true }, { a: true, b: true, c: true }) }), ['tests'])
@@ -132,8 +132,19 @@ test('falling and stuck tests are reported, comparing only tests in both runs', 
   assert.deepEqual(kinds({ testRuns: runs({ a: true, new1: false, new2: false }, { a: true }) }), [])
   const [latest, previous] = runs({ a: false, b: false }, { a: true, b: true })
   assert.deepEqual(kinds({ testRuns: [{ ...latest, finishedAt: null }, previous] }), [])
+  // One lost of each kind is not two lost of either.
+  assert.deepEqual(kinds({ testRuns: runs({ a: false, task1: false }, { a: true, task1: true }) }), [])
+  assert.deepEqual(kinds({ testRuns: runs({ task1: false, task2: false }, { task1: true, task2: true }) }), ['tests'])
   const offline = { ...latest, results: latest.results.map((r) => ({ ...r, error: 'Timed out' })) }
   assert.deepEqual(kinds({ testRuns: [offline, previous] }), [])
+})
+
+test('a playbook that keeps failing, and a tested fix, are reported', () => {
+  const s = (over) => ({ playbook: 'a.md', status: 'found', reasons: [{ id: 'x', title: 'Opening', count: 3, of: 5 }], corrections: [], verdict: null, createdAt: ago(DAY), ...over })
+  const [found] = check({ suggestions: [s()] })
+  assert.match(found.facts, /a\.md keeps causing the same problem: "Opening" failed on the first draft in 3 of the last 5/)
+  assert.deepEqual(kinds({ suggestions: [s({ status: 'ready', verdict: 'better' })] }), ['playbook'])
+  assert.deepEqual(kinds({ suggestions: [s({ status: 'ready', verdict: 'worse' }), s({ status: 'dismissed' }), s({ status: 'testing' })] }), [])
 })
 
 test('repeated corrections are reported', () => {
@@ -148,7 +159,7 @@ test('corrections are read back from the file an employee writes', () => {
   const c = { request: 'Find jobs\n## 2020-01-01: not a heading', did: 'x', wanted: 'y', fix: 'before → after' }
   const file = `# Corrections\n\n${correctionEntry({ ...c, playbook: 'scan.md' }, '2026-12-20', true)}${correctionEntry({ ...c, request: 'Two', playbook: null }, '2026-12-21', false)}`
   const parsed = parseCorrections(file)
-  assert.deepEqual(parsed.at(-1), { date: '2026-12-21', playbook: null })
+  assert.deepEqual(parsed.at(-1), { date: '2026-12-21', playbook: null, request: 'Two', did: 'x', wanted: 'y', task: null })
   assert.ok(parsed.some((p) => p.playbook === 'scan.md'))
 })
 

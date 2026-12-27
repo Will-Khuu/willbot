@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { resultWords, runCost, summary } from '@/lib/evals'
+import { kindWords, resultWords, runCost, summary, TEST_KIND_WORDS } from '@/lib/evals'
+import { tokenWords } from '@/lib/runs'
 import type { BotView, EvalResult, EvalRun } from '@/lib/types'
 import { api, type EvalsState } from './api'
 import { Icon } from './icons'
@@ -17,8 +18,8 @@ function whenOf(iso: string): string {
 }
 
 function runLine(run: EvalRun, live: boolean): string {
-  const { passed, total } = summary(run)
-  const status = run.finishedAt ? `${passed}/${total} passed` : live ? `Running, ${run.results.length} of ${total} done` : `Interrupted, ${passed}/${total} passed`
+  const { total } = summary(run)
+  const status = run.finishedAt ? `Passed ${kindWords(run)}` : live ? `Running, ${run.results.length} of ${total} done` : `Interrupted, passed ${kindWords(run) || 'none'}`
   return [status, `playbooks ${run.playbooksVersion ?? 'not in git'}`, `$${runCost(run).toFixed(2)}`, whenOf(run.startedAt)].join(' · ')
 }
 
@@ -161,7 +162,9 @@ export function Tests({ bot }: { bot: BotView }) {
                     {t.input}
                   </span>
                   <span className="memoryMeta">
-                    <span>{t.expectPlaybook ?? 'answers directly'}</span>
+                    <span>
+                      {TEST_KIND_WORDS[t.runId ? 'task' : 'routing']} · {t.expectPlaybook ?? 'answers directly'}
+                    </span>
                     <button className="linkButton" aria-label={`Delete test: ${t.input}`} onClick={() => void act(() => api.deleteEvalTest(bot.id, t.id))}>
                       Delete
                     </button>
@@ -169,6 +172,7 @@ export function Tests({ bot }: { bot: BotView }) {
                   {result && (
                     <span className="testResult">
                       <Mark result={result} /> {resultWords(result)}
+                      {result.tokens && ` Tokens: ${tokenWords(result.tokens)}.`}
                     </span>
                   )}
                 </li>

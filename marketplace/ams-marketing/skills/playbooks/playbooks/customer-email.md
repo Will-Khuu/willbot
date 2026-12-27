@@ -1,3 +1,8 @@
+---
+sections: Send to, Subject, Email, Plain text
+words: Email 1-149
+---
+
 # Customer email
 
 1. **Name the reader and the reason:** which customers get it, such as all of them, one industry or one product's users, and why they're hearing from AMS now.

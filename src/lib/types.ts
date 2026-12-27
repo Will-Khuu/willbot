@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import type { LastLine } from './chatlog'
+import type { Contract } from './employee'
 import { AttachmentSchema } from './context'
 import { QuestionSchema } from './questions'
 import { TASK_KINDS } from './router'
+import { TokensSchema } from './runs'
 import { TaskEntrySchema } from './tasks'
 
 export type { Answers, Question } from './questions'
@@ -32,6 +34,8 @@ export const StoredBotSchema = z.object({
   // Kept at the top of the roster.
   pinned: z.boolean().default(false),
   builtin: z.literal('chief').nullable(),
+  // Who it reports to. Null means the Chief.
+  managerId: z.string().nullable().default(null),
   createdAt: z.string(),
 })
 export type Bot = Required<z.infer<typeof StoredBotSchema>>
@@ -50,6 +54,7 @@ export type BotView = Bot & {
   avatar: string | null
   // Hired from an entry that is no longer in the catalog, so it has no playbooks.
   pluginMissing: boolean
+  contract: Contract
 }
 
 export const ApprovalStateSchema = z.enum(['pending', 'allowed', 'denied', 'expired'])
@@ -63,6 +68,8 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     attachments: z.array(AttachmentSchema).optional(),
     // The teammate who sent it; absent when the user wrote it.
     from: z.string().optional(),
+    // How many messages in a row nobody but employees sent. Absent after the user's.
+    hops: z.number().int().optional(),
     phone: z.literal(true).optional(),
     at: z.string(),
   }),
@@ -187,12 +194,18 @@ export const EvalTestSchema = z.object({
   expectPlaybook: z.string().nullable(),
   lookFor: z.string(),
   createdAt: z.string(),
+  // A tracked task to do again and review. Null for a routing test, which asks
+  // only for the plan.
+  runId: z.string().nullable().default(null),
 })
+export const TestKindSchema = z.enum(['routing', 'task'])
+export type TestKind = z.infer<typeof TestKindSchema>
 export type EvalTest = z.infer<typeof EvalTestSchema>
 export const GradeSchema = z.object({ pass: z.boolean(), reason: z.string() })
 export type Grade = z.infer<typeof GradeSchema>
 export const EvalResultSchema = z.object({
   testId: z.string(),
+  kind: TestKindSchema.default('routing'),
   input: z.string(),
   expectPlaybook: z.string().nullable(),
   // Playbook files the employee Read, in order.
@@ -201,6 +214,8 @@ export const EvalResultSchema = z.object({
   grade: GradeSchema.nullable(),
   pass: z.boolean(),
   reply: z.string(),
+  // Null for routing tests and for runs from before this was kept.
+  tokens: TokensSchema.nullable().default(null),
   costUsd: z.number(),
   error: z.string().nullable(),
 })
