@@ -2,8 +2,9 @@ import { ASSIGN_TASK, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER,
 import { handbookPrompt } from './handbook'
 import { HR_PROMPT, isHr } from './hr'
 import { entryOf } from './marketplace'
-import { readHandbook, readMemory } from './store'
-import type { Bot } from './types'
+import { contractLines, contractOf } from './employee'
+import { getBot, listBots, readHandbook, readMemory } from './store'
+import type { Bot, MemoryEntry } from './types'
 
 // Who an employee is and how it works, added to Claude Code's own prompt.
 
@@ -36,18 +37,27 @@ const ASK_WITH_CARDS = 'Whenever you grill or interview the user, or need decisi
   + 'Give each question 2 to 4 real options, with your recommended answer first and "(Recommended)" after its label. '
   + 'The card adds an Other field for anything else, so never add one. Put background longer than a sentence or two in the chat before the card.'
 
-export function employeeBlock(bot: Bot, opts: { canRemember: boolean; team?: Bot[]; messaged?: Bot[] }): string {
+export const qualityBar = () => QUALITY_BAR.join('\n')
+
+// tracked is a step of a tracked task: only the notes it needs, and nothing
+// about installing plugins, because a step can't run commands.
+type BlockOptions = { canRemember: boolean; team?: Bot[]; messaged?: Bot[]; tracked?: { memory: MemoryEntry[]; aboutMe: MemoryEntry[] } }
+
+export function employeeBlock(bot: Bot, opts: BlockOptions): string {
   const entry = entryOf(bot)
-  const memory = readMemory(bot.id)
+  const { tracked } = opts
+  const memory = tracked?.memory ?? readMemory(bot.id)
+  const handbook = readHandbook()
   const lines = [
     `You are ${bot.name}, one employee in will-bot; the user talks to you through its chat UI.`,
     `Your job: ${bot.job}`,
     `Your working folder is ${bot.folder}.`,
     ...(opts.canRemember && entry ? [`Your first chat with the user opened with this message from you: ${JSON.stringify(entry.welcome)}`] : []),
     '',
-    ...handbookPrompt(readHandbook(), 'the user'),
+    ...handbookPrompt(tracked ? { ...handbook, aboutMe: tracked.aboutMe } : handbook, 'the user'),
     ...QUALITY_BAR,
-    ...(isHr(bot) ? [HR_PROMPT] : PLUGIN_RULE),
+    ...(isHr(bot) ? [HR_PROMPT] : tracked ? [] : PLUGIN_RULE),
+    ...contractLines(bot, contractOf(bot, listBots(), entry), (id) => getBot(id)?.name),
   ]
   if (opts.canRemember) {
     lines.push(

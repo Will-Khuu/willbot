@@ -1,8 +1,9 @@
 # Willbot V2: agent orchestration plan
 
-**Status, 2026-12-27:** Steps 1 to 4 are built and tried in a test copy of the app. The Windows build is not checked. Steps 5 to 8 wait for William.
+**Status, 2026-12-27:** Steps 1 to 5 are built and tried in a test copy of the app. The Windows build is not checked. Steps 6 to 8 wait for William.
 
-Status: waiting for William's approval. Nothing here is built.
+**Step 5 result:** the same 6 made-up tasks, before and after: 3 of 6 first drafts passed and 266 of 288 points both times, with 213k tokens per task before and 162k after (`scripts/eval-context.mjs`). Two token ideas listed for Step 5 are not built, because both change chats and no saved test covers chats: not moving a chat to a cheaper model when re-caching costs more, and starting fresh after a long idle gap.
+
 Written 2026-12-27 against `origin/main` at `8424b93` (version 0.7.0).
 Baseline: 486 tests pass, 3 Windows-only tests are skipped, typecheck passes.
 

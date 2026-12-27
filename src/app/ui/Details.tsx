@@ -33,6 +33,8 @@ type Props = {
   onSaveModel: (model: Model) => Promise<void>
   onSaveBrowser: (browser: boolean) => Promise<void>
   onSaveRouter: (router: boolean) => Promise<void>
+  team: readonly BotView[]
+  onSaveManager: (managerId: string | null) => Promise<void>
   onDelete: () => Promise<void>
 }
 
@@ -235,6 +237,16 @@ export function Details(props: Props) {
           ) : (
             <p className="detailText">{bot.job}</p>
           )}
+          {bot.contract.constraints.length > 0 && (
+            <>
+              <h4 className="fieldLabel">Always holds</h4>
+              <ul className="routineRuns">
+                {bot.contract.constraints.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
 
         <section className="panelSection" aria-labelledby="memory-label">
@@ -344,6 +356,27 @@ export function Details(props: Props) {
               </option>
             ))}
           </select>
+          {bot.builtin !== 'chief' && (
+            <>
+              <label className="fieldLabel" htmlFor="manager-field">
+                Reports to
+              </label>
+              <select
+                id="manager-field"
+                className="field"
+                value={bot.contract.managerId ?? ''}
+                onChange={(e) => void props.onSaveManager(e.target.value === 'chief' ? null : e.target.value)}
+              >
+                {props.team
+                  .filter((b) => b.id !== bot.id)
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+              </select>
+            </>
+          )}
           <div className="toggleList">
             <label className="toggle">
               <span>Pick the model per task (pstack table)</span>

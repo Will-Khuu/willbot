@@ -62,6 +62,7 @@ export const api = {
       browser?: boolean
       router?: boolean
       pinned?: boolean
+      managerId?: string | null
     },
   ) =>
     call<BotView>(`/api/bots/${id}`, { method: 'PATCH', json: patch }),

@@ -33,6 +33,11 @@ export type Limit = z.infer<typeof LimitSchema>
 export const RulesSchema = z.object({ sections: z.array(z.string()), limits: z.array(LimitSchema) })
 export type Rules = z.infer<typeof RulesSchema>
 
+// Something an employee or the handbook remembers. keep is false when it has
+// nothing to do with the task.
+export const NoteSchema = z.object({ of: z.enum(['author', 'reviewer', 'user']), date: z.string(), text: z.string(), keep: z.boolean() })
+export type Note = z.infer<typeof NoteSchema>
+
 // Everything a run was asked to do, fixed when it starts, so a later edit to a
 // playbook or a source never changes a run half way.
 export const BriefSchema = z.object({
@@ -46,6 +51,8 @@ export const BriefSchema = z.object({
   reviewGuide: z.string(),
   // Empty means no reviewer: code checks alone decide.
   criteria: z.array(CriterionSchema),
+  // What was remembered when it started. Null on tasks from before this was kept.
+  notes: z.array(NoteSchema).nullable().default(null),
 })
 export type Brief = z.infer<typeof BriefSchema>
 
@@ -89,7 +96,7 @@ export const TokensSchema = z.object({ input: z.number(), cacheWrite: z.number()
 export type Tokens = z.infer<typeof TokensSchema>
 
 // What a step was given, so the trace can say why it did what it did.
-export const ContextPieceSchema = z.object({ what: z.string(), source: z.string(), chars: z.number().int(), sha256: z.string() })
+export const ContextPieceSchema = z.object({ what: z.string(), source: z.string(), chars: z.number().int(), sha256: z.string(), leftOut: z.boolean().default(false) })
 export type ContextPiece = z.infer<typeof ContextPieceSchema>
 
 // interrupted: will-bot stopped mid-step. deferred: the plan limit was reached, which is nobody's failure.
@@ -153,11 +160,16 @@ export function spent(steps: readonly Step[]): number {
   return steps.reduce((sum, s) => sum + s.costUsd, 0)
 }
 
+export const addTokens = (a: Tokens, b: Tokens): Tokens => ({
+  input: a.input + b.input, cacheWrite: a.cacheWrite + b.cacheWrite, cacheRead: a.cacheRead + b.cacheRead, output: a.output + b.output,
+})
+
 export function tokensOf(steps: readonly Step[]): Tokens {
-  return steps.reduce((sum, { tokens: t }) => ({
-    input: sum.input + t.input, cacheWrite: sum.cacheWrite + t.cacheWrite, cacheRead: sum.cacheRead + t.cacheRead, output: sum.output + t.output,
-  }), NO_TOKENS)
+  return steps.reduce((sum, s) => addTokens(sum, s.tokens), NO_TOKENS)
 }
+
+export const thousands = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`)
+export const tokenWords = (t: Tokens) => `${thousands(t.input + t.cacheWrite)} new, ${thousands(t.cacheRead)} reused, ${thousands(t.output)} written`
 
 export const REASON_WORDS: Record<Reason, string> = {
   passed: 'Passed every check.',

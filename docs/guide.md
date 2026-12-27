@@ -86,6 +86,8 @@ A marketplace employee's playbooks come with will-bot and improve when will-bot 
 
 Employees are folders in `marketplace/`. To add one, copy an existing folder, change its files and run `npm test`, which checks that it is complete and contains no email address or home folder path. The repo is public, so also read it yourself for anything private. Before a release, run `npm run check-plugins` on a Mac and on Windows. To retire one, set `"listed": false` in its `employee.json`; never delete its folder, because people who hired it still use it.
 
+Two optional lists in `employee.json` say more about the job. `responsibilities` is the work it can be given. `constraints` is what always holds, such as "Never publish anything"; the employee is told these in every chat and task, and they show under its job. **Reports to**, in an employee's settings, is the Chief of Staff unless you pick someone else.
+
 ### Messaging each other
 
 Any employee can message another one directly with its `message_teammate` tool, and `list_teammates` lists who it can reach. The message shows in the recipient's chat under the sender's name, and the recipient works on it in its own session. The reply comes back the same way, as a new message in the sender's chat, so the sender does not wait for it. The recipient is told the message came from a teammate and that your instructions win. A chain of teammate messages stops after 6 in a row; your next message or routine starts a new chain. An employee cannot message one that is paused, deleted or working for the Chief. The Chief still delegates with the Agent tool as before.
@@ -168,6 +170,10 @@ Ask your Chief of Staff for a finished piece of writing and it gives the right e
 4. The finished file goes to the employee's `drafts/` folder and the Chief tells you. If it can't pass, or something is missing, it appears in **Needs you**.
 
 **Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. A task picks up where it was after will-bot restarts.
+
+Each step is told only what its task needs. When a task starts, one small Haiku call reads the employee's memory and your notes in the handbook, and leaves out the ones that are plainly about something else. If that call fails, everything goes in. A step that follows a playbook can open only the skills that the playbook, the checklist, the handbook or the employee's job names. A step without a playbook can open them all. What was remembered at the start stays fixed until the task ends, so a memory saved half way counts from the next task.
+
+**What it was given**, under each step, lists the job, handbook version, notes, playbook, sources, feedback, instruction files and skills. The short code after each one changes when its text changes. Notes that were left out are listed below that.
 
 To have limits checked, add them to the top of a playbook. Each name is a heading the file must have:
 

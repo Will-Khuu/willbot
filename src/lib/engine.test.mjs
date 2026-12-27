@@ -54,13 +54,14 @@ let calls
 let writer
 let reviewer
 let suggester
+let sorter
 let writerBot
 // Stands in for Claude Code. A chat session keeps its prompt open; a task step has an answer format.
 globalThis.__engineSdk = ({ prompt, options }) => {
   if (typeof prompt !== 'string') return chatSession(prompt)
   const events = new AsyncQueue()
-  const { criteria, edits } = options.outputFormat.schema.properties
-  const role = edits ? 'suggest' : criteria ? 'review' : 'draft'
+  const { criteria, edits, unrelated } = options.outputFormat.schema.properties
+  const role = unrelated ? 'sort' : edits ? 'suggest' : criteria ? 'review' : 'draft'
   const call = { role, prompt, options }
   calls.push(call)
   const count = calls.filter((c) => c.role === role).length
@@ -77,11 +78,17 @@ globalThis.__engineSdk = ({ prompt, options }) => {
     events.push({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } })
   }
   options.abortController.signal.addEventListener('abort', () => events.close())
+  events.push({ type: 'system', subtype: 'hook_response', hook_event: 'SessionStart', output: 'You have testkit. Use it.' })
+  events.push({ type: 'system', subtype: 'init' })
   void (async () => {
-    const answer = await (role === 'draft' ? writer : role === 'review' ? reviewer : suggester)({ call, count, write, end })
+    const answer = await (role === 'draft' ? writer : role === 'review' ? reviewer : role === 'sort' ? sorter : suggester)({ call, count, write, end })
     if (answer) end({ structured_output: answer })
   })()
-  return { close: () => events.close(), [Symbol.asyncIterator]: () => events[Symbol.asyncIterator]() }
+  const getContextUsage = async () => ({
+    memoryFiles: [{ path: SOURCE, type: 'User', tokens: 1 }],
+    skills: { totalSkills: 40, includedSkills: 1, tokens: 1, skillFrontmatter: [{ name: 'playbooks', path: SOURCE, tokens: 1 }] },
+  })
+  return { close: () => events.close(), getContextUsage, [Symbol.asyncIterator]: () => events[Symbol.asyncIterator]() }
 }
 const chats = []
 function chatSession(prompt) {
@@ -146,6 +153,7 @@ beforeEach(async () => {
   chats.length = 0
   writer = drafts(GOOD)
   reviewer = honest
+  sorter = () => ({ unrelated: [] })
   globalThis.__billing = null
 })
 after(async () => {
@@ -544,4 +552,65 @@ test('editing the playbook yourself closes the notice about the old version', as
   assert.equal(runStore.getSuggestion(id).status, 'dismissed')
   assert.equal(store.listItems().find((i) => i.id === itemId).status, 'done')
   assert.equal(suggestions().length, 1)
+})
+
+const given = (step, what) => step.context.filter((c) => c.what === what)
+
+test('a step is told only what its task needs, and records the rest as left out', async () => {
+  gapInPlaybook()
+  fs.writeFileSync(path.join(writerBot.folder, '.claude/skills/playbooks/playbooks/other.md'), '# Tax return\n\nFile the tax return.\n')
+  store.writeMemory(writerBot.id, [{ date: '2026-12-01', text: 'Never use emojis.' }, { date: '2026-12-02', text: 'The dentist moved to Friday.' }])
+  store.writeMemory(store.listBots().find((b) => b.template === 'reviewer').id, [{ date: '2026-12-03', text: 'Quote exactly.' }])
+  store.saveHandbook({ howWeWork: 'Be brief. Use the tone:plain skill.', aboutMe: [{ date: '2026-12-01', text: 'Lives in Oslo.' }] }, 'user')
+  sorter = ({ call }) => {
+    const lines = call.prompt.split('\n')
+    return { unrelated: lines.flatMap((l) => (/dentist|Oslo/.test(l) ? [Number(l.split('.')[0])] : [])) }
+  }
+  const run = await settled((await engine.startTask(task({ playbook: 'post.md' }))).id)
+  assert.equal(calls.filter((c) => c.role === 'sort').length, 1)
+  const drafts = calls.filter((c) => c.role === 'draft')
+  assert.equal(drafts.length, 2)
+  for (const { prompt, options } of drafts) {
+    const told = `${options.systemPrompt.append}\n${prompt}`
+    assert.match(told, /Never use emojis/)
+    assert.doesNotMatch(told, /dentist|Oslo|tax return|Quote exactly|claude plugin install/)
+    assert.deepEqual([...options.skills].sort(), ['playbooks', 'pstack:deslop', 'pstack:unslop', 'tone:plain'])
+  }
+  const review = calls.find((c) => c.role === 'review').options.systemPrompt.append
+  assert.match(review, /Quote exactly/)
+  assert.doesNotMatch(review, /emojis|dentist/)
+
+  const [first, , , second] = runStore.stepsOf(run.id)
+  assert.deepEqual(given(first, 'Memory').map((c) => [c.source, c.leftOut]), [['2026-12-01: Never use emojis.', false], ['2026-12-02: The dentist moved to Friday.', true]])
+  assert.deepEqual(given(first, 'About the user').map((c) => c.leftOut), [true])
+  assert.deepEqual(given(first, 'Team handbook').map((c) => c.source), ['version 1'])
+  assert.deepEqual(given(first, 'Playbook').map((c) => c.source), ['post.md'])
+  assert.deepEqual(given(first, 'Instructions file').length, 1)
+  assert.deepEqual(given(first, 'Start-up text from a plugin').map((c) => c.source), ['testkit'])
+  assert.deepEqual(given(first, 'Skill it could open').map((c) => c.source), ['playbooks'])
+  assert.match(given(first, 'Skills')[0].source, /^39 others/)
+  assert.ok(first.context.every((c) => c.sha256.length === 64))
+  assert.equal(second.node, 'draft')
+  assert.equal(given(second, 'Feedback on the last draft').length, 1)
+})
+
+test('when sorting the notes fails, every note goes in', async () => {
+  store.writeMemory(writerBot.id, [{ date: '2026-12-02', text: 'The dentist moved to Friday.' }])
+  sorter = ({ end }) => end({ subtype: 'error_during_execution', is_error: true })
+  await settled((await engine.startTask(task())).id)
+  const draft = calls.find((c) => c.role === 'draft')
+  assert.match(draft.options.systemPrompt.append, /dentist/)
+  // Without a playbook nothing says which skills it needs, so none are hidden.
+  assert.equal(draft.options.skills, undefined)
+})
+
+test('a memory saved half way does not change a task under way', async () => {
+  gapInPlaybook()
+  const normal = writer
+  writer = (step) => {
+    store.writeMemory(writerBot.id, [{ date: '2026-12-02', text: 'New rule.' }])
+    return normal(step)
+  }
+  await doTasks(1)
+  assert.ok(calls.filter((c) => c.role === 'draft').every((c) => !c.options.systemPrompt.append.includes('New rule')))
 })

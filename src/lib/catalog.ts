@@ -14,6 +14,10 @@ export const EntrySchema = z.strictObject({
   category: z.enum(CATEGORIES),
   summary: z.string().trim().min(1).max(120),
   job: z.string().trim().min(1).max(500),
+  // What it can be given, for whoever hands out work.
+  responsibilities: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  // What it must never do, or always do, in every chat and task.
+  constraints: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
   // The employee's first chat message. Fixed text, so hiring makes no model call.
   welcome: z.string().trim().min(1).max(1000),
   settings: z.strictObject({

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { isOver, REASON_WORDS, spent, tokensOf, type HumanDecision, type RunSummary, type RunTrace, type Step, type Tokens, type Verdict } from '@/lib/runs'
+import { isOver, REASON_WORDS, spent, thousands, tokensOf, tokenWords, type HumanDecision, type RunSummary, type RunTrace, type Step, type Verdict } from '@/lib/runs'
 import type { BotView } from '@/lib/types'
 import { api } from './api'
 import { timeOf } from './look'
@@ -16,8 +16,6 @@ const STEP_WORDS: Record<Step['status'], string> = {
   running: 'working', done: 'done', error: 'failed, tried again', interrupted: 'interrupted, started again', deferred: 'waited for the plan limit', cancelled: 'cancelled',
 }
 
-const thousands = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`)
-const tokenWords = (t: Tokens) => `${thousands(t.input + t.cacheWrite)} new, ${thousands(t.cacheRead)} reused, ${thousands(t.output)} written`
 
 function outcome(step: Step): string {
   const { result } = step
@@ -57,6 +55,8 @@ function VerdictLine({ verdict: v }: { verdict: Verdict }) {
 function StepLine({ step, tools }: { step: Step; tools: string[] }) {
   const evaluation = step.result?.kind === 'evaluation' ? step.result.evaluation : null
   const seconds = step.endedAt ? Math.round((Date.parse(step.endedAt) - Date.parse(step.startedAt)) / 1000) : null
+  const given = step.context.filter((c) => !c.leftOut)
+  const leftOut = step.context.filter((c) => c.leftOut)
   const byModel = step.node === 'draft' || step.node === 'review'
   return (
     <li>
@@ -85,13 +85,26 @@ function StepLine({ step, tools }: { step: Step; tools: string[] }) {
         <details className="routineHistory taskMore">
           <summary>What it was given</summary>
           <ul className="routineRuns">
-            {step.context.map((c, i) => (
+            {given.map((c, i) => (
               <li key={i}>
-                {c.what}: {c.source}, {thousands(c.chars)} characters
+                {c.what}: {c.source}
+                {c.chars > 0 && ` (${thousands(c.chars)} characters, version ${c.sha256.slice(0, 6)})`}
               </li>
             ))}
             {tools.length > 0 && <li>Used: {tools.join(', ')}</li>}
           </ul>
+          {leftOut.length > 0 && (
+            <>
+              <strong>Left out, nothing to do with this task</strong>
+              <ul className="routineRuns">
+                {leftOut.map((c, i) => (
+                  <li key={i}>
+                    {c.what}: {c.source}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </details>
       )}
     </li>

@@ -43,9 +43,29 @@ export type Outcome = {
   overBudget: boolean
 }
 
-type Limits = { timeoutMs: number; signal?: AbortSignal; onTool?: (tool: ToolResult) => void }
+// What Claude Code put in the session by itself: instruction files, the skills
+// on offer, how many it hid, and text that plugins add at the start.
+export type Loaded = { files: string[]; skills: { name: string; path: string }[]; hidden: number; startup: string[] }
 
-export async function runHeadless(prompt: string, options: Options, { timeoutMs, signal, onTool }: Limits): Promise<Outcome> {
+type Limits = { timeoutMs: number; signal?: AbortSignal; onTool?: (tool: ToolResult) => void; onLoaded?: (loaded: Loaded | null) => void }
+
+const LOADED_WAIT_MS = 3000
+
+async function askLoaded(q: Query): Promise<Omit<Loaded, 'startup'> | null> {
+  try {
+    const { memoryFiles, skills } = await q.getContextUsage()
+    const listed = skills?.skillFrontmatter ?? []
+    return {
+      files: memoryFiles.map((f) => f.path),
+      skills: listed.flatMap((s) => ('path' in s && typeof s.path === 'string' ? [{ name: s.name, path: s.path }] : [{ name: s.name, path: '' }])),
+      hidden: (skills?.totalSkills ?? 0) - (skills?.includedSkills ?? 0),
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function runHeadless(prompt: string, options: Options, { timeoutMs, signal, onTool, onLoaded }: Limits): Promise<Outcome> {
   const abortController = new AbortController()
   const timeout = AbortSignal.timeout(timeoutMs)
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout
@@ -60,6 +80,8 @@ export async function runHeadless(prompt: string, options: Options, { timeoutMs,
     out.error = text
   }
   const calls = new Map<string, ToolUse>()
+  const startup: string[] = []
+  let asking: ReturnType<typeof askLoaded> | null = null
   let finished = false
   let q: Query | null = null
   try {
@@ -68,6 +90,8 @@ export async function runHeadless(prompt: string, options: Options, { timeoutMs,
     q = query({ prompt, options: { ...options, abortController, env: sdkEnv() } })
     for await (const msg of q) {
       if (msg.type === 'rate_limit_event') noteRateLimit(msg.rate_limit_info)
+      if (msg.type === 'system' && msg.subtype === 'hook_response' && msg.hook_event === 'SessionStart' && msg.output) startup.push(msg.output)
+      if (msg.type === 'system' && msg.subtype === 'init' && onLoaded) asking = askLoaded(q)
       if (msg.type === 'assistant') {
         if (msg.error === 'rate_limit') out.limited = true
         if (msg.parent_tool_use_id === null && !msg.error) out.model = msg.message.model ?? out.model
@@ -93,6 +117,10 @@ export async function runHeadless(prompt: string, options: Options, { timeoutMs,
           input: sum.input + u.inputTokens, cacheWrite: sum.cacheWrite + u.cacheCreationInputTokens,
           cacheRead: sum.cacheRead + u.cacheReadInputTokens, output: sum.output + u.outputTokens,
         }), NO_TOKENS)
+        if (onLoaded) {
+          const loaded = asking && (await Promise.race([asking, new Promise<null>((r) => setTimeout(r, LOADED_WAIT_MS, null))]))
+          onLoaded(loaded && { ...loaded, startup })
+        }
         out.overBudget = msg.subtype === 'error_max_budget_usd'
         if (msg.subtype !== 'success') failed(`It stopped early (${msg.subtype}).${msg.errors?.length ? ` ${msg.errors.join(' ')}` : ''}`)
         else if (msg.is_error) failed(msg.result || 'It ended with an error.')

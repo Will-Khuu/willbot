@@ -16,6 +16,7 @@ import {
 } from './runStore'
 import { currentUsage, publish, rt } from './runtime'
 import { listPlaybooks, playbooksForRouter } from './skill'
+import { currentNotes, sortNotes } from './taskContext'
 import { runDraft, runReview, type StepDone, type StepWatch } from './step'
 import { createItem, getBot, holdSchedulerLock, listBots, listItems, updateItem } from './store'
 import type { Bot, BotId } from './types'
@@ -95,13 +96,15 @@ export async function startTask(task: NewTask): Promise<Run> {
   if (task.review !== false && !reviewer) throw new TaskError('Tracked tasks need the Reviewer. Ask the user to hire it from the marketplace with the + button, then assign the task again.')
   const playbook = await pickPlaybook(bot, task)
 
+  const standards = standardsFor(bot, playbook)
+  const { notes, costUsd } = await sortNotes({ goal: task.goal, details: task.details ?? '', playbook: standards.playbook }, currentNotes(bot, reviewer))
+
   const id = randomUUID()
   let brief: Brief
   try {
-    const standards = standardsFor(bot, playbook)
     brief = {
       goal: task.goal, details: task.details ?? '', deliverable: task.deliverable, sources: freezeSources(id, task.sources ?? []),
-      ...standards, criteria: task.review === false ? [] : standards.criteria,
+      ...standards, criteria: task.review === false ? [] : standards.criteria, notes,
     }
   } catch (e) {
     removeRunFiles(id)
@@ -114,6 +117,7 @@ export async function startTask(task: NewTask): Promise<Run> {
     deliveredPath: null, reported: null, itemId: null, createdAt: at, updatedAt: at,
   }
   insertRun(run)
+  if (notes.length) addEvent(id, { type: 'notes_sorted', data: { kept: notes.filter((n) => n.keep).length, leftOut: notes.filter((n) => !n.keep).length, costUsd } })
   note(bot.id, `Got a task${nameOf(run.requesterId, ' from ')}: ${short(run.brief.goal)}`)
   pump()
   return run

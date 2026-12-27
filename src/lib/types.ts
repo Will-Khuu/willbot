@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import type { LastLine } from './chatlog'
+import type { Contract } from './employee'
 import { AttachmentSchema } from './context'
 import { QuestionSchema } from './questions'
 import { TASK_KINDS } from './router'
+import { TokensSchema } from './runs'
 import { TaskEntrySchema } from './tasks'
 
 export type { Answers, Question } from './questions'
@@ -32,6 +34,8 @@ export const StoredBotSchema = z.object({
   // Kept at the top of the roster.
   pinned: z.boolean().default(false),
   builtin: z.literal('chief').nullable(),
+  // Who it reports to. Null means the Chief.
+  managerId: z.string().nullable().default(null),
   createdAt: z.string(),
 })
 export type Bot = Required<z.infer<typeof StoredBotSchema>>
@@ -50,6 +54,7 @@ export type BotView = Bot & {
   avatar: string | null
   // Hired from an entry that is no longer in the catalog, so it has no playbooks.
   pluginMissing: boolean
+  contract: Contract
 }
 
 export const ApprovalStateSchema = z.enum(['pending', 'allowed', 'denied', 'expired'])
@@ -207,6 +212,8 @@ export const EvalResultSchema = z.object({
   grade: GradeSchema.nullable(),
   pass: z.boolean(),
   reply: z.string(),
+  // Null for routing tests and for runs from before this was kept.
+  tokens: TokensSchema.nullable().default(null),
   costUsd: z.number(),
   error: z.string().nullable(),
 })

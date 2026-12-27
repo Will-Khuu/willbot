@@ -3,8 +3,9 @@ import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
-import { keepDraft, prepareWork, readArtifact, sha256, within, workDir } from './artifacts'
+import { keepDraft, prepareWork, readArtifact, within, workDir } from './artifacts'
 import { describeRules } from './checks'
+import { loadedPieces, piece, stepContext, type StepContext } from './taskContext'
 import { ANSWER_TOOL, employeeOptions, runHeadless, type Outcome, type ToolResult } from './headless'
 import { readReview, reviewPrompt, reviewSchema, type Text } from './judge'
 import { entryOf, KIT_DIR } from './marketplace'
@@ -43,7 +44,7 @@ export function stepDenies(tool: string, input: Record<string, unknown>, cwd: st
   return within([...folders.read, ...folders.write], file) ? null : 'That file is outside this task. Work from the sources you were given.'
 }
 
-function stepOptions(bot: Bot, cwd: string, tools: string[], folders: Folders): Options {
+function stepOptions(bot: Bot, cwd: string, tools: string[], folders: Folders, context: StepContext): Options {
   const guard: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {}
     const reason = stepDenies(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, cwd, tools, folders)
@@ -55,6 +56,9 @@ function stepOptions(bot: Bot, cwd: string, tools: string[], folders: Folders): 
   }
   return {
     ...employeeOptions(bot, cwd),
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: context.append, snapshot: false },
+    // Hides the others' names too. Left out, Claude Code offers every skill on the computer.
+    ...(context.skills ? { skills: context.skills } : {}),
     tools,
     additionalDirectories: [...folders.write],
     hooks: { PreToolUse: [{ hooks: [guard] }] },
@@ -70,8 +74,6 @@ function skillFolders(bot: Bot): string[] {
   const entry = entryOf(bot)
   return [KIT_DIR, ...(entry ? [entry.dir] : []), path.join(claude, 'skills'), path.join(claude, 'plugins')]
 }
-
-const piece = (what: string, source: string, text: string): ContextPiece => ({ what, source, chars: text.length, sha256: sha256(text) })
 
 function sourcesOf(run: Run): Text[] {
   return run.brief.sources.map((s) => ({ name: s.name, text: readArtifact(s) }))
@@ -154,22 +156,23 @@ export async function runDraft(run: Run, stepId: string, bot: Bot, model: string
   const entry = entryOf(bot)
   const skill = run.brief.playbook ? (entry ? `${entry.id}:playbooks` : 'playbooks') : null
   const folders = { read: [cwd, ...skillFolders(bot), ...run.brief.sources.map((s) => s.path)], write: [workDir(run.id)] }
-  const options = stepOptions(bot, cwd, DRAFT_TOOLS, folders)
-  const { append } = employeeOptions(bot, cwd).systemPrompt
+  const context = stepContext(bot, bot, run.brief)
+  const options = stepOptions(bot, cwd, DRAFT_TOOLS, folders, context)
   const prompt = draftPrompt(run, file, sources, revision, skill)
-  watch.onContext([
-    piece('Job, handbook and memory', bot.name, append),
+  const pieces = [
+    ...context.pieces,
     ...(run.brief.playbook ? [piece('Playbook', run.brief.playbook.file, run.brief.playbook.text)] : []),
     ...sources.map((s) => piece('Source', s.name, s.text)),
     ...(revision ? [piece('Feedback on the last draft', 'review', JSON.stringify(revision.failures))] : []),
     ...(revision?.notes ?? []).map((n) => piece('Note from the user', 'user', n)),
-  ])
+  ]
+  watch.onContext(pieces)
   const out = await runHeadless(prompt, {
     ...options,
     model,
     maxBudgetUsd: watch.budgetUsd,
     outputFormat: { type: 'json_schema', schema: DRAFT_ANSWER },
-  }, { timeoutMs: STEP_TIMEOUT_MS, signal: watch.signal, onTool: watch.onTool })
+  }, { timeoutMs: STEP_TIMEOUT_MS, signal: watch.signal, onTool: watch.onTool, onLoaded: (l) => watch.onContext([...pieces, ...loadedPieces(l)]) })
   if (out.error) return done(out, null)
   const answer = DraftAnswer.safeParse(out.answer)
   if (!answer.success) return done(out, null, 'The employee did not answer in the required format.')
@@ -190,22 +193,24 @@ export async function runReview(run: Run, reviewer: Bot, author: Bot, notes: rea
   ]
   const brief = notes.length ? { ...run.brief, sources: [...run.brief.sources, { name: USER_NOTES, path: '', sha256: '', bytes: 0 }] } : run.brief
   const folders = { read: [cwd, ensureFolder(author), ...skillFolders(reviewer), ...skillFolders(author)], write: [] }
-  const base = stepOptions(reviewer, cwd, REVIEW_TOOLS, folders)
+  const context = stepContext(reviewer, author, brief)
+  const base = stepOptions(reviewer, cwd, REVIEW_TOOLS, folders, context)
   const own = employeeOptions(author, cwd).plugins
   const plugins = [...(base.plugins ?? []), ...own.filter((p) => !base.plugins?.some((b) => b.path === p.path))]
-  watch.onContext([
-    piece('Job, handbook and memory', reviewer.name, employeeOptions(reviewer, cwd).systemPrompt.append),
+  const pieces = [
+    ...context.pieces,
     piece('Criteria', `${author.name}'s verify.md`, JSON.stringify(brief.criteria)),
     ...(brief.playbook ? [piece('Playbook', brief.playbook.file, brief.playbook.text)] : []),
     ...sources.map((s) => piece('Source', s.name, s.text)),
     piece('Draft', draft.name, draft.text),
-  ])
+  ]
+  watch.onContext(pieces)
   const out = await runHeadless(reviewPrompt(brief, draft, sources, randomBytes(4).toString('hex'), action.problems, ensureFolder(author)), {
     ...base,
     plugins,
     maxBudgetUsd: watch.budgetUsd,
     outputFormat: { type: 'json_schema', schema: reviewSchema(brief) },
-  }, { timeoutMs: STEP_TIMEOUT_MS, signal: watch.signal, onTool: watch.onTool })
+  }, { timeoutMs: STEP_TIMEOUT_MS, signal: watch.signal, onTool: watch.onTool, onLoaded: (l) => watch.onContext([...pieces, ...loadedPieces(l)]) })
   if (out.error) return done(out, null)
   const review = readReview(out.answer, brief, draft.text, sources)
   return done(out, review.ok ? { kind: 'evaluation', evaluation: review.evaluation } : { kind: 'invalid_review', problems: review.problems })

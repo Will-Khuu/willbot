@@ -262,7 +262,7 @@ export function viewBot(
   names: Map<BotId, string>,
   nextRoutine: string | null,
   chat: Pick<BotView, 'last' | 'lastReplyAt'>,
-): Omit<BotView, 'avatar' | 'pluginMissing' | 'needs'> {
+): Omit<BotView, 'avatar' | 'pluginMissing' | 'contract' | 'needs'> {
   const waiting = [...rt.decisions.values()].some((d) => d.botId === bot.id || d.ownerId === bot.id)
   const live = rt.sessions.get(bot.id)
   const delegator = delegatedBy(bot.id)

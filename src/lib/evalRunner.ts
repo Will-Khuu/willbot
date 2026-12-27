@@ -93,7 +93,7 @@ async function grade(bot: Bot, test: EvalTest, reply: string): Promise<{ grade: 
 // Does a past tracked task again and has the Reviewer judge the draft.
 async function runTaskTest(bot: Bot, test: EvalTest, runId: string): Promise<EvalResult> {
   const result = (over: Partial<EvalResult>): EvalResult => ({
-    testId: test.id, kind: 'task', input: test.input, expectPlaybook: test.expectPlaybook, opened: [], routed: true, grade: null, pass: false, reply: '', costUsd: 0, error: null, ...over,
+    testId: test.id, kind: 'task', input: test.input, expectPlaybook: test.expectPlaybook, opened: [], routed: true, grade: null, pass: false, reply: '', tokens: null, costUsd: 0, error: null, ...over,
   })
   const run = getRun(runId)
   const reviewer = reviewerFor(bot.id)
@@ -104,7 +104,7 @@ async function runTaskTest(bot: Bot, test: EvalTest, runId: string): Promise<Eva
   const failed = out.evaluation?.verdicts.filter((v) => !v.pass) ?? []
   const pass = out.evaluation?.pass === true
   const reason = out.asked.length ? `Asked instead of writing: ${out.asked.join(' ')}` : pass ? 'The draft passed every check.' : failed.map((v) => `${v.title}: ${v.findings[0]?.problem ?? v.evidence}`).join(' ')
-  return result({ pass, grade: out.error ? null : { pass, reason: reason.slice(0, 500) }, reply: out.draft.slice(0, REPLY_MAX), costUsd: out.costUsd, error: out.error })
+  return result({ pass, grade: out.error ? null : { pass, reason: reason.slice(0, 500) }, reply: out.draft.slice(0, REPLY_MAX), tokens: out.tokens, costUsd: out.costUsd, error: out.error })
 }
 
 async function runTest(bot: Bot, test: EvalTest): Promise<EvalResult> {
@@ -123,6 +123,7 @@ async function runTest(bot: Bot, test: EvalTest): Promise<EvalResult> {
     grade: graded.grade,
     pass: routed && graded.grade?.pass === true,
     reply: a.reply,
+    tokens: null,
     costUsd: a.costUsd + graded.costUsd,
     error: a.error,
   }

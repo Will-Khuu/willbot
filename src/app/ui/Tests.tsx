@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { kindWords, resultWords, runCost, summary, TEST_KIND_WORDS } from '@/lib/evals'
+import { tokenWords } from '@/lib/runs'
 import type { BotView, EvalResult, EvalRun } from '@/lib/types'
 import { api, type EvalsState } from './api'
 import { Icon } from './icons'
@@ -171,6 +172,7 @@ export function Tests({ bot }: { bot: BotView }) {
                   {result && (
                     <span className="testResult">
                       <Mark result={result} /> {resultWords(result)}
+                      {result.tokens && ` Tokens: ${tokenWords(result.tokens)}.`}
                     </span>
                   )}
                 </li>
