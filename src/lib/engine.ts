@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { deliver, deliverableProblem, freezeSources, readArtifact, removeRunFiles } from './artifacts'
+import { combineDraft, deliver, deliverableProblem, freezeSources, readArtifact, removeRunFiles } from './artifacts'
 import { save, sendMessage } from './agent'
-import { draftModel, standardsFor } from './brief'
+import { draftModel, standardsFor, workflowFor } from './brief'
 import { checkDraft } from './checks'
 import { classify } from './classify'
 import { billingOverride } from './env'
+import type { Workflow } from './graph'
 import { noticeRepeats, pumpImprovements } from './improver'
 import { candidate, REVIEWER_TEMPLATE, takesTasks } from './routing'
 import {
@@ -21,7 +22,7 @@ import { runDraft, runReview, type Helping, type StepDone, type StepWatch } from
 import { createItem, getBot, holdSchedulerLock, listBots, listItems, updateItem } from './store'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
-import { helpOf, latestArtifact, latestEvaluation, MAX_HELP, nextAction, openQuestions, refuseDelegation, withHelp, type Action } from './workflow'
+import { askOf, helpOf, latestArtifact, latestEvaluation, MAX_HELP, nextActions, openQuestions, partOf, refuseDelegation, withHelp, type Action } from './workflow'
 
 // Carries out what workflow.ts decides, and saves each move before the next.
 // Only the process that holds the scheduler lock works on tasks.
@@ -57,6 +58,8 @@ export type NewTask = {
   parentRunId?: string | null
   // The parent's step that asked for this.
   parentStepId?: string | null
+  // One of the parent's workflow tasks. It may stay with the same employee, and follows the standard workflow itself.
+  part?: boolean
   // Why will-bot picked this employee, when nobody was named.
   routed?: string
   review?: boolean
@@ -92,13 +95,34 @@ async function pickPlaybook(bot: Bot, task: NewTask): Promise<string | null> {
   return found?.playbook ?? null
 }
 
+// Someone a workflow names, by their own id or the marketplace's.
+const memberOf = (ref: string): Bot | null => getBot(ref) ?? listBots().find((b) => b.template === ref) ?? null
+
+// Whatever is wrong with a workflow is said before anything starts.
+function loadWorkflow(bot: Bot, playbook: string | null, reviewed: boolean): Workflow | null {
+  let workflow: Workflow | null
+  try {
+    workflow = workflowFor(bot, playbook)
+  } catch (e) {
+    throw new TaskError((e as Error).message)
+  }
+  for (const [name, node] of Object.entries(workflow?.nodes ?? {})) {
+    if (node.type === 'review' && !reviewed) throw new TaskError(`The workflow of ${playbook} has a review, so the task needs one.`)
+    if (node.type !== 'task') continue
+    const member = node.employee ? memberOf(node.employee) : bot
+    if (!member || !takesTasks(member)) throw new TaskError(`The workflow of ${playbook} gives "${name}" to ${JSON.stringify(node.employee)}, who isn't on the team or doesn't take tasks. Ask the user to hire them first.`)
+    if (node.playbook && !listPlaybooks(member).includes(node.playbook)) throw new TaskError(`The workflow of ${playbook} needs the playbook ${node.playbook}, which ${member.name} doesn't have.`)
+  }
+  return workflow
+}
+
 export async function startTask(task: NewTask): Promise<Run> {
   const bot = getBot(task.employeeId)
   if (!bot) throw new TaskError('There is no employee with that id.')
   if (!takesTasks(bot)) throw new TaskError(`${bot.name} doesn't take tasks like this.`)
   if (bot.paused) throw new TaskError(`${bot.name} is paused: the user took over.`)
   const parent = task.parentRunId ? getRun(task.parentRunId) : null
-  const refused = refuseDelegation(parent ? chainOf(parent) : task.requesterId ? [task.requesterId] : [], bot.id)
+  const refused = refuseDelegation(parent ? chainOf(parent) : task.requesterId ? [task.requesterId] : [], bot.id, task.part)
   if (refused) throw new TaskError(refused)
   const problem = deliverableProblem(task.deliverable)
   if (problem) throw new TaskError(problem)
@@ -106,6 +130,7 @@ export async function startTask(task: NewTask): Promise<Run> {
   if (task.review !== false && !reviewer) throw new TaskError('Tracked tasks need the Reviewer. Ask the user to hire it from the marketplace with the + button, then assign the task again.')
   const playbook = await pickPlaybook(bot, task)
 
+  const workflow = task.part ? null : loadWorkflow(bot, playbook, task.review !== false)
   const standards = standardsFor(bot, playbook)
   const { notes, costUsd } = await sortNotes({ goal: task.goal, details: task.details ?? '', playbook: standards.playbook }, currentNotes(bot, reviewer))
 
@@ -123,7 +148,7 @@ export async function startTask(task: NewTask): Promise<Run> {
   const at = now()
   const run: Run = {
     id, taskId: parent?.taskId ?? id, parentRunId: parent?.id ?? null, parentStepId: task.parentStepId ?? null, requesterId: task.requesterId, employeeId: bot.id, reviewerId: reviewer?.id ?? null,
-    status: 'queued', reason: null, brief, maxAttempts: task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS, budgetUsd: task.budgetUsd ?? DEFAULT_BUDGET_USD,
+    status: 'queued', reason: null, brief, workflow, maxAttempts: task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS, budgetUsd: task.budgetUsd ?? DEFAULT_BUDGET_USD,
     deliveredPath: null, reported: null, itemId: null, createdAt: at, updatedAt: at,
   }
   insertRun(run)
@@ -163,7 +188,7 @@ export function pump(): void {
   if (!holdSchedulerLock()) return
   for (const run of openRuns()) {
     if (engine.working.has(run.id)) continue
-    if (run.status === 'waiting_child' && childrenOf(run.id).some((c) => !isOver(c.status))) continue
+    if (run.status === 'waiting_child' && stillWaiting(run)) continue
     // Nobody is working on it, so a step still marked running died with the last process.
     for (const step of stepsOf(run.id)) if (step.status === 'running') endStep(step.id, { status: 'interrupted', error: 'will-bot stopped during this step.' })
     if (engine.working.size >= MAX_WORKING || heldBy(run)) continue
@@ -172,6 +197,15 @@ export function pump(): void {
   for (const run of unreportedRuns()) void report(run)
   pumpImprovements()
 }
+
+// True while other employees work and none of them has news for this run.
+function stillWaiting(run: Run): boolean {
+  const children = childrenOf(run.id)
+  const known = new Set(helpIds(stepsOf(run.id)))
+  return children.some((c) => !isOver(c.status)) && children.every((c) => !isOver(c.status) || known.has(c.id))
+}
+
+const helpIds = (steps: readonly Step[]) => steps.flatMap((s) => (s.result?.kind === 'child' && s.result.help.runId ? [s.result.help.runId] : []))
 
 async function work(runId: string): Promise<void> {
   const ctrl = new AbortController()
@@ -209,18 +243,33 @@ async function advance(runId: string, ctrl: AbortController): Promise<boolean> {
   const run = getRun(runId)
   if (!run || isOver(run.status) || run.status === 'waiting_human') return false
   const steps = stepsOf(runId)
-  const action = nextAction(run, steps)
-  switch (action.do) {
+  const actions = nextActions(run, steps)
+  const tasks = actions.filter((a) => a.do === 'task')
+  if (tasks.length) return runTasks(run, steps, tasks)
+  const [action] = actions
+  switch (action?.do) {
     case 'finish':
       finish(run, steps, action.status, action.reason)
       return true
     case 'ask':
-      askHuman(run, steps, action.reason)
+      askHuman(run, steps, action.reason, action.question)
       return true
     case 'check': {
-      const step = startStep(newStep(run, 'check', action.attempt, null))
+      const step = startStep(newStep(run, 'check', action.nodeId, action.attempt, null))
       const text = action.artifact ? readArtifact(action.artifact) : null
       endStep(step.id, { status: 'done', result: { kind: 'evaluation', evaluation: checkDraft(text, run.brief.deliverable, run.brief.rules) } })
+      return true
+    }
+    case 'combine': {
+      const step = startStep(newStep(run, 'combine', action.nodeId, action.attempt, null))
+      const nodes = run.workflow?.nodes ?? {}
+      const parts = action.parts.map((id) => ({ goal: nodes[id]?.type === 'task' ? nodes[id].goal : id, artifact: partOf(steps, id) }))
+      try {
+        const artifact = combineDraft(runId, step.id, run.brief.deliverable, parts)
+        endStep(step.id, { status: 'done', result: { kind: 'draft', artifact, summary: `Joined ${parts.filter((p) => p.artifact).length} of ${parts.length} documents.` } })
+      } catch (e) {
+        endStep(step.id, { status: 'error', error: (e as Error).message })
+      }
       return true
     }
     case 'delegate':
@@ -228,11 +277,13 @@ async function advance(runId: string, ctrl: AbortController): Promise<boolean> {
     case 'draft':
     case 'review':
       return modelStep(run, steps, action, ctrl)
+    default:
+      throw new Error('The workflow has nothing to do next.')
   }
 }
 
-const newStep = (run: Run, node: NodeId, attempt: number, employeeId: BotId | null, model: string | null = null): Omit<Step, 'id' | 'startedAt'> => ({
-  runId: run.id, node, attempt, status: 'running', employeeId, model, context: [], result: null, error: null, sessionId: null,
+const newStep = (run: Run, node: NodeId, nodeId: string | null, attempt: number, employeeId: BotId | null, model: string | null = null): Omit<Step, 'id' | 'startedAt'> => ({
+  runId: run.id, node, nodeId, attempt, status: 'running', employeeId, model, context: [], result: null, error: null, sessionId: null,
   costUsd: 0, tokens: NO_TOKENS, endedAt: null,
 })
 
@@ -259,7 +310,7 @@ async function delegate(run: Run, steps: Step[], { attempt, stepId, request }: E
   }
   if (child) {
     const childSteps = stepsOf(child.id)
-    return recordHelp(run, attempt, child.employeeId, helpFrom(child, childSteps), childSteps)
+    return recordHelp(run, null, attempt, child.employeeId, helpFrom(child, childSteps), childSteps)
   }
   const author = getBot(run.employeeId)
   if (author && (await blocked(run, author.folder))) return false
@@ -281,13 +332,73 @@ async function delegate(run: Run, steps: Step[], { attempt, stepId, request }: E
     if (!(e instanceof TaskError)) throw e
     const now = getRun(run.id)
     if (!now || isOver(now.status)) return false
-    return recordHelp(run, attempt, null, { runId: null, employee: getBot(request.to)?.name ?? request.to, goal: request.goal, status: 'refused', artifact: null, text: e.message }, [])
+    return recordHelp(run, null, attempt, null, refusal(getBot(request.to)?.name ?? request.to, request.goal, e.message), [])
   }
 }
 
+// Moves every task of a workflow that is due, side by side. What came of a task
+// is saved first, because it can change what is due.
+async function runTasks(run: Run, steps: Step[], due: Extract<Action, { do: 'task' }>[]): Promise<boolean> {
+  const under: Run[] = []
+  const fresh: typeof due = []
+  let news = false
+  for (const task of due) {
+    const child = childOf(startOf(run, task.key))
+    if (child && !isOver(child.status)) under.push(child)
+    else if (!child && !task.refused) fresh.push(task)
+    else {
+      const childSteps = child ? stepsOf(child.id) : []
+      const help = child ? helpFrom(child, childSteps) : refusal('will-bot', task.node.goal, task.refused!)
+      news = recordHelp(run, task.nodeId, task.attempt, child?.employeeId ?? null, { ...help, planned: true }, childSteps)
+    }
+  }
+  if (news) return true
+  const author = getBot(run.employeeId)
+  if (!author) {
+    updateRun(run.id, { status: 'failed', reason: 'fatal_error' }, { type: 'error', data: { error: 'The employee was deleted.' } })
+    for (const child of under) cancelRun(child.id)
+    return true
+  }
+  if (fresh.length === 0) {
+    if (run.status !== 'waiting_child') updateRun(run.id, { status: 'waiting_child' }, { type: 'waiting_child', data: { children: under.map((c) => c.id) } })
+    return false
+  }
+  if (await blocked(run, author.folder)) return false
+  // What tasks under way may still spend is already promised to them.
+  const each = (budgetLeft(run, steps) - under.reduce((sum, c) => sum + c.budgetUsd, 0)) / fresh.length
+  await Promise.all(fresh.map((task) => startPart(run, steps, author, task, Math.max(Math.min(each, DEFAULT_BUDGET_USD), 0.01))))
+  return true
+}
+
+const startOf = (run: Run, key: string) => `${run.id}:${key}`
+
+async function startPart(run: Run, steps: readonly Step[], author: Bot, { nodeId, attempt, node, key }: Extract<Action, { do: 'task' }>, budgetUsd: number): Promise<void> {
+  const member = node.employee ? memberOf(node.employee) : author
+  const isGone = () => {
+    const now = getRun(run.id)
+    return !now || isOver(now.status)
+  }
+  try {
+    if (!member) throw new TaskError(`${node.employee} is no longer on the team.`)
+    const files = node.uses.flatMap((id) => partOf(steps, id)?.path ?? [])
+    const context = [`This is one part of a larger task: ${run.brief.goal}`, run.brief.details, node.details, ...userNotes(steps).map((n) => `The user added: ${n}`)]
+    const started = await startTask({
+      requesterId: run.employeeId, employeeId: member.id, goal: node.goal, details: context.filter(Boolean).join('\n\n'), deliverable: node.deliverable, playbook: node.playbook,
+      sources: [...run.brief.sources.map((s) => s.path), ...files], parentRunId: run.id, parentStepId: startOf(run, key), part: true, budgetUsd,
+    })
+    // Cancelled while this was being set up.
+    if (isGone()) cancelRun(started.id)
+  } catch (e) {
+    if (!(e instanceof TaskError)) throw e
+    if (!isGone()) recordHelp(run, nodeId, attempt, null, { ...refusal(member?.name ?? node.employee ?? '', node.goal, e.message), planned: true }, [])
+  }
+}
+
+const refusal = (employee: string, goal: string, text: string): HelpResult => ({ runId: null, planned: false, employee, goal, status: 'refused', artifact: null, text })
+
 // The child's cost counts for the run that asked, so its budget covers both.
-function recordHelp(run: Run, attempt: number, employeeId: BotId | null, help: HelpResult, childSteps: readonly Step[]): boolean {
-  const step = startStep(newStep(run, 'child', attempt, employeeId))
+function recordHelp(run: Run, nodeId: string | null, attempt: number, employeeId: BotId | null, help: HelpResult, childSteps: readonly Step[]): boolean {
+  const step = startStep(newStep(run, 'child', nodeId, attempt, employeeId))
   endStep(step.id, { status: 'done', result: { kind: 'child', help }, costUsd: spent(childSteps), tokens: tokensOf(childSteps) })
   return true
 }
@@ -296,7 +407,7 @@ function helpFrom(child: Run, steps: readonly Step[]): HelpResult {
   const artifact = child.status === 'succeeded' ? latestArtifact(steps) : null
   const error = child.status === 'failed' ? steps.findLast((s) => s.error)?.error : null
   return {
-    runId: child.id, employee: getBot(child.employeeId)?.name ?? 'A deleted employee', goal: child.brief.goal,
+    runId: child.id, planned: false, employee: getBot(child.employeeId)?.name ?? 'A deleted employee', goal: child.brief.goal,
     status: artifact ? 'succeeded' : child.status === 'cancelled' ? 'cancelled' : 'failed',
     artifact, text: [REASON_WORDS[child.reason ?? 'fatal_error'], error && `Last error: ${error}`].filter(Boolean).join(' '),
   }
@@ -323,7 +434,7 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
   if (ctrl.signal.aborted) return false
 
   const model = action.do === 'draft' ? draftModel(worker, run.brief.playbook?.file ?? null) : (worker.model ?? undefined)
-  const step = startStep(newStep(run, action.do, action.attempt, worker.id, model ?? null))
+  const step = startStep(newStep(run, action.do, action.nodeId, action.attempt, worker.id, model ?? null))
   rt.tasks.set(worker.id, run.requesterId)
   publish(worker.id, { type: 'status' })
   let context: ContextPiece[] = []
@@ -343,7 +454,9 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
   } catch (e) {
     out = { result: null, costUsd: 0, tokens: NO_TOKENS, model: null, sessionId: null, error: (e as Error).message, limited: false, overBudget: false }
   } finally {
-    rt.tasks.delete(worker.id)
+    // Parallel tasks can keep one employee busy twice.
+    const busy = [...engine.working.keys()].some((id) => id !== run.id && stepsOf(id).some((s) => s.status === 'running' && s.employeeId === worker.id))
+    if (!busy) rt.tasks.delete(worker.id)
     publish(worker.id, { type: 'status' })
   }
   endStep(step.id, {
@@ -367,8 +480,8 @@ function finish(run: Run, steps: Step[], status: 'succeeded' | 'failed' | 'cance
   note(run.employeeId, `${status === 'succeeded' ? 'Finished' : status === 'failed' ? "Couldn't finish" : 'Stopped'} the task: ${short(run.brief.goal)}`)
 }
 
-function askHuman(run: Run, steps: Step[], reason: Reason): void {
-  const questions = openQuestions(steps)
+function askHuman(run: Run, steps: Step[], reason: Reason, question: string | null): void {
+  const questions = [...(question ? [question] : []), ...openQuestions(steps)]
   const contact = contactFor(run)
   let itemId: string | null = null
   if (contact && getBot(contact)) {
@@ -402,16 +515,17 @@ export function decideRun(id: string, decision: HumanDecision, noteText: string,
   if (decision === 'cancel') return cancelRun(id)
   if (run.status !== 'waiting_human') throw new TaskError('This task is not waiting for an answer.')
   const steps = stepsOf(id)
+  const ask = askOf(run, steps)
   const text = noteText.trim()
   if (decision === 'accept') {
     if (by !== 'user') throw new TaskError('Only the user can accept a draft that did not pass. They do it in the Tasks list in the details panel.')
-    if (!latestArtifact(steps)) throw new TaskError('There is no draft to accept.')
+    if (!latestArtifact(steps) && ask?.final !== false) throw new TaskError('There is no draft to accept.')
   }
   if (decision === 'revise' && !text && run.reason === 'missing_information') throw new TaskError('Answer the questions first.')
   const answered = steps.filter((s) => s.result?.kind === 'human' && s.result.by === 'employee').length
   if (by === 'employee' && answered >= MAX_EMPLOYEE_ANSWERS) throw new TaskError('This task was already answered twice from chat. The user can go on with it in the Tasks list in the details panel.')
   closeItem(run)
-  const step = startStep(newStep(run, 'human', steps.findLast((s) => s.status === 'done')?.attempt ?? 1, null))
+  const step = startStep(newStep(run, 'human', ask?.nodeId ?? null, steps.findLast((s) => s.status === 'done')?.attempt ?? 1, null))
   endStep(step.id, { status: 'done', result: { kind: 'human', decision, note: text, by } })
   pump()
   return getRun(id)!
@@ -452,10 +566,15 @@ export function resultText(run: Run, steps: readonly Step[]): string {
   const questions = openQuestions(steps)
   const problems = (latestEvaluation(steps)?.verdicts ?? []).filter((v) => !v.pass)
   const artifact = latestArtifact(steps)
+  const ask = run.status === 'waiting_human' ? askOf(run, steps) : null
+  const parts = helpOf(steps).flatMap((h) => (h.planned && h.artifact ? [`- ${h.artifact.path}`] : []))
   return [
     `${head}\n\nNeeds you ${times}. ${REASON_WORDS[run.reason ?? 'max_attempts']}`,
+    ...(ask?.question ? [ask.question] : []),
     ...(questions.length ? [questions.map((q) => `- ${q}`).join('\n')] : problems.length ? [problems.map((v) => `- ${v.title}: ${v.findings[0]?.problem ?? v.evidence}`).join('\n')] : []),
     ...(artifact ? [`Last draft: ${artifact.path}`] : []),
+    ...(parts.length ? [`Made so far:\n${parts.join('\n')}`] : []),
+    ...(ask && !ask.final ? ['Only the user can approve this, with Approve in the Tasks list of the details panel. Pass on what they want changed with answer_task.'] : []),
   ].join('\n\n')
 }
 

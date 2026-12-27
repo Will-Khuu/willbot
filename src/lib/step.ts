@@ -140,7 +140,7 @@ function revisionPrompt(file: string, { previous, failures, notes }: Revision): 
 
 function helpPrompt(help: readonly HelpResult[]): string[] {
   return [
-    '# Help you asked for',
+    help.some((h) => h.planned) ? '# Documents made for this task' : '# Help you asked for',
     ...help.map((h) => (h.status === 'succeeded' && h.artifact
       ? `- ${JSON.stringify(h.employee)} made ${h.artifact.name}. It was checked, and it is in the sources above.`
       : `- ${JSON.stringify(h.employee)} did not deliver ${JSON.stringify(h.goal)}: ${h.text} Do not ask for it again and do not make it up. Work without it, and tag what is missing [CONFIRM]. If the task is pointless without it, answer missing_information and say what failed.`)),

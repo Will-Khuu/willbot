@@ -10,6 +10,7 @@ import {
   versionScores, VERDICT_WORDS, type Suggestion, type Trial,
 } from './improve'
 import type { Criterion } from './runs'
+import { hasDraft } from './graph'
 import { getRun, getSuggestion, insertSuggestion, openSuggestions, runsOf, stepsOf, suggestionsOf, updateSuggestion } from './runStore'
 import { entryOf } from './marketplace'
 import { listPlaybooks, readOrEmpty } from './skill'
@@ -33,7 +34,7 @@ const working: Map<string, AbortController> = (g.__willbotImproving ??= new Map(
 const isDone = (s: Suggestion) => s.status !== 'writing' && s.status !== 'testing'
 
 function pastTasks(botId: BotId) {
-  return runsOf(botId, PAST_TASKS).filter((run) => run.employeeId === botId && run.brief.playbook)
+  return runsOf(botId, PAST_TASKS).filter((run) => run.employeeId === botId && run.brief.playbook && hasDraft(run.workflow))
     .map((run) => ({ run, steps: stepsOf(run.id), version: versionOf(run.brief) }))
 }
 

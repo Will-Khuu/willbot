@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { isOver, REASON_WORDS, spent, thousands, tokensOf, tokenWords, type HumanDecision, type RunSummary, type RunTrace, type Step, type Verdict } from '@/lib/runs'
+import { hasDraft } from '@/lib/graph'
+import { askOf } from '@/lib/workflow'
 import type { BotView } from '@/lib/types'
 import { api } from './api'
 import { timeOf } from './look'
@@ -11,7 +13,7 @@ const POLL_MS = 3000
 const STATUS_WORDS: Record<RunSummary['status'], string> = {
   queued: 'Waiting to start', running: 'Working', waiting_child: 'Waiting for another employee', waiting_human: 'Needs you', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled',
 }
-const NODE_WORDS: Record<Step['node'], string> = { draft: 'Draft', check: 'Checks', review: 'Review', child: 'Help for draft', human: 'Answer' }
+const NODE_WORDS: Record<Step['node'], string> = { draft: 'Draft', check: 'Checks', review: 'Review', child: 'Help for draft', combine: 'Joined file', human: 'Answer' }
 const STEP_WORDS: Record<Step['status'], string> = {
   running: 'working', done: 'done', error: 'failed, tried again', interrupted: 'interrupted, started again', deferred: 'waited for the plan limit', cancelled: 'cancelled',
 }
@@ -23,7 +25,7 @@ function outcome(step: Step): string {
   switch (result.kind) {
     case 'draft': return result.artifact ? result.summary : 'said it was done, but left no usable file'
     case 'help': return `asked for help: ${result.request.goal}`
-    case 'child': return result.help.status === 'succeeded' ? `${result.help.employee} made ${result.help.artifact?.name}` : `${result.help.employee} did not deliver: ${result.help.text}`
+    case 'child': return result.help.status === 'succeeded' ? `${result.help.employee} made ${result.help.artifact?.name}. ${result.help.text}` : `${result.help.employee} did not deliver: ${result.help.text}`
     case 'missing': return `needs answers: ${result.questions.join(' ')}`
     case 'invalid_review': return `review rejected: ${result.problems.join(' ')}`
     case 'human': return `${result.by === 'user' ? 'you' : 'from chat'}: ${result.decision}${result.note ? `, "${result.note}"` : ''}`
@@ -64,7 +66,7 @@ function StepLine({ step, tools }: { step: Step; tools: string[] }) {
     <li>
       <span>
         <strong>
-          {NODE_WORDS[step.node]} {step.attempt}
+          {step.node === 'child' && step.nodeId ? `Part "${step.nodeId}"` : `${NODE_WORDS[step.node]} ${step.attempt}`}
         </strong>{' '}
         {outcome(step)}
       </span>
@@ -137,6 +139,7 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
 
   if (!trace) return <p className={error ? 'formError' : 'mutedText'}>{error ?? 'Loading…'}</p>
   const { run, steps, events, draft } = trace
+  const ask = run.status === 'waiting_human' ? askOf(run, steps) : null
 
   const decide = async (decision: HumanDecision) => {
     setError(null)
@@ -166,6 +169,7 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
   return (
     <div className="stack taskTrace">
       {run.reason && <p className="mutedText">{REASON_WORDS[run.reason]}</p>}
+      {ask?.question && <p>{ask.question}</p>}
       {run.deliveredPath && <p className="routineDetail">{run.deliveredPath}</p>}
       <ol className="routineRuns">
         {steps.map((s) => (
@@ -198,7 +202,7 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
           <textarea id={`task-note-${id}`} className="field" rows={3} maxLength={10_000} value={note} onChange={(e) => setNote(e.target.value)} />
         </>
       )}
-      {run.status === 'succeeded' && run.brief.criteria.length > 0 && (
+      {run.status === 'succeeded' && run.brief.criteria.length > 0 && hasDraft(run.workflow) && (
         <button className="linkButton alignStart" disabled={saved} onClick={() => void saveTest()}>
           {saved ? 'Saved under Tests of the employee who did it' : 'Save as a test'}
         </button>
@@ -210,9 +214,9 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
               Send back
             </button>
           )}
-          {run.status === 'waiting_human' && draft && (
+          {ask && (draft || !ask.final) && (
             <button className="secondaryButton" disabled={busy} onClick={() => void decide('accept')}>
-              Accept as is
+              {ask.final ? 'Accept as is' : 'Approve'}
             </button>
           )}
           <button className="secondaryButton" disabled={busy} onClick={() => void decide('cancel')}>

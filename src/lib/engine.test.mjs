@@ -40,6 +40,7 @@ const store = await import('./store.ts')
 const agent = await import('./agent.ts')
 const runStore = await import('./runStore.ts')
 const engine = await import('./engine.ts')
+const { askOf } = await import('./workflow.ts')
 const improver = await import('./improver.ts')
 const { taskTools } = await import('./assignTask.ts')
 const { learningTools } = await import('./learning.ts')
@@ -805,4 +806,115 @@ test('assigning over and over without the user ends, also after a restart', asyn
   assert.match((await assign('chief', { to: writerBot.id })).said, /limit of 6/)
   agent.sendMessage(store.getBot('chief'), 'Go on', [], null)
   assert.match((await assign('chief', { to: writerBot.id })).said, /started by Writer/)
+})
+
+const KIT = JSON.parse(fs.readFileSync(path.join(repo, 'scripts/fixtures/workflow/launch-kit.json'), 'utf8'))
+function giveKit(change = {}) {
+  const skill = path.join(writerBot.folder, '.claude/skills/playbooks')
+  fs.mkdirSync(path.join(skill, 'playbooks'), { recursive: true })
+  fs.mkdirSync(path.join(skill, 'workflows'), { recursive: true })
+  for (const name of ['linkedin-post', 'customer-email']) fs.writeFileSync(path.join(skill, `playbooks/${name}.md`), `# ${name}\n`)
+  fs.writeFileSync(path.join(skill, 'playbooks/launch-kit.md'), '---\nworkflow: launch-kit.json\nsections: Post, Email\n---\n# Launch kit\n')
+  fs.writeFileSync(path.join(skill, 'workflows/launch-kit.json'), JSON.stringify({ ...KIT, nodes: { ...KIT.nodes, ...change } }))
+}
+const isPost = (call) => /LinkedIn post/.test(call.prompt.split('# What to deliver')[0])
+const kitWriter = ({ call, write }) => (write(`## ${isPost(call) ? 'Post' : 'Email'}\n\n${GOOD}\n`), delivered)
+const kit = (over = {}) => task({ playbook: 'launch-kit.md', deliverable: 'kit.md', goal: 'Launch PartFinder', ...over })
+const waitsFor = (id, nodeId) => until(`the run to ask at ${nodeId}`, () => {
+  const run = runStore.getRun(id)
+  return run.status === 'waiting_human' && askOf(run, runStore.stepsOf(id)).nodeId === nodeId && run
+})
+
+test('two branches work at the same time, join once, and wait for approval', async () => {
+  giveKit()
+  let both
+  const met = new Promise((resolve) => (both = resolve))
+  let under = 0
+  // Neither draft ends before the other has begun.
+  writer = async (step) => {
+    if (++under === 2) both()
+    await met
+    return kitWriter(step)
+  }
+  const { id } = await engine.startTask(kit({ requesterId: 'chief' }))
+  await waitsFor(id, 'approve')
+  const children = runStore.childrenOf(id)
+  assert.equal(children.length, 2)
+  assert.deepEqual(children.map((c) => [c.employeeId, c.status, c.workflow]), Array(2).fill([writerBot.id, 'succeeded', null]))
+  assert.ok(children.every((c) => c.budgetUsd <= 2.5))
+  await until('the question in chat', () => chats.some((c) => /good enough to go in one kit[\s\S]*Made so far[\s\S]*Only the user can approve/.test(c)))
+  assert.throws(() => engine.decideRun(id, 'accept', '', 'employee'), /Only the user/)
+  engine.decideRun(id, 'accept', '', 'user')
+  const run = await settled(id)
+  assert.deepEqual([run.status, run.reason], ['succeeded', 'passed'])
+  assert.deepEqual(runStore.stepsOf(id).map((s) => s.nodeId).slice(2), ['approve', 'kit', 'check'])
+  assert.equal(fs.readFileSync(run.deliveredPath, 'utf8'), `## Post\n\n${GOOD}\n\n## Email\n\n${GOOD}\n`)
+  assert.ok(Math.abs(runStore.stepsOf(id).reduce((sum, s) => sum + s.costUsd, 0) - 0.4) < 1e-9)
+})
+
+test('a restart with one branch done finds the other and joins once', async () => {
+  giveKit()
+  let stuck = true
+  writer = (step) => (stuck && isPost(step.call) ? new Promise(() => {}) : kitWriter(step))
+  const { id } = await engine.startTask(kit())
+  await until('one branch to be recorded', () => helpIn(id).length === 1 && runStore.getRun(id).status === 'waiting_child')
+  globalThis.__willbotEngine.working.clear()
+  runStore.closeRunStore()
+  stuck = false
+  engine.pump()
+  await waitsFor(id, 'approve')
+  assert.equal(runStore.childrenOf(id).length, 2)
+  assert.deepEqual(helpIn(id).map((h) => h.status), ['succeeded', 'succeeded'])
+})
+
+test('a part that keeps failing is tried again, then the user decides, and the gap shows in the file', async () => {
+  giveKit()
+  writer = (step) => (isPost(step.call) ? step.end({ subtype: 'error_during_execution', is_error: true, errors: ['The disk is full'] }) : kitWriter(step))
+  const { id } = await engine.startTask(kit())
+  assert.equal((await waitsFor(id, 'gap')).reason, 'part_failed')
+  assert.equal(runStore.childrenOf(id).length, 3)
+  engine.decideRun(id, 'accept', '', 'user')
+  // The kit lacks its Post section, so it doesn't pass by itself.
+  assert.equal((await waitsFor(id, 'fix')).reason, 'max_attempts')
+  engine.decideRun(id, 'accept', '', 'user')
+  const run = await settled(id)
+  assert.equal(run.reason, 'accepted')
+  assert.match(fs.readFileSync(run.deliveredPath, 'utf8'), /^\[CONFIRM: this part is missing: Write a LinkedIn post/)
+})
+
+test('sending the parts back makes them again with what the user said', async () => {
+  giveKit()
+  writer = kitWriter
+  const { id } = await engine.startTask(kit())
+  await waitsFor(id, 'approve')
+  calls = []
+  engine.decideRun(id, 'revise', 'Say it is for JDE 9.2', 'user')
+  await until('both to be made again', () => runStore.childrenOf(id).length === 4)
+  await waitsFor(id, 'approve')
+  const again = calls.filter((c) => c.role === 'draft')
+  assert.equal(again.length, 2)
+  assert.ok(again.every((c) => /The user added: Say it is for JDE 9.2/.test(c.prompt)))
+})
+
+test('cancelling a workflow stops every branch', async () => {
+  giveKit()
+  writer = () => new Promise(() => {})
+  const { id } = await engine.startTask(kit())
+  await until('both branches', () => runStore.childrenOf(id).length === 2)
+  engine.cancelRun(id)
+  assert.deepEqual(runStore.childrenOf(id).map((c) => c.status), ['cancelled', 'cancelled'])
+  await pause(20)
+  assert.equal(runStore.getRun(id).status, 'cancelled')
+  assert.equal(runStore.childrenOf(id).length, 2)
+})
+
+test('a workflow with a mistake is refused before anything starts', async () => {
+  giveKit({ both: { type: 'join', next: 'nowhere' } })
+  await assert.rejects(engine.startTask(kit()), /launch-kit.json can't run. "both" goes to "nowhere"/)
+  giveKit({ email: { ...KIT.nodes.email, employee: 'ams-marketing' } })
+  await assert.rejects(engine.startTask(kit()), /isn't on the team/)
+  giveKit({ email: { ...KIT.nodes.email, playbook: 'gone.md' } })
+  await assert.rejects(engine.startTask(kit()), /needs the playbook gone.md/)
+  assert.equal(calls.length, 0)
+  assert.equal(runStore.runsOf(writerBot.id).length, 0)
 })

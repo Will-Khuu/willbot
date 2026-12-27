@@ -29,6 +29,12 @@ export function parseRules(playbook: string): Rules {
   return { sections, limits }
 }
 
+// workflow: launch.json
+// The file is in the workflows folder beside playbooks. None means the standard one.
+export function workflowFile(playbook: string): string | null {
+  return /^workflow:[ \t]*(.+?)[ \t]*\r?$/m.exec(splitFrontmatter(playbook).head)?.[1] ?? null
+}
+
 // The rules in words, so the writer knows what will be checked.
 export function describeRules({ sections, limits }: Rules): string[] {
   return [

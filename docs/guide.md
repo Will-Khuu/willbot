@@ -192,6 +192,31 @@ hashtags: Post 0-3
 ---
 ```
 
+### Workflows
+
+Every tracked task follows a workflow: which steps there are, and what comes next. The standard one is write, check, review, and revise until it passes or you are needed. A playbook can name its own, for example to have two documents made at the same time and ask you before they go into one file.
+
+Put the workflow in a `workflows` folder beside `playbooks`, and name it at the top of the playbook: `workflow: launch-kit.json`. `scripts/fixtures/workflow/launch-kit.json` is a working example. `start` says where it begins, and `nodes` holds the steps:
+
+| Type | What happens | How it can end |
+|---|---|---|
+| `draft` | The employee writes the file. | `drafted`, `missing`, `unchanged` |
+| `task` | A separate document is made and reviewed as a tracked task of its own. `employee` is a marketplace or employee id. Leave it out to keep the task with the same employee; then `playbook` must be set, or `null` for none. `uses` lists earlier tasks whose files it needs. | `succeeded`, `failed` |
+| `combine` | will-bot joins the files of the tasks in `parts` into one. A missing part is marked `[CONFIRM: …]`. | `drafted` |
+| `check` | will-bot checks the file against the playbook's limits. | `passed`, `failed`, `stuck`, `drafts_used_up` |
+| `review` | The Reviewer judges the file. | `passed`, `failed`, `invalid`, `stuck`, `drafts_used_up` |
+| `human` | You are asked, with the text in `ask`. | `accept`, `revise` |
+| `join` | Waits until every branch is here. | `all_succeeded`, `any_failed` |
+| `end` | The task is over. `status` is `succeeded` or `failed`. | |
+
+`next` is the name of the next step, or a list of arrows. The first arrow whose `when` is true is taken; one without `when` always is. `"to": ["post", "email"]` starts both at once. Only tasks can run side by side, and will-bot works on two at a time.
+
+- **Limits.** `atMost` says how often an arrow may be taken until you step in, or `"drafts"` for the task's own number of drafts.
+- **Failures.** `tries` says how often a step is tried before it counts as failed: 3 for technical errors, 1 for a `task` unless you say otherwise. An arrow with `"when": "error"` says where to go then. Without one the task ends as failed.
+- **Budget.** Tasks that start together share what is left of the budget.
+
+A workflow with a mistake is refused before anything starts, and the message says what to change. That covers a step that doesn't exist, a step with no way to an end, a loop without a limit, branches that don't meet, and success without a check, a review or your OK. A task that a workflow starts follows the standard workflow itself. A task keeps the workflow it started with, also after a restart or an edit.
+
 ## Tests
 
 Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks/` in its working folder, or in its plugin for a marketplace employee. Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.

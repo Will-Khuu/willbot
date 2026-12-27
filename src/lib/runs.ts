@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { WorkflowSchema } from './graph'
 
 // The records of a tracked task: one run, its steps, and what each step left.
 // Pure types, shared by the engine, the store and the UI.
@@ -11,6 +12,7 @@ export type RunStatus = (typeof RUN_STATUSES)[number]
 
 export const REASONS = [
   'passed', 'accepted', 'max_attempts', 'no_improvement', 'missing_information', 'invalid_review', 'budget', 'fatal_error', 'cancelled',
+  'approval', 'part_failed',
 ] as const
 export type Reason = (typeof REASONS)[number]
 
@@ -85,6 +87,8 @@ export type HelpRequest = z.infer<typeof HelpRequestSchema>
 // How that went. refused: will-bot never started it.
 export const HelpResultSchema = z.object({
   runId: z.string().nullable(),
+  // Planned by the workflow, not asked for by a draft.
+  planned: z.boolean().default(false),
   employee: z.string(),
   goal: z.string(),
   status: z.enum(['succeeded', 'failed', 'cancelled', 'refused']),
@@ -106,7 +110,7 @@ export const StepResultSchema = z.discriminatedUnion('kind', [
 ])
 export type StepResult = z.infer<typeof StepResultSchema>
 
-export const NODES = ['draft', 'check', 'review', 'child', 'human'] as const
+export const NODES = ['draft', 'check', 'review', 'child', 'combine', 'human'] as const
 export type NodeId = (typeof NODES)[number]
 
 export const TokensSchema = z.object({ input: z.number(), cacheWrite: z.number(), cacheRead: z.number(), output: z.number() })
@@ -122,6 +126,8 @@ export const StepSchema = z.object({
   id: z.string(),
   runId: z.string(),
   node: z.enum(NODES),
+  // Its name in the workflow. Null for help a draft asked for, and on steps from before workflows had names.
+  nodeId: z.string().nullable().default(null),
   attempt: z.number().int().positive(),
   status: z.enum(STEP_STATUSES),
   employeeId: z.string().nullable(),
@@ -151,6 +157,8 @@ export const RunSchema = z.object({
   status: z.enum(RUN_STATUSES),
   reason: z.enum(REASONS).nullable(),
   brief: BriefSchema,
+  // Fixed at the start like the brief. Null is the standard one: write, check, review, revise.
+  workflow: WorkflowSchema.nullable().default(null),
   maxAttempts: z.number().int().positive(),
   budgetUsd: z.number().positive(),
   // Where the finished file was put for the user.
@@ -200,4 +208,6 @@ export const REASON_WORDS: Record<Reason, string> = {
   budget: 'It reached its budget.',
   fatal_error: 'It kept failing for a technical reason.',
   cancelled: 'It was cancelled.',
+  approval: 'The workflow needs your OK before it goes on.',
+  part_failed: 'A part of the work failed.',
 }

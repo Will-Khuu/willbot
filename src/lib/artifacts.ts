@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { dataPath } from './dataDir'
 import { isInside } from './folders'
+import { DELIVERABLE } from './graph'
 import type { Artifact } from './runs'
 
 // Files a tracked task reads and makes. Each is copied into the run's folder
@@ -10,7 +11,6 @@ import type { Artifact } from './runs'
 
 const MAX_SOURCES = 20
 const MAX_FILE_BYTES = 1024 * 1024
-const DELIVERABLE = /^[a-z0-9][a-z0-9._ -]{0,79}\.(md|txt)$/i
 
 const runDir = (runId: string, ...parts: string[]) => dataPath('runs', runId, ...parts)
 export const workDir = (runId: string) => runDir(runId, 'work')
@@ -77,6 +77,13 @@ export function keepDraft(runId: string, stepId: string, name: string): Artifact
   } catch {
     return null
   }
+}
+
+// Joins finished documents into one file. A missing one is said in the file, so
+// neither the reviewer nor the user can take it for complete.
+export function combineDraft(runId: string, stepId: string, name: string, parts: readonly { goal: string; artifact: Artifact | null }[]): Artifact {
+  const texts = parts.map(({ goal, artifact }) => (artifact ? readArtifact(artifact).trim() : `[CONFIRM: this part is missing: ${goal}]`))
+  return keep(runDir(runId, 'drafts', stepId), name, Buffer.from(`${texts.join('\n\n')}\n`))
 }
 
 export function readArtifact(artifact: Artifact): string {

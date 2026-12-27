@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import { ENTRY_ID } from './catalog'
+import { workflowFile } from './checks'
+import { parseWorkflow } from './graph'
 import { entryIds, readEntry } from './marketplace'
 
 // Strict checks on what ships to everyone. Tests run them, and `npm run
@@ -75,6 +77,34 @@ function checkPlaybooks(dir: string): string[] {
   return problems
 }
 
+function checkWorkflows(root: string, dir: string): string[] {
+  const read = (folder: string, ext: string) => (fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith(ext)) : [])
+  const skill = path.join(dir, 'skills', 'playbooks')
+  const present = read(path.join(skill, 'workflows'), '.json')
+  const named = new Set<string>()
+  const problems: string[] = []
+  for (const playbook of read(path.join(skill, 'playbooks'), '.md')) {
+    const name = workflowFile(fs.readFileSync(path.join(skill, 'playbooks', playbook), 'utf8'))
+    if (name && !present.includes(name)) problems.push(`${playbook} names the workflow ${name}, which does not exist`)
+    if (name) named.add(name)
+  }
+  for (const file of present) {
+    if (!named.has(file)) problems.push(`no playbook names the workflow ${file}`)
+    const parsed = parseWorkflow(fs.readFileSync(path.join(skill, 'workflows', file), 'utf8'))
+    if (!parsed.ok) {
+      problems.push(...parsed.problems.map((p) => `${file}: ${p}`))
+      continue
+    }
+    for (const [id, node] of Object.entries(parsed.workflow.nodes)) {
+      if (node.type !== 'task') continue
+      const member = node.employee ? path.join(root, node.employee) : dir
+      if (node.employee && !entryIds(root).includes(node.employee)) problems.push(`${file}: "${id}" goes to "${node.employee}", who is not in the marketplace`)
+      else if (node.playbook && !fs.existsSync(path.join(member, 'skills', 'playbooks', 'playbooks', node.playbook))) problems.push(`${file}: "${id}" names the playbook ${node.playbook}, which does not exist`)
+    }
+  }
+  return problems
+}
+
 export function checkEntry(root: string, id: string): string[] {
   const dir = path.join(root, id)
   const problems = ENTRY_ID.test(id) ? [] : [`"${id}" is not a valid id`]
@@ -84,5 +114,5 @@ export function checkEntry(root: string, id: string): string[] {
   } catch (e) {
     problems.push(`employee.json: ${(e as Error).message}`)
   }
-  return [...problems, ...checkPlugin(dir, id, ENTRY_FILES), ...checkPlaybooks(dir)]
+  return [...problems, ...checkPlugin(dir, id, ENTRY_FILES), ...checkPlaybooks(dir), ...checkWorkflows(root, dir)]
 }

@@ -1,6 +1,8 @@
 # Willbot V2: agent orchestration plan
 
-**Status, 2026-12-27:** Steps 1 to 6 are built and tried in a test copy of the app. The Windows build is not checked. Steps 7 and 8 wait for William.
+**Status, 2026-12-27:** Steps 1 to 7 are built and tried in a test copy of the app. The Windows build is not checked. Step 8 waits for William.
+
+**Step 7 result:** the write, check, review and revise loop is now data (`STANDARD` in `graph.ts`). Over 40,000 random runs, 372,988 decisions were the same as the old code's. One case was left out because it changed on purpose: when the budget ran out before anything was written, the next try is a first draft, not a revision. A playbook can name its own workflow, and one with a mistake is refused before it starts. In a live run on made-up facts (`scripts/eval-workflow.mjs`) two parts were written side by side, joined once, and went into one file after approval in the app. Both parts used up their three drafts and were accepted by the script, because the facts named no customer problem and no link, which AMS Marketing's checklist asks for. Rerunning numbers for AMS Reporting is not covered: code steps only check limits and join files.
 
 **Step 6 result:** unassigned tasks went to the right employee, or to the user, 52 of 52 times (`scripts/eval-routing.mjs`). Side by side on 12 made-up tasks each, first drafts did no worse than on Step 5: 5 of 12 passed and 536 of 576 points, against 4 of 12 and 530, with 174k and 175k tokens per task (`scripts/eval-context.mjs`). In a live task AMS Marketing asked AMS Reporting for a report and used it (`scripts/eval-help.mjs`), but the report had to be accepted by hand: AMS Reporting's checklist needs a script that reruns the numbers, and a tracked task can't run commands. Until that is settled, tasks for AMS Reporting end with the user.
 

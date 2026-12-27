@@ -1,33 +1,32 @@
+import { arrowsOf, workflowOf, type Arrow, type GraphNode, type When, type Workflow } from './graph'
 import { spent, type Artifact, type Evaluation, type Finding, type HelpRequest, type HelpResult, type Reason, type Run, type Step, type Verdict } from './runs'
 
-// What a tracked task does next. Worked out only from its saved steps, with no
-// I/O and no model, so a restart picks up exactly where the records end.
-//
-//   draft -> check -> review -> pass: finish
-//     ^                 |
-//     +---- revise -----+--- limit reached, stuck or blocked: ask a human
+// What a tracked task does next. Its saved steps are replayed through its
+// workflow, with no I/O and no model, so a restart picks up exactly where the
+// records end.
 //
 // A draft can also end by asking for help: another employee's task runs, and
 // the same draft is tried again with what came of it.
 
-// Tries of one step before a technical failure ends the run. Never counts as a draft.
-export const MAX_TRIES = 3
-
 export type Failure = { title: string; findings: Finding[] }
 export type Revision = { previous: Artifact | null; failures: Failure[]; notes: string[] }
 
+type TaskNode = Extract<GraphNode, { type: 'task' }>
 export type Action =
-  | { do: 'draft'; attempt: number; revision: Revision | null }
-  | { do: 'check'; attempt: number; artifact: Artifact | null }
-  | { do: 'review'; attempt: number; artifact: Artifact; problems: string[] }
+  | { do: 'draft'; nodeId: string; attempt: number; revision: Revision | null }
+  | { do: 'check'; nodeId: string; attempt: number; artifact: Artifact | null }
+  | { do: 'combine'; nodeId: string; attempt: number; parts: string[] }
+  | { do: 'review'; nodeId: string; attempt: number; artifact: Artifact; problems: string[] }
   | { do: 'delegate'; attempt: number; stepId: string; request: HelpRequest }
-  | { do: 'ask'; attempt: number; reason: Reason }
+  // key names this start of the task, so a restart finds it again.
+  | { do: 'task'; nodeId: string; attempt: number; node: TaskNode; key: string; refused: string | null }
+  | { do: 'ask'; nodeId: string; attempt: number; reason: Reason; question: string | null }
   | { do: 'finish'; status: 'succeeded' | 'failed' | 'cancelled'; reason: Reason }
 
-type Plan = Pick<Run, 'maxAttempts' | 'budgetUsd'> & { brief: Pick<Run['brief'], 'criteria'> }
+type Plan = Pick<Run, 'maxAttempts' | 'budgetUsd'> & { workflow?: Workflow | null; brief: Pick<Run['brief'], 'criteria'> }
 
 function artifactOf(steps: readonly Step[], attempt: number): Artifact | null {
-  const draft = steps.findLast((s) => s.node === 'draft' && s.attempt === attempt && s.result?.kind === 'draft')
+  const draft = steps.findLast((s) => s.attempt === attempt && s.result?.kind === 'draft')
   return draft?.result?.kind === 'draft' ? draft.result.artifact : null
 }
 
@@ -71,81 +70,224 @@ function humanNotes(steps: readonly Step[]): string[] {
   return steps.flatMap((s) => (s.result?.kind === 'human' && s.result.note ? [s.result.note] : []))
 }
 
-function draftAgain(steps: readonly Step[], last: number): Action {
+function revisionOf(steps: readonly Step[], last: number): Revision {
   const evaluation = evaluationOf(steps, last)
   return {
-    do: 'draft',
-    attempt: last + 1,
-    revision: {
-      previous: artifactOf(steps, last),
-      failures: evaluation ? failing(evaluation).map(({ title, findings }) => ({ title, findings })) : [],
-      notes: humanNotes(steps),
-    },
+    previous: artifactOf(steps, last),
+    failures: evaluation ? failing(evaluation).map(({ title, findings }) => ({ title, findings })) : [],
+    notes: humanNotes(steps),
   }
 }
 
-// Going back to a draft that stopped to ask for help uses up no attempt.
-function draftSame(steps: readonly Step[], attempt: number): Action {
-  return attempt === 1 ? { do: 'draft', attempt, revision: null } : draftAgain(steps, attempt - 1)
+// What an outcome tells the user when it leads to them or to the end.
+function reasonOf(when: When | undefined, { result }: Step): Reason | null {
+  if (when === 'unchanged' || when === 'stuck') return 'no_improvement'
+  switch (result?.kind) {
+    case 'missing': return 'missing_information'
+    case 'invalid_review': return 'invalid_review'
+    case 'evaluation': return result.evaluation.pass ? null : 'max_attempts'
+    case 'child': return result.help.status === 'succeeded' ? null : 'part_failed'
+    case 'human': return result.decision === 'accept' ? 'accepted' : null
+    default: return null
+  }
 }
 
-export function nextAction(run: Plan, all: readonly Step[]): Action {
-  const steps = all.filter((s) => s.status === 'done')
-  const last = steps.at(-1)
+// One place the run is at. ok: the last task on the way here worked.
+type Token = { node: string; ok: boolean; reason: Reason | null }
+type State = { at: Token[]; ended: Extract<Action, { do: 'finish' }> | null }
 
-  // Tries that broke since the last step that finished.
-  const broken = all.slice(last ? all.lastIndexOf(last) + 1 : 0).filter((s) => s.status === 'error' || s.status === 'interrupted')
-  if (broken.length >= MAX_TRIES) return { do: 'finish', status: 'failed', reason: 'fatal_error' }
-
-  const asked = steps.filter((s) => s.result?.kind === 'human' && s.result.decision === 'revise').length
-  const attempt = last?.attempt ?? 1
-  // Money is checked before every step a model runs, and the user can add more by asking for a revision.
-  const overBudget = spent(all) >= run.budgetUsd * (1 + asked)
-  const paid = (action: Action): Action => (overBudget ? { do: 'ask', attempt, reason: 'budget' } : action)
-
-  if (!last?.result) return paid({ do: 'draft', attempt: 1, revision: null })
-  const { result } = last
-
+function holds(when: When, run: Plan, steps: readonly Step[], step: Step, sinceHuman: number): boolean {
+  const { result } = step
+  if (!result) return false
   switch (result.kind) {
-    case 'help':
-      return paid({ do: 'delegate', attempt, stepId: last.id, request: result.request })
-    case 'child':
-      return paid(draftSame(steps, attempt))
-    case 'missing':
-      return { do: 'ask', attempt, reason: 'missing_information' }
     case 'draft': {
-      const before = artifactOf(steps, attempt - 1)
+      if (when === 'drafted') return true
+      const before = artifactOf(steps, step.attempt - 1)
       // A person's note may need no change to the file, so only the reviewer's loop stops here.
-      const unchanged = before !== null && result.artifact?.sha256 === before.sha256
       const byHuman = steps.slice(0, -1).findLast((s) => s.result?.kind !== 'help' && s.result?.kind !== 'child')?.node === 'human'
-      if (unchanged && !byHuman) return { do: 'ask', attempt, reason: 'no_improvement' }
-      return { do: 'check', attempt, artifact: result.artifact }
-    }
-    case 'invalid_review': {
-      const artifact = artifactOf(steps, attempt)
-      const invalid = steps.filter((s) => s.attempt === attempt && s.result?.kind === 'invalid_review').length
-      if (invalid >= 2 || !artifact) return { do: 'ask', attempt, reason: 'invalid_review' }
-      return paid({ do: 'review', attempt, artifact, problems: result.problems })
+      return when === 'unchanged' && before !== null && result.artifact?.sha256 === before.sha256 && !byHuman
     }
     case 'evaluation': {
-      const artifact = artifactOf(steps, attempt)
-      if (result.evaluation.pass && artifact) {
-        const reviewed = last.node === 'review' || run.brief.criteria.length === 0
-        return reviewed
-          ? { do: 'finish', status: 'succeeded', reason: 'passed' }
-          : paid({ do: 'review', attempt, artifact, problems: [] })
-      }
-      const sinceHuman = attempt - (steps.findLast((s) => s.node === 'human')?.attempt ?? 0)
-      if (sinceHuman >= run.maxAttempts) return { do: 'ask', attempt, reason: 'max_attempts' }
-      const before = sinceHuman > 1 ? evaluationOf(steps, attempt - 1) : null
-      if (before && isStuck(before, result.evaluation)) return { do: 'ask', attempt, reason: 'no_improvement' }
-      return paid(draftAgain(steps, attempt))
+      const passed = result.evaluation.pass && artifactOf(steps, step.attempt) !== null
+      if (when === 'passed') return passed
+      if (when === 'unreviewed') return passed && run.brief.criteria.length === 0
+      if (passed) return false
+      if (when === 'drafts_used_up') return sinceHuman >= run.maxAttempts
+      const before = sinceHuman > 1 ? evaluationOf(steps, step.attempt - 1) : null
+      return when === 'failed' || (when === 'stuck' && before !== null && isStuck(before, result.evaluation))
     }
-    case 'human':
-      if (result.decision === 'cancel') return { do: 'finish', status: 'cancelled', reason: 'cancelled' }
-      if (result.decision === 'accept') return { do: 'finish', status: 'succeeded', reason: 'accepted' }
-      return paid(draftAgain(steps, attempt))
+    case 'missing': return when === 'missing'
+    case 'invalid_review': return when === 'invalid'
+    case 'human': return when === result.decision
+    case 'child': return when === (result.help.status === 'succeeded' ? 'succeeded' : 'failed')
+    case 'help': return false
   }
+}
+
+const isDone = (s: Step) => s.status === 'done'
+const isBroken = (s: Step) => s.status === 'error' || s.status === 'interrupted'
+
+// Tries of one step before a technical failure ends the run. Never counts as a draft.
+const MAX_TRIES = 3
+
+function replay(run: Plan, graph: Workflow, all: readonly Step[]): State {
+  const state: State = { at: [], ended: null }
+  // How often each limited arrow was taken since the user last stepped in.
+  const taken = new Map<Arrow, number>()
+  // Broken steps, and failed tasks, since the node last got somewhere.
+  const failures = new Map<string, number>()
+  let attempt = 1
+  let humanAt = 0
+
+  const end = (status: 'succeeded' | 'failed' | 'cancelled', reason: Reason) => (state.ended = { do: 'finish', status, reason })
+  const enter = (to: readonly string[], ok: boolean, reason: Reason | null) => {
+    for (const name of to) {
+      const node = graph.nodes[name]!
+      if (node.type === 'end') end(node.status, reason ?? (node.status === 'succeeded' ? 'passed' : 'part_failed'))
+      else state.at.push({ node: name, ok, reason })
+    }
+    // Once every branch is at the join it goes on, one time.
+    const join = state.at[0]?.node
+    if (!join || graph.nodes[join]!.type !== 'join' || state.at.some((t) => t.node !== join)) return
+    const good = state.at.every((t) => t.ok)
+    state.at = []
+    leave(join, good, () => (good ? null : 'part_failed'), (when) => when === (good ? 'all_succeeded' : 'any_failed'))
+  }
+  const leave = (name: string, ok: boolean, reason: (when: When | undefined) => Reason | null, is: (when: When) => boolean) => {
+    const arrows = arrowsOf(graph.nodes[name]!)
+    const arrow = arrows.find((a) => (a.when === undefined || is(a.when))
+      && (a.atMost === undefined || (a.atMost === 'drafts' ? attempt - humanAt < run.maxAttempts : (taken.get(a) ?? 0) < a.atMost)))
+    if (!arrow) return end('failed', 'fatal_error')
+    if (!arrow.to.includes(name)) for (const a of arrows) if (a.to.includes(name)) taken.delete(a)
+    taken.set(arrow, (taken.get(arrow) ?? 0) + 1)
+    enter(arrow.to, ok, reason(arrow.when))
+  }
+  // True when the node may be tried again.
+  const again = (name: string, tries: number) => {
+    const n = (failures.get(name) ?? 0) + 1
+    failures.set(name, n)
+    return n < tries
+  }
+  const gone = (name: string) => {
+    failures.delete(name)
+    state.at = state.at.filter((t) => t.node !== name)
+  }
+
+  enter(graph.start, true, null)
+  const steps: Step[] = []
+  for (const step of all) {
+    if (state.ended) break
+    // Help belongs to the draft that asked for it. Older records have no names, and the standard nodes are named after what they do.
+    const name = step.nodeId ?? (step.node === 'child' ? state.at[0]!.node : step.node)
+    const node = graph.nodes[name]!
+    if (step.status === 'error' || step.status === 'interrupted') {
+      if (again(name, 'tries' in node && node.type !== 'task' ? node.tries : MAX_TRIES)) continue
+      gone(name)
+      const out = arrowsOf(node).find((a) => a.when === 'error')
+      if (out) enter(out.to, false, 'fatal_error')
+      else end('failed', 'fatal_error')
+      continue
+    }
+    const { result } = step
+    if (step.status !== 'done' || !result) continue
+    steps.push(step)
+    attempt = step.attempt
+    if (isHelp(step)) {
+      failures.delete(name)
+      continue
+    }
+    if (result.kind === 'human') {
+      if (result.decision === 'cancel') {
+        end('cancelled', 'cancelled')
+        continue
+      }
+      state.at = []
+      taken.clear()
+      failures.clear()
+      humanAt = step.attempt
+    }
+    const ok = result.kind !== 'child' || result.help.status === 'succeeded'
+    // Starting it again is for a failure. A cancelled or refused task would only end the same way.
+    if (node.type === 'task' && result.kind === 'child' && result.help.status === 'failed' && again(name, node.tries)) continue
+    gone(name)
+    leave(name, ok, (when) => reasonOf(when, step), (when) => holds(when, run, steps, step, attempt - humanAt))
+  }
+  return state
+}
+
+// A draft that asked for help, or what came of it: the draft itself is still to be written.
+const isHelp = (s: Step) => s.result?.kind === 'help' || (s.result?.kind === 'child' && s.nodeId === null)
+
+function nextAttempt(steps: readonly Step[]): number {
+  const last = steps.at(-1)
+  if (!last) return 1
+  // Going back to a draft that stopped to ask for help uses up no attempt, and neither does work before the first one.
+  const began = steps.some((s) => s.result?.kind === 'draft' || s.result?.kind === 'missing' || s.result?.kind === 'help')
+  return isHelp(last) || !began ? last.attempt : last.attempt + 1
+}
+
+function revisionFor(steps: readonly Step[], attempt: number): Revision | null {
+  if (attempt > 1) return revisionOf(steps, attempt - 1)
+  const notes = humanNotes(steps)
+  return notes.length ? { previous: null, failures: [], notes } : null
+}
+
+// Everything that can go on now: one thing, or one per branch.
+export function nextActions(run: Plan, all: readonly Step[]): Action[] {
+  const graph = workflowOf(run)
+  const { at, ended } = replay(run, graph, all)
+  if (ended) return [ended]
+  const steps = all.filter((s) => s.status === 'done')
+  const last = steps.at(-1)
+  const attempt = last?.attempt ?? 1
+  const asked = steps.filter((s) => s.result?.kind === 'human' && s.result.decision === 'revise').length
+  // Money is checked before every step a model runs, and the user can add more by asking for a revision.
+  const overBudget = spent(all) >= run.budgetUsd * (1 + asked)
+  const paid = (action: Action): Action => {
+    if (!overBudget) return action
+    const nodeId = Object.keys(graph.nodes).find((n) => acceptEnds(graph, n))
+    return nodeId ? { do: 'ask', nodeId, attempt, reason: 'budget', question: null } : { do: 'finish', status: 'failed', reason: 'budget' }
+  }
+  return at.flatMap(({ node: nodeId, reason }): Action[] => {
+    const node = graph.nodes[nodeId]!
+    switch (node.type) {
+      case 'draft': {
+        if (last?.result?.kind === 'help') return [paid({ do: 'delegate', attempt, stepId: last.id, request: last.result.request })]
+        const n = nextAttempt(steps)
+        return [paid({ do: 'draft', nodeId, attempt: n, revision: revisionFor(steps, n) })]
+      }
+      case 'combine': return [{ do: 'combine', nodeId, attempt: nextAttempt(steps), parts: node.parts }]
+      case 'check': return [{ do: 'check', nodeId, attempt, artifact: artifactOf(steps, attempt) }]
+      case 'review': {
+        const artifact = artifactOf(steps, attempt)
+        // The user sent it here before anything was written.
+        if (!artifact) return [{ do: 'finish', status: 'failed', reason: 'fatal_error' }]
+        return [paid({ do: 'review', nodeId, attempt, artifact, problems: last?.result?.kind === 'invalid_review' ? last.result.problems : [] })]
+      }
+      case 'task': {
+        const go = steps.filter((s) => s.nodeId === nodeId).length
+        // A branch can't stop to ask while others work, so without money it counts as failed.
+        return [{ do: 'task', nodeId, attempt, node, key: `${nodeId}#${go}`, refused: overBudget ? 'The task had reached its budget.' : null }]
+      }
+      case 'human': return [{ do: 'ask', nodeId, attempt, reason: reason ?? 'approval', question: node.ask ?? null }]
+      // A join waits, and a run that reached an end has no node left.
+      case 'join':
+      case 'end': return []
+    }
+  })
+}
+
+// True for a person who decides on the finished work, not on whether to go on.
+function acceptEnds(graph: Workflow, nodeId: string): boolean {
+  const node = graph.nodes[nodeId]!
+  const arrow = node.type === 'human' ? node.next.find((a) => a.when === undefined || a.when === 'accept') : undefined
+  return arrow !== undefined && graph.nodes[arrow.to[0]!]!.type === 'end'
+}
+
+// What the user is asked, for a run that waits for them.
+export function askOf(run: Plan, steps: readonly Step[]): { nodeId: string; question: string | null; final: boolean } | null {
+  const [action] = nextActions(run, steps)
+  return action?.do === 'ask' ? { nodeId: action.nodeId, question: action.question, final: acceptEnds(workflowOf(run), action.nodeId) } : null
 }
 
 // The last draft that left a file, which is what the user gets or decides on.
@@ -164,8 +306,15 @@ export function openQuestions(steps: readonly Step[]): string[] {
   return last?.result?.kind === 'missing' ? last.result.questions : []
 }
 
+// The last finished file of one of the workflow's tasks.
+export function partOf(steps: readonly Step[], nodeId: string): Artifact | null {
+  const step = steps.findLast((s) => s.nodeId === nodeId && s.result?.kind === 'child')
+  return step?.result?.kind === 'child' ? step.result.help.artifact : null
+}
+
 export function helpOf(steps: readonly Step[]): HelpResult[] {
-  return steps.flatMap((s) => (s.result?.kind === 'child' ? [s.result.help] : []))
+  // A task the workflow did again replaces what it made before.
+  return steps.flatMap((s, i) => (s.result?.kind === 'child' && !(s.nodeId && steps.slice(i + 1).some((x) => x.nodeId === s.nodeId)) ? [s.result.help] : []))
 }
 
 // The sources, plus the files other employees made for this task. Each was
@@ -187,9 +336,11 @@ export const MAX_HELP = 2
 // Why an employee may not be given a task. chain is everyone already working on
 // it, from whoever first assigned it down to whoever is assigning now.
 export const MAX_DEPTH = 3
-export function refuseDelegation(chain: readonly string[], target: string): string | null {
-  if (chain.at(-1) === target) return "An employee can't assign a task to itself."
-  if (chain.includes(target)) return 'That employee is already waiting on this task, so it would go in a circle.'
+// own: a workflow may hand a part to the employee who runs it.
+export function refuseDelegation(chain: readonly string[], target: string, own = false): string | null {
+  const self = chain.at(-1) === target
+  if (self && !own) return "An employee can't assign a task to itself."
+  if (!self && chain.includes(target)) return 'That employee is already waiting on this task, so it would go in a circle.'
   if (chain.length > MAX_DEPTH) return `A task can be passed on at most ${MAX_DEPTH} times.`
   return null
 }

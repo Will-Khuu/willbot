@@ -14,8 +14,9 @@ const hooks = registerHooks({
     return nextResolve(local ? `${specifier}.ts` : specifier, context)
   },
 })
-const { nextAction, refuseDelegation } = await import('./workflow.ts')
+const { nextActions, refuseDelegation } = await import('./workflow.ts')
 const { checkDraft, count, describeRules, parseCriteria, parseRules, sectionOf } = await import('./checks.ts')
+const nextAction = (...args) => nextActions(...args)[0]
 const { quoted, readReview } = await import('./judge.ts')
 const { stepDenies } = await import('./step.ts')
 hooks.deregister()
@@ -79,6 +80,9 @@ test('who may pass a task on', () => {
   assert.match(refuseDelegation(['chief'], 'chief'), /itself/)
   assert.match(refuseDelegation(['chief', 'writer'], 'chief'), /circle/)
   assert.match(refuseDelegation(['a', 'b', 'c', 'd'], 'e'), /at most/)
+  // A workflow may keep a part with whoever runs it, but not give it to someone who waits.
+  assert.equal(refuseDelegation(['chief', 'writer'], 'writer', true), null)
+  assert.match(refuseDelegation(['chief', 'writer'], 'chief', true), /circle/)
 })
 
 const post = (words, extra = '') => `# LinkedIn post\n\n## Post\n\n${Array(words).fill('word').join(' ')} ${extra}\n\n## Image\n\nA photo.\n`

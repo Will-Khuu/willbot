@@ -1,7 +1,8 @@
 import os from 'node:os'
 import path from 'node:path'
 import { sha256 } from './artifacts'
-import { DEFAULT_CRITERIA, NO_RULES, parseCriteria, parseRules, splitFrontmatter } from './checks'
+import { DEFAULT_CRITERIA, NO_RULES, parseCriteria, parseRules, splitFrontmatter, workflowFile } from './checks'
+import { parseWorkflow, type Workflow } from './graph'
 import { loadRoleTables, resolvePlaybook } from './router'
 import type { Brief } from './runs'
 import { playbooksForRouter, readOrEmpty, skillDir } from './skill'
@@ -22,6 +23,17 @@ export function standardsFor(bot: Bot, playbook: string | null, text = playbook 
     reviewGuide: verify.guide,
     criteria: verify.criteria.length ? verify.criteria : DEFAULT_CRITERIA,
   }
+}
+
+// The workflow a playbook names, checked. Throws an Error the assigning employee can read.
+export function workflowFor(bot: Bot, playbook: string | null): Workflow | null {
+  const name = playbook && workflowFile(readOrEmpty(playbookFile(bot, playbook)))
+  if (!name) return null
+  const json = /^[\w-]+\.json$/.test(name) ? readOrEmpty(`${skillDir(bot)}/workflows/${name}`) : ''
+  if (!json) throw new Error(`The playbook ${playbook} names the workflow ${JSON.stringify(name)}, but there is no such file in ${skillDir(bot)}/workflows.`)
+  const parsed = parseWorkflow(json)
+  if (!parsed.ok) throw new Error(`The workflow ${name} can't run. ${parsed.problems.join(' ')}`)
+  return parsed.workflow
 }
 
 // Changes when the playbook's text or limits do, so results are never mixed between versions.

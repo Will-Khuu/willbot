@@ -39,7 +39,7 @@ export async function tryTask(author: Bot, reviewer: Bot, past: Run, pastSteps: 
   const result = (over: Partial<TrialResult>): TrialResult => ({ evaluation: null, draft: '', asked: [], costUsd, tokens, error: null, limited: false, ...over })
   const broke = (step: StepDone, draft = '') => result({ draft, error: step.error ?? 'It gave no usable answer.', limited: step.limited })
   try {
-    const drafted = await runDraft(writing, randomUUID(), author, draftModel(author, file), { do: 'draft', attempt: 1, revision: null }, watch())
+    const drafted = await runDraft(writing, randomUUID(), author, draftModel(author, file), { do: 'draft', nodeId: 'draft', attempt: 1, revision: null }, watch())
     costUsd += drafted.costUsd
     tokens = addTokens(tokens, drafted.tokens)
     if (drafted.result?.kind === 'missing') return result({ asked: drafted.result.questions })
@@ -52,7 +52,7 @@ export async function tryTask(author: Bot, reviewer: Bot, past: Run, pastSteps: 
     let problems: string[] = []
     // A review that breaks its rules gets one more go, as in a real task.
     for (let go = 0; go < 2; go++) {
-      const reviewed = await runReview(run, reviewer, author, notes, { do: 'review', attempt: 1, artifact, problems }, watch())
+      const reviewed = await runReview(run, reviewer, author, notes, { do: 'review', nodeId: 'review', attempt: 1, artifact, problems }, watch())
       costUsd += reviewed.costUsd
       tokens = addTokens(tokens, reviewed.tokens)
       if (reviewed.result?.kind === 'evaluation') return result({ evaluation: reviewed.result.evaluation, draft })
