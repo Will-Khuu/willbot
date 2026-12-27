@@ -597,6 +597,7 @@ const hooks = registerHooks({
 })
 process.chdir(dataRoot)
 let store, scheduler, runtime, initialSession, routineTools, needsPrecheckApproval, realRunPrecheck
+let closeRunStore
 try {
   store = await import('./store.ts')
   store.markMigrated('hr', new Date())
@@ -615,12 +616,15 @@ try {
   routineTools = tools.routineTools
   needsPrecheckApproval = tools.needsPrecheckApproval
   realRunPrecheck = (await import('./precheck.ts')).runPrecheck
+  closeRunStore = (await import('./runStore.ts')).closeRunStore
 } finally {
   process.chdir(originalCwd)
   hooks.deregister()
 }
 after(() => {
   delete globalThis.__willbotRoutineHistoryTest
+  // Windows can't delete a folder while the database in it is open.
+  closeRunStore()
   fs.rmSync(dataRoot, { recursive: true, force: true })
 })
 

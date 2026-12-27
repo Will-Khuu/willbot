@@ -15,8 +15,14 @@ fs.writeFileSync(drafterFile, JSON.stringify(drafter))
 const store = await loadLib('store.ts', tmp)
 const { hireFromCatalog } = await loadLib('hire.ts', tmp)
 const { teamHealth } = await loadLib('healthData.ts', tmp)
-after(() => fs.rmSync(tmp, { recursive: true, force: true }))
-beforeEach(() => fs.rmSync(path.join(tmp, 'data'), { recursive: true, force: true }))
+const { closeRunStore, suggestionsOf } = await loadLib('runStore.ts', tmp)
+// Windows can't delete a folder while the database in it is open.
+const clear = (dir) => {
+  closeRunStore()
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+after(() => clear(tmp))
+beforeEach(() => clear(path.join(tmp, 'data')))
 
 const noProbe = () => assert.fail('no account is needed, so Claude Code must not start')
 const caps = (connectors) => async () => ({ plugins: [], skills: [], connectors, models: {} })
@@ -35,9 +41,13 @@ test('it finds a problem in the files and changes none of them', async () => {
   store.listBots()
   store.updateBot('research', { folder: path.join(tmp, 'gone') })
   store.upsertChatItem('research', { kind: 'user', id: 'u', text: 'hi', at: new Date().toISOString() })
+  // The app has its task records from the start. Closed, they are one plain file.
+  suggestionsOf('research')
+  closeRunStore()
   const before = files(path.join(tmp, 'data'))
   const { findings } = await teamHealth(new Date(), noProbe)
   assert.deepEqual(findings.map((f) => [f.id, f.kind]), [['research', 'folder']])
+  closeRunStore()
   assert.deepEqual(files(path.join(tmp, 'data')), before)
 })
 

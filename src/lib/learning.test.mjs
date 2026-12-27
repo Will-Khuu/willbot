@@ -17,9 +17,14 @@ const hooks = registerHooks({
 process.chdir(tmp)
 const store = await import('./store.ts')
 const learning = await import('./learning.ts')
+const { closeRunStore } = await import('./runStore.ts')
 process.chdir(originalCwd)
 after(() => hooks.deregister())
-after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+after(() => {
+  // Windows can't delete a folder while the database in it is open.
+  closeRunStore()
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
 
 function steveWithPlaybooks() {
   const bot = store.createBot('Steve', 'Tracks applications.')
