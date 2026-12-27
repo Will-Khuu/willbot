@@ -283,6 +283,13 @@ export function viewBot(
   return { ...bot, status, statusLine, delegatedBy: delegator, ...chat }
 }
 
+// What an employee's own chat is doing, apart from any tracked task.
+export function chatState(botId: BotId): 'idle' | 'working' | 'asking' {
+  if ([...rt.decisions.values()].some((d) => d.botId === botId || d.ownerId === botId)) return 'asking'
+  const live = rt.sessions.get(botId)
+  return (live && isWorking(live.state)) || rt.sending.get(botId)?.size ? 'working' : 'idle'
+}
+
 export function currentUsage(): Usage | null {
   if (rt.usage === undefined) rt.usage = readUsage()
   return rt.usage

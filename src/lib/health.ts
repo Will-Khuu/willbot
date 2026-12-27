@@ -83,20 +83,29 @@ const within = (iso: string, now: Date, ms: number) => now.getTime() - Date.pars
 
 type ErrorItem = Extract<ChatItem, { kind: 'error' }>
 // followUp: started by an automatic follow-up on a tracked item, not a routine.
-type Stretch = { runs: ReadonlySet<string>; followUp: boolean; errors: ErrorItem[]; failed: boolean }
-const runKey = (routineId: string, at: string) => `${routineId} ${at}`
+// replied: the last thing in it is an answer. open: nothing has ended it yet.
+export type Stretch = {
+  runs: ReadonlySet<string>; followUp: boolean; errors: ErrorItem[]; failed: boolean; replied: boolean
+  from: string; until: string | null; open: boolean
+}
+export const runKey = (routineId: string, at: string) => `${routineId} ${at}`
 
 // What followed each routine message. Routines sent in one burst share what
 // follows, so all of them failed only when that ends in an error.
 export function routineStretches(chat: readonly ChatItem[]): Stretch[] {
   const stretches: Stretch[] = []
-  let current: { runs: Set<string>; followUp: boolean; errors: Stretch['errors']; failed: boolean } | null = null
+  let current: (Stretch & { runs: Set<string> }) | null = null
+  const close = (at: string) => {
+    if (current) Object.assign(current, { until: at, open: false })
+    current = null
+  }
   let answered = false
   let ownMessages = 0
   for (const item of chat) {
     if (item.kind === 'routine') {
       if (!current || answered) {
-        current = { runs: new Set(), followUp: false, errors: [], failed: false }
+        close(item.at)
+        current = { runs: new Set(), followUp: false, errors: [], failed: false, replied: false, from: item.at, until: null, open: true }
         stretches.push(current)
         answered = false
         ownMessages = 0
@@ -107,15 +116,18 @@ export function routineStretches(chat: readonly ChatItem[]): Stretch[] {
     } else if (item.kind === 'user') {
       // Each routine item is followed by its own message; any other ends the stretch.
       if (ownMessages > 0) ownMessages--
-      else current = null
+      else close(item.at)
     } else if (current && item.kind === 'error') {
       current.errors.push(item)
       current.failed = true
+      current.replied = false
       answered = true
     } else if (current && item.kind === 'assistant') {
       current.failed = false
+      current.replied = true
       answered = true
     } else if (current && item.kind === 'activity') {
+      current.replied = false
       answered = true
     }
   }

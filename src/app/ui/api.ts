@@ -4,6 +4,8 @@ import type { EvalTestInput } from '@/lib/evals'
 import type { ImprovementsState } from '@/lib/improver'
 import type { Answers, Bot, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model, PastChat } from '@/lib/types'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
+import type { RoutineResult } from '@/lib/routineResults'
+import type { Problem } from '@/lib/trace'
 import type { HumanDecision, RunTrace, RunSummary } from '@/lib/runs'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
@@ -31,6 +33,8 @@ async function errorText(res: Response): Promise<string> {
 // versions are newest first.
 export type HandbookState = { current: Handbook; versions: HandbookVersion[] }
 
+// draft is the last one; problems are what the task did that its workflow did not call for.
+export type TraceView = RunTrace & { draft: string | null; problems: Problem[] }
 // runs are newest first; playbooks are the file names in the employee's playbooks skill.
 export type EvalsState = EvalFile & { running: boolean; playbooks: string[] }
 
@@ -107,7 +111,7 @@ export const api = {
   deleteEvalTest: (botId: string, testId: string) =>
     call<EvalFile>(`/api/evals/${botId}?testId=${encodeURIComponent(testId)}`, { method: 'DELETE' }),
   runs: (botId: string) => call<RunSummary[]>(`/api/runs?botId=${encodeURIComponent(botId)}`),
-  run: (id: string) => call<RunTrace & { draft: string | null }>(`/api/runs/${id}`),
+  run: (id: string) => call<TraceView>(`/api/runs/${id}`),
   decideRun: (id: string, decision: HumanDecision, note: string) =>
     call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { decision, note } }),
   saveTaskTest: (botId: string, runId: string) => call<EvalFile>(`/api/evals/${botId}`, { method: 'POST', json: { runId } }),
@@ -130,7 +134,7 @@ export function attachmentUrl(botId: string, path: string): string {
 }
 
 export type RoutineInput = { name: string; prompt: string; schedule: Schedule; precheck: Precheck | null }
-export type RoutineWithRuns = Routine & { runs: RoutineRun[] }
+export type RoutineWithRuns = Routine & { runs: (RoutineRun & { result: RoutineResult | null })[] }
 
 export function localError(text: string): ChatItem {
   return { kind: 'error', id: `local-${Date.now()}`, text, at: new Date().toISOString() }

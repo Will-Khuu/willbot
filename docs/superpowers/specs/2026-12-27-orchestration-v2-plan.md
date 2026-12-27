@@ -1,6 +1,8 @@
 # Willbot V2: agent orchestration plan
 
-**Status, 2026-12-27:** Steps 1 to 7 are built and tried in a test copy of the app. The Windows build is not checked. Step 8 waits for William.
+**Status, 2026-12-27:** All 8 steps are built and tried in a test copy of the app. The Windows build is not checked.
+
+**Step 8 result:** a task shows everything passed on below it, with times, tokens and what ran side by side. When it ends, code compares its records with its workflow (`trace.ts`). The tests plant wrong employees, wrong steps and wrong endings, and it catches each one. It raised nothing on 55 earlier live tasks. A routine shows how its last run went, including the tracked tasks it gave out. In a live run it went from working, to its task under way, to finished.
 
 **Step 7 result:** the write, check, review and revise loop is now data (`STANDARD` in `graph.ts`). Over 40,000 random runs, 372,988 decisions were the same as the old code's. One case was left out because it changed on purpose: when the budget ran out before anything was written, the next try is a first draft, not a revision. A playbook can name its own workflow, and one with a mistake is refused before it starts. In a live run on made-up facts (`scripts/eval-workflow.mjs`) two parts were written side by side, joined once, and went into one file after approval in the app. Both parts used up their three drafts and were accepted by the script, because the facts named no customer problem and no link, which AMS Marketing's checklist asks for. Rerunning numbers for AMS Reporting is not covered: code steps only check limits and join files.
 

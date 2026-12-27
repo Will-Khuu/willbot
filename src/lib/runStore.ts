@@ -112,6 +112,7 @@ export function traceOf(id: string): RunTrace | null {
     run,
     steps: stepsOf(id),
     events: events.map((e): RunEvent => ({ id: e.id, runId: e.run_id, stepId: e.step_id, at: e.at, type: e.type, data: JSON.parse(e.data) })),
+    children: childrenOf(id).flatMap((c) => traceOf(c.id) ?? []),
   }
 }
 
@@ -122,7 +123,12 @@ export function childOf(stepId: string): Run | null {
 }
 
 export function childrenOf(runId: string): Run[] {
-  return db().prepare("SELECT data FROM runs WHERE json_extract(data, '$.parentRunId') = ?").all(runId).map(parseRun)
+  return db().prepare("SELECT data FROM runs WHERE json_extract(data, '$.parentRunId') = ? ORDER BY created_at, rowid").all(runId).map(parseRun)
+}
+
+// What an employee gave to others since a moment, newest first.
+export function askedFor(botId: BotId, since: string): Run[] {
+  return db().prepare('SELECT data FROM runs WHERE requester_id = ? AND created_at >= ? ORDER BY created_at DESC').all(botId, since).map(parseRun)
 }
 
 // Runs still to be worked on, oldest first.

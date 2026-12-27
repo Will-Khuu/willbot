@@ -172,7 +172,8 @@ export const RunSchema = z.object({
 export type Run = z.infer<typeof RunSchema>
 
 export type RunEvent = { id: number; runId: string; stepId: string | null; at: string; type: string; data: Record<string, unknown> }
-export type RunTrace = { run: Run; steps: Step[]; events: RunEvent[] }
+// children: the tasks it gave to others, oldest first, each with its own trace.
+export type RunTrace = { run: Run; steps: Step[]; events: RunEvent[]; children: RunTrace[] }
 
 // One line of an employee's task list.
 export type RunSummary = Pick<Run, 'id' | 'status' | 'reason' | 'createdAt' | 'deliveredPath'> & { goal: string; employee: string; requester: string | null }

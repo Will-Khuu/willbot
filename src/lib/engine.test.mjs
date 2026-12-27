@@ -41,6 +41,7 @@ const agent = await import('./agent.ts')
 const runStore = await import('./runStore.ts')
 const engine = await import('./engine.ts')
 const { askOf } = await import('./workflow.ts')
+const { checkTrace, partName, spanOf, overlap, underWay } = await import('./trace.ts')
 const improver = await import('./improver.ts')
 const { taskTools } = await import('./assignTask.ts')
 const { learningTools } = await import('./learning.ts')
@@ -135,10 +136,17 @@ async function until(what, ready) {
   }
   assert.fail(`Timed out waiting: ${what}`)
 }
-const settled = (id) => until('the task to settle', () => {
-  const run = runStore.getRun(id)
-  return !['queued', 'running', 'waiting_child'].includes(run.status) && (run.requesterId === null || run.reported === run.status) && run
-})
+const isMember = (id, ref) => id === ref || store.getBot(id)?.template === ref
+const problemsOf = (trace) => checkTrace(trace, isMember).map((p) => `${p.about}: ${p.text}`)
+// Whatever a test does to a task, it must have followed its workflow.
+const settled = async (id) => {
+  const run = await until('the task to settle', () => {
+    const now = runStore.getRun(id)
+    return !['queued', 'running', 'waiting_child'].includes(now.status) && (now.requesterId === null || now.reported === now.status) && now
+  })
+  assert.deepEqual(problemsOf(runStore.traceOf(id)), [])
+  return run
+}
 const steps = (id) => runStore.stepsOf(id).map((s) => `${s.node}${s.attempt}:${s.status}`)
 const task = (over = {}) => ({ requesterId: null, employeeId: writerBot.id, goal: 'Write a post about PartFinder', deliverable: 'post.md', sources: [SOURCE], playbook: null, ...over })
 
@@ -917,4 +925,59 @@ test('a workflow with a mistake is refused before anything starts', async () => 
   await assert.rejects(engine.startTask(kit()), /needs the playbook gone.md/)
   assert.equal(calls.length, 0)
   assert.equal(runStore.runsOf(writerBot.id).length, 0)
+})
+
+test('one trace holds the branches and everything passed on below them', async () => {
+  giveKit()
+  needsTable()
+  const helped = writer
+  // The writer of the post asks the analyst for a table; the email is written alone.
+  writer = (step) => {
+    const analyst = step.call.options.systemPrompt.append.startsWith('You are Analyst')
+    return analyst || (isPost(step.call) && !/# Help you asked for/.test(step.call.prompt)) ? helped(step) : kitWriter(step)
+  }
+  const { id } = await engine.startTask(kit())
+  await waitsFor(id, 'approve')
+  const trace = runStore.traceOf(id)
+  assert.deepEqual(trace.children.map((c) => partName(c.run)).sort(), ['email', 'post'])
+  assert.equal(underWay(trace).length, 0)
+  const post = trace.children.find((c) => partName(c.run) === 'post')
+  const [table] = post.children
+  assert.equal(partName(table.run), null)
+  assert.deepEqual([table.run.employeeId, table.run.status], [store.listBots().find((b) => b.name === 'Analyst').id, 'succeeded'])
+  assert.ok(overlap(spanOf(post), spanOf(table)))
+  assert.ok(table.steps.some((s) => s.node === 'review' && s.tokens.output > 0 && s.endedAt))
+  assert.deepEqual(problemsOf(trace), [])
+})
+
+test('the workflow check catches a wrong employee, a wrong step and a wrong ending', async () => {
+  giveKit()
+  writer = kitWriter
+  const { id } = await engine.startTask(kit())
+  await waitsFor(id, 'approve')
+  engine.decideRun(id, 'accept', '', 'user')
+  await settled(id)
+  // Each fault is planted in a copy of a good record.
+  const planted = (change) => {
+    const trace = structuredClone(runStore.traceOf(id))
+    change(trace)
+    return problemsOf(trace).join(' | ')
+  }
+  const other = store.createBot('Other', 'Something else.', { router: false }).id
+  assert.equal(planted(() => {}), '')
+  assert.match(planted((t) => (t.children[0].run.employeeId = other)), /employee: The part "\w+" went to the wrong employee/)
+  assert.match(planted((t) => (t.children[1].steps.find((s) => s.node === 'review').employeeId = other)), /employee: Review 1 was not done by the Reviewer/)
+  assert.match(planted((t) => (t.children[1].run.reviewerId = t.children[1].run.employeeId)), /reviewed their own work/)
+  // Routes: no approval, a branch joined twice, and a review that was skipped.
+  assert.match(planted((t) => t.steps.splice(2, 1)), /path: "kit 1" came when approve was due/)
+  assert.match(planted((t) => t.steps.splice(2, 0, t.steps[1])), /path: ".+ 1" came when approve was due/)
+  assert.match(planted((t) => t.steps.splice(1, 1)), /path: "approve 1" came when \w+ was due/)
+  // Stops: too early, against the last verdict, and without a file.
+  assert.match(planted((t) => t.children[0].steps.pop()), /stop: It ended as succeeded, but its workflow was not there yet/)
+  const fail = (steps) => (steps.findLast((s) => s.result?.kind === 'evaluation').result.evaluation.pass = false)
+  assert.match(planted((t) => fail(t.children[0].steps)), /stop: It succeeded though its last check did not pass/)
+  assert.match(planted((t) => (t.steps.find((s) => s.node === 'combine').result.artifact = null)), /stop: It succeeded without a file/)
+  assert.match(planted((t) => (t.run.reason = 'accepted')), /the user never accepted it/)
+  assert.match(planted((t) => Object.assign(t.run, { status: 'waiting_human', reason: 'approval' })), /asked the user when its workflow did not call for it/)
+  assert.match(planted((t) => (t.children[0].run.status = 'running')), /ended while another employee was still working/)
 })

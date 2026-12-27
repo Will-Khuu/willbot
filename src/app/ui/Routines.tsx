@@ -380,7 +380,9 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
         />
       )}
       <ul className="routineList">
-        {routines?.map((r) => (
+        {routines?.map((r) => {
+          const last = r.runs.find((run) => run.outcome === 'ran')
+          return (
           <li key={r.id} className="routineItem">
             {editing === r.id ? (
               <RoutineForm
@@ -408,6 +410,9 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                       </span>
                     )}
                     {r.enabled && nextText(r) && <span className="routineNext">{nextText(r)}</span>}
+                    {r.lastOutcome === 'ran' && last?.result && last.result.state !== 'unknown' && (
+                      <span className={last.result.state === 'done' || last.result.state === 'working' ? 'routineNext' : 'routineOutcome'}>Last run: {last.result.text}</span>
+                    )}
                     {r.lastOutcome && r.lastOutcome !== 'ran' && <span className="routineOutcome">{OUTCOME_TEXT[r.lastOutcome]}</span>}
                   </span>
                   <RowMenu
@@ -445,7 +450,8 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
                             {runWords(new Date(run.at), new Date())}
                           </time>
                           <span className="routineWhen">
-                            {run.outcome === 'ran' ? (run.manual ? 'Ran (Run now)' : 'Ran') : OUTCOME_TEXT[run.outcome]}
+                            {run.outcome === 'ran' ? run.result?.text : OUTCOME_TEXT[run.outcome]}
+                            {run.outcome === 'ran' && run.manual && ' (Run now)'}
                           </span>
                           {run.detail && <span className="routineCommand routineDetail">{run.detail}</span>}
                         </li>
@@ -458,7 +464,8 @@ export function Routines({ bot, rev }: { bot: BotView; rev: number }) {
               </>
             )}
           </li>
-        ))}
+          )
+        })}
       </ul>
       {showKeepAwake && (
         <p className="mutedText">

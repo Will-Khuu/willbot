@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { isOver, REASON_WORDS, spent, thousands, tokensOf, tokenWords, type HumanDecision, type RunSummary, type RunTrace, type Step, type Verdict } from '@/lib/runs'
 import { hasDraft } from '@/lib/graph'
 import { askOf } from '@/lib/workflow'
+import { overlap, partName, spanOf, spanWords, stepSpan, underWay, type Span } from '@/lib/trace'
 import type { BotView } from '@/lib/types'
-import { api } from './api'
+import { api, type TraceView } from './api'
 import { timeOf } from './look'
 
 const POLL_MS = 3000
@@ -17,7 +18,6 @@ const NODE_WORDS: Record<Step['node'], string> = { draft: 'Draft', check: 'Check
 const STEP_WORDS: Record<Step['status'], string> = {
   running: 'working', done: 'done', error: 'failed, tried again', interrupted: 'interrupted, started again', deferred: 'waited for the plan limit', cancelled: 'cancelled',
 }
-
 
 function outcome(step: Step): string {
   const { result } = step
@@ -56,9 +56,61 @@ function VerdictLine({ verdict: v }: { verdict: Verdict }) {
   )
 }
 
-function StepLine({ step, tools }: { step: Step; tools: string[] }) {
+const titleOf = (part: string | null, attempt: number | null) => (part ? `Part "${part}"` : attempt ? `${NODE_WORDS.child} ${attempt}` : 'Help')
+
+// The parts that worked at the same time as this one.
+function beside(child: RunTrace, all: readonly RunTrace[]): string | null {
+  const names = all.filter((c) => c !== child && overlap(spanOf(c), spanOf(child))).map((c) => partName(c.run)).filter((n) => n !== null)
+  return names.length ? `side by side with ${names.map((n) => `"${n}"`).join(', ')}` : null
+}
+
+function Nested({ trace, start }: { trace: RunTrace; start: number }) {
+  return (
+    <details className="routineHistory taskMore">
+      <summary>Its steps</summary>
+      <Steps trace={trace} start={start} />
+    </details>
+  )
+}
+
+// A task's steps in order, each with the tasks it gave to others inside. start
+// is when the whole task began, so times can be compared across all of them.
+function Steps({ trace, start }: { trace: RunTrace; start: number }) {
+  const { steps, events, children } = trace
+  return (
+    <ol className="routineRuns">
+      {steps.map((s) => {
+        const runId = s.result?.kind === 'child' ? s.result.help.runId : null
+        return (
+          <StepLine
+            key={s.id}
+            step={s}
+            start={start}
+            child={children.find((c) => c.run.id === runId) ?? null}
+            siblings={children}
+            tools={[...new Set(events.flatMap((e) => (e.stepId === s.id && e.type === 'tool' ? [String(e.data.name)] : [])))]}
+          />
+        )
+      })}
+      {underWay(trace).map((c) => (
+        <li key={c.run.id}>
+          <span>
+            <strong>{titleOf(partName(c.run), null)}</strong> {STATUS_WORDS[c.run.status]}: {c.run.brief.goal}
+          </span>
+          <span className="routineWhen">
+            {[spanWords(spanOf(c), start), beside(c, children), `$${spent(c.steps).toFixed(2)}`, `tokens: ${tokenWords(tokensOf(c.steps))}`].filter(Boolean).join(' · ')}
+          </span>
+          <Nested trace={c} start={start} />
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function StepLine({ step, start, child, siblings, tools }: { step: Step; start: number; child: RunTrace | null; siblings: readonly RunTrace[]; tools: string[] }) {
   const evaluation = step.result?.kind === 'evaluation' ? step.result.evaluation : null
-  const seconds = step.endedAt ? Math.round((Date.parse(step.endedAt) - Date.parse(step.startedAt)) / 1000) : null
+  // Recording what came of another employee's task takes no time; the task itself did.
+  const span: Span | null = step.node === 'child' ? child && spanOf(child) : stepSpan(step)
   const given = step.context.filter((c) => !c.leftOut)
   const leftOut = step.context.filter((c) => c.leftOut)
   const byModel = step.node === 'draft' || step.node === 'review' || step.node === 'child'
@@ -66,15 +118,16 @@ function StepLine({ step, tools }: { step: Step; tools: string[] }) {
     <li>
       <span>
         <strong>
-          {step.node === 'child' && step.nodeId ? `Part "${step.nodeId}"` : `${NODE_WORDS[step.node]} ${step.attempt}`}
+          {step.node === 'child' ? titleOf(step.nodeId, step.attempt) : `${NODE_WORDS[step.node]} ${step.attempt}`}
         </strong>{' '}
         {outcome(step)}
       </span>
       {byModel && (
         <span className="routineWhen">
-          {[step.model, seconds !== null && step.node !== 'child' && `${seconds}s`, ...(step.status === 'interrupted' || step.status === 'cancelled' ? ['cost unknown'] : [`$${step.costUsd.toFixed(2)}`, `tokens: ${tokenWords(step.tokens)}`])].filter(Boolean).join(' · ')}
+          {[step.model, span && spanWords(span, start), child && beside(child, siblings), ...(step.status === 'interrupted' || step.status === 'cancelled' ? ['cost unknown'] : [`$${step.costUsd.toFixed(2)}`, `tokens: ${tokenWords(step.tokens)}`])].filter(Boolean).join(' · ')}
         </span>
       )}
+      {child && <Nested trace={child} start={start} />}
       {evaluation && (
         <details className="routineHistory taskMore">
           <summary>Scores</summary>
@@ -116,7 +169,7 @@ function StepLine({ step, tools }: { step: Step; tools: string[] }) {
 }
 
 function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean; onChange: () => void; onTestSaved: () => void }) {
-  const [trace, setTrace] = useState<(RunTrace & { draft: string | null }) | null>(null)
+  const [trace, setTrace] = useState<TraceView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -138,7 +191,7 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
   }, [live, refresh])
 
   if (!trace) return <p className={error ? 'formError' : 'mutedText'}>{error ?? 'Loading…'}</p>
-  const { run, steps, events, draft } = trace
+  const { run, steps, draft, problems } = trace
   const ask = run.status === 'waiting_human' ? askOf(run, steps) : null
 
   const decide = async (decision: HumanDecision) => {
@@ -171,15 +224,21 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
       {run.reason && <p className="mutedText">{REASON_WORDS[run.reason]}</p>}
       {ask?.question && <p>{ask.question}</p>}
       {run.deliveredPath && <p className="routineDetail">{run.deliveredPath}</p>}
-      <ol className="routineRuns">
-        {steps.map((s) => (
-          <StepLine
-            key={s.id}
-            step={s}
-            tools={[...new Set(events.flatMap((e) => (e.stepId === s.id && e.type === 'tool' ? [String(e.data.name)] : [])))]}
-          />
-        ))}
-      </ol>
+      <Steps trace={trace} start={Date.parse(run.createdAt)} />
+      {problems.length > 0 && (
+        <div className="formError" role="alert">
+          <strong>This task did not follow its workflow. Check the result before you use it.</strong>
+          <ul className="routineRuns">
+            {problems.map((p, i) => (
+              <li key={i}>
+                {p.goal === run.brief.goal ? '' : `${p.goal} `}
+                {p.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {isOver(run.status) && problems.length === 0 && <p className="routineWhen">Workflow check: right employees, right steps, right ending.</p>}
       <p className="routineWhen">
         Total ${spent(steps).toFixed(2)} at API prices · tokens: {tokenWords(tokensOf(steps))}
       </p>
