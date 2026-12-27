@@ -166,7 +166,7 @@ Ask your Chief of Staff for a finished piece of writing and it gives the right e
 
 1. The employee writes one file from the sources you approved. It has no web, accounts or commands while it does.
 2. will-bot checks the file: that it exists, and any limits the playbook sets.
-3. The Reviewer checks it against its sources and the employee's `verify.md`. Fixes go back to the writer, up to 3 drafts.
+3. The Reviewer checks it against its sources and the employee's `verify.md`. Fixes go back to the writer, up to 3 drafts. A newly hired Reviewer uses Sonnet, which caught every planted mistake in our tests of posts for about 60% less than Opus. You can pick another model in its details.
 4. The finished file goes to the employee's `drafts/` folder and the Chief tells you. If it can't pass, or something is missing, it appears in **Needs you**.
 
 **Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. A task picks up where it was after will-bot restarts.
