@@ -353,19 +353,19 @@ export function forgetRuns(botId: BotId): void {
 
 export function resultText(run: Run, steps: readonly Step[]): string {
   const name = getBot(run.employeeId)?.name ?? 'The employee'
-  const drafts = new Set(steps.filter((s) => s.node === 'draft' && s.status === 'done').map((s) => s.attempt)).size
-  const head = `**${name}'s task: ${run.brief.goal}**`
-  const times = `${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`
-  if (run.status === 'succeeded') return `${head}\n\nDone after ${times}. ${REASON_WORDS[run.reason ?? 'passed']}\n\nFile: ${run.deliveredPath}`
+  const drafts = new Set(steps.filter((s) => s.result?.kind === 'draft').map((s) => s.attempt)).size
+  const head = `${name}'s task: ${run.brief.goal}`
+  const times = drafts === 0 ? 'before a first draft' : `after ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`
+  if (run.status === 'succeeded') return `${head}\n\nDone ${times}. ${REASON_WORDS[run.reason ?? 'passed']}\n\nFile: ${run.deliveredPath}`
   if (run.status === 'failed') {
     const error = steps.findLast((s) => s.error)?.error
-    return `${head}\n\nFailed after ${times}. ${REASON_WORDS[run.reason ?? 'fatal_error']}${error ? `\n\nLast error: ${error}` : ''}`
+    return `${head}\n\nFailed ${times}. ${REASON_WORDS[run.reason ?? 'fatal_error']}${error ? `\n\nLast error: ${error}` : ''}`
   }
   const questions = openQuestions(steps)
   const problems = (latestEvaluation(steps)?.verdicts ?? []).filter((v) => !v.pass)
   const artifact = latestArtifact(steps)
   return [
-    `${head}\n\nNeeds you after ${times}. ${REASON_WORDS[run.reason ?? 'max_attempts']}`,
+    `${head}\n\nNeeds you ${times}. ${REASON_WORDS[run.reason ?? 'max_attempts']}`,
     ...(questions.length ? [questions.map((q) => `- ${q}`).join('\n')] : problems.length ? [problems.map((v) => `- ${v.title}: ${v.findings[0]?.problem ?? v.evidence}`).join('\n')] : []),
     ...(artifact ? [`Last draft: ${artifact.path}`] : []),
   ].join('\n\n')

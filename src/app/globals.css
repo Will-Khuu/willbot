@@ -2399,6 +2399,11 @@ button.footRow:hover {
   font-size: var(--text-sm);
 }
 
+.taskTrace ol {
+  padding-left: 0;
+  list-style: none;
+}
+
 .taskMore {
   margin: 0;
 }

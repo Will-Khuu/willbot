@@ -256,7 +256,7 @@ test('a technical failure is retried without using up a draft, then ends the run
   const bad = await settled((await engine.startTask(task({ requesterId: 'chief' }))).id)
   assert.equal(bad.status, 'failed')
   assert.equal(calls.length, 3)
-  await until('the Chief to hear the failure', () => chats.some((c) => /Failed after 0 drafts[\s\S]*socket closed/.test(c)))
+  await until('the Chief to hear the failure', () => chats.some((c) => /Failed before a first draft[\s\S]*socket closed/.test(c)))
 })
 
 test('a restart in the middle of a step finishes the task with no step done twice', async () => {

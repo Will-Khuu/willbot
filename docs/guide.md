@@ -157,6 +157,28 @@ Each employee has one long-lived Claude Code session, not one process per messag
 
 The team handbook holds **How we work**, your methodology in free text, and **About you**, dated facts about you. Every employee reads it in its prompt, including teammates a lead delegates to. When an employee calls its `remember` tool with `about_user` set, the fact goes into the handbook instead of that employee's own memory. The Handbook and Plugins pages are hidden from the sidebar for now; employees still follow the saved handbook and use their plugins. Changes apply when each employee's session next opens.
 
+## Tracked tasks
+
+Ask your Chief of Staff for a finished piece of writing and it gives the right employee a tracked task. Hire the **Reviewer** from the marketplace first.
+
+1. The employee writes one file from the sources you approved. It has no web, accounts or commands while it does.
+2. will-bot checks the file: that it exists, and any limits the playbook sets.
+3. The Reviewer checks it against its sources and the employee's `verify.md`. Fixes go back to the writer, up to 3 drafts.
+4. The finished file goes to the employee's `drafts/` folder and the Chief tells you. If it can't pass, or something is missing, it appears in **Needs you**.
+
+**Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. A task picks up where it was after will-bot restarts.
+
+To have limits checked, add them to the top of a playbook. Each name is a heading the file must have:
+
+```
+---
+sections: Account, Post, Image
+words: Post 60-150
+links: Post 0-1
+hashtags: Post 0-3
+---
+```
+
 ## Tests
 
 Tests check an employee's playbooks skill, which is in `.claude/skills/playbooks/` in its working folder, or in its plugin for a marketplace employee. Each test is a request, the playbook the employee should open for it (or none, when it should answer directly) and a few words on what a good answer does. Add them under **Tests** in the details panel.
