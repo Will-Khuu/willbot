@@ -40,7 +40,7 @@ const store = await import('./store.ts')
 const agent = await import('./agent.ts')
 const runStore = await import('./runStore.ts')
 const engine = await import('./engine.ts')
-const { askOf } = await import('./workflow.ts')
+const { askOf, endWords } = await import('./workflow.ts')
 const { checkTrace, partName, spanOf, overlap, underWay } = await import('./trace.ts')
 const improver = await import('./improver.ts')
 const { taskTools } = await import('./assignTask.ts')
@@ -980,4 +980,154 @@ test('the workflow check catches a wrong employee, a wrong step and a wrong endi
   assert.match(planted((t) => (t.run.reason = 'accepted')), /the user never accepted it/)
   assert.match(planted((t) => Object.assign(t.run, { status: 'waiting_human', reason: 'approval' })), /asked the user when its workflow did not call for it/)
   assert.match(planted((t) => (t.children[0].run.status = 'running')), /ended while another employee was still working/)
+})
+
+// The analyst's table says 40%, which nobody can prove, and the writer copies it when told to.
+function unprovenTable(post) {
+  needsTable()
+  const asks = writer
+  writer = (step) => {
+    if (step.call.options.systemPrompt.append.startsWith('You are Analyst')) return (step.write(BAD), delivered)
+    if (/# Help you asked for/.test(step.call.prompt)) return (step.write(post), delivered)
+    return asks(step)
+  }
+  // It would take the number from any source that has it.
+  reviewer = ({ call }) => {
+    const answer = honest({ call })
+    const source = /<source-\w+ name="([^"]+)">\n[^<]*40%/.exec(call.prompt)?.[1]
+    if (answer.claims[0].quote === BAD && source) answer.claims[0] = { quote: BAD, source, source_quote: 'downtime by 40%', supported: true }
+    return answer
+  }
+}
+async function acceptTable(note = '') {
+  const { id } = await engine.startTask(task())
+  const child = await childIn(id)
+  await until('the table to need the user', () => runStore.getRun(child.id).status === 'waiting_human')
+  engine.decideRun(child.id, 'accept', note, 'user')
+  return { run: await settled(id), child: runStore.getRun(child.id) }
+}
+
+test('a draft the user accepted though it failed is background, and proves nothing', async () => {
+  unprovenTable(BAD)
+  const { run, child } = await acceptTable()
+  assert.equal(child.reason, 'accepted')
+  // The number is in the accepted table and nowhere else, so the post can't pass on it.
+  assert.deepEqual([run.status, run.reason], ['waiting_human', 'no_improvement'])
+  const [help] = helpIn(run.id)
+  assert.deepEqual(help.failed.map((f) => [f.title, f.findings[0].quote]), [['Every claim has a source', BAD]])
+  assert.match(help.text, /You accepted it as it is\. Not passed: Every claim has a source/)
+  const told = calls.filter((c) => c.role === 'draft').at(-1).prompt
+  assert.match(told, /# Background, not a source[\s\S]*table\.md by "Analyst"\. Not passed: Every claim has a source - "PartFinder cuts downtime by 40%\."/)
+  assert.match(told, /did not pass, but the user accepted it/)
+  assert.doesNotMatch(told, /It was checked/)
+  const review = calls.filter((c) => c.role === 'review').at(-1)
+  assert.match(review.prompt, /# Background, not a source[\s\S]*table\.md had not passed/)
+  assert.deepEqual(review.options.outputFormat.schema.properties.claims.items.properties.source.enum, ['facts.md', 'none'])
+})
+
+test('work beside an accepted draft passes on its own sources, or on what the user said', async () => {
+  unprovenTable(GOOD)
+  assert.deepEqual([(await acceptTable()).run.reason], ['passed'])
+  unprovenTable(BAD)
+  const { run } = await acceptTable('We measured it in March: PartFinder cuts downtime by 40%.')
+  assert.deepEqual([run.status, run.reason], ['succeeded', 'passed'])
+})
+
+test('a draft that passed is still a source, and says so', async () => {
+  needsTable()
+  const run = await settled((await engine.startTask(task())).id)
+  assert.deepEqual(helpIn(run.id).map((h) => [h.failed, h.text]), [[[], 'Passed every check.']])
+  const told = calls.filter((c) => c.role === 'draft').at(-1).prompt
+  assert.match(told, /table\.md\. It was checked, and it is in the sources above/)
+  assert.doesNotMatch(told, /# Background/)
+})
+
+test('a kit with a part the user accepted never says it passed every check', async () => {
+  giveKit()
+  writer = (step) => (isPost(step.call) ? (step.write(`## Post\n\n${BAD}\n`), delivered) : kitWriter(step))
+  const { id } = await engine.startTask(kit({ requesterId: 'chief' }))
+  const post = await until('the post to need the user', () => runStore.childrenOf(id).find((c) => c.status === 'waiting_human'))
+  engine.decideRun(post.id, 'accept', '', 'user')
+  await waitsFor(id, 'approve')
+  await until('the question in chat', () => chats.some((c) => /linkedin-post\.md \(accepted without passing: Every claim has a source\)/.test(c)))
+  engine.decideRun(id, 'accept', '', 'user')
+  const run = await settled(id)
+  const { steps: done } = runStore.traceOf(id)
+  assert.match(done.find((s) => s.node === 'combine').result.summary, /Joined 2 of 2 documents\. Accepted without passing: linkedin-post\.md/)
+  const words = endWords(run, done)
+  assert.match(words, /holds parts that you accepted as they were\. Not passed: linkedin-post\.md: Every claim has a source/)
+  assert.doesNotMatch(engine.resultText(run, done), /Passed every check/)
+})
+
+test('a part that uses an accepted one gets it as background too, also after a restart', async () => {
+  giveKit({ post: { ...KIT.nodes.post, next: 'email' }, email: { ...KIT.nodes.email, uses: ['post'], next: 'approve' }, both: undefined, gap: undefined })
+  const file = path.join(writerBot.folder, '.claude/skills/playbooks/workflows/launch-kit.json')
+  const flow = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const n of ['approve', 'fix']) flow.nodes[n].next[1].to = 'post'
+  fs.writeFileSync(file, JSON.stringify({ ...flow, start: 'post' }))
+  writer = (step) => (isPost(step.call) ? (step.write(`## Post\n\n${BAD}\n`), delivered) : kitWriter(step))
+  const { id } = await engine.startTask(kit())
+  const post = await until('the post to need the user', () => runStore.childrenOf(id).find((c) => c.status === 'waiting_human'))
+  runStore.closeRunStore()
+  engine.decideRun(post.id, 'accept', 'Fine for now', 'user')
+  await waitsFor(id, 'approve')
+  const email = runStore.childrenOf(id).find((c) => c.brief.deliverable === 'customer-email.md')
+  assert.deepEqual(email.brief.sources.map((s) => s.name), ['facts.md'])
+  assert.deepEqual(email.brief.background.map((b) => [b.file.name, b.from, b.failed.length, b.notes]), [['linkedin-post.md', 'Writer', 1, ['Fine for now']]])
+})
+
+test('a figure the reviewer left out goes back once, and then the user is asked', async () => {
+  writer = drafts(`${GOOD} ${BAD}`)
+  const onlyGood = ({ call }) => ({ ...honest({ call }), claims: [{ quote: GOOD, source: 'facts.md', source_quote: 'searches the parts list by photo', supported: true }] })
+  for (const lazy of [({ call }) => ({ ...honest({ call }), claims: [] }), onlyGood]) {
+    calls = []
+    reviewer = lazy
+    const run = await settled((await engine.startTask(task())).id)
+    assert.deepEqual([run.status, run.reason, steps(run.id).length], ['waiting_human', 'invalid_review', 4])
+    assert.match(calls.at(-1).prompt, /Your last review was rejected[\s\S]*says "40%", and none of your claims covers it/)
+  }
+  // Told what it missed, it finds the claim, and the draft is fixed.
+  calls = []
+  writer = drafts(`${GOOD} ${BAD}`, GOOD)
+  reviewer = (step) => (step.count === 1 ? onlyGood(step) : honest(step))
+  const run = await settled((await engine.startTask(task())).id)
+  assert.deepEqual([run.status, steps(run.id).map((s) => s.split(':')[0])], ['succeeded', ['draft1', 'check1', 'review1', 'review1', 'draft2', 'check2', 'review2']])
+})
+
+test('a routing test counts only a playbook that really opened', async () => {
+  const dir = path.join(writerBot.folder, '.claude/skills/playbooks/playbooks')
+  fs.mkdirSync(dir, { recursive: true })
+  for (const name of ['email', 'post']) fs.writeFileSync(path.join(dir, `${name}.md`), `# ${name}\n`)
+  store.updateEvals(writerBot.id, (f) => ({ ...f, tests: [{ id: 't', input: 'Write an email', expectPlaybook: 'email.md', lookFor: '', createdAt: '', runId: null }] }))
+  const usual = globalThis.__engineSdk
+  // reads: the playbook asked for, and how it went. Results come back in the opposite order.
+  const routed = async (...reads) => {
+    globalThis.__engineSdk = ({ options }) => {
+      const events = new AsyncQueue()
+      const grading = Boolean(options.outputFormat)
+      if (!grading) {
+        const content = reads.map(([name], i) => ({ type: 'tool_use', id: `r${i}`, name: 'Read', input: { file_path: path.join(dir, `${name}.md`) } }))
+        events.push({ type: 'assistant', parent_tool_use_id: null, message: { model: 'm', content } })
+        const results = reads.flatMap(([, how], i) => (how === 'silent' ? [] : [{ type: 'tool_result', tool_use_id: `r${i}`, content: how, ...(how === 'failed' && { is_error: true }) }]))
+        events.push({ type: 'user', message: { content: results.reverse() } })
+      }
+      events.push({ type: 'result', subtype: 'success', is_error: false, session_id: 's', result: 'My plan', total_cost_usd: 0, modelUsage: {}, structured_output: grading ? { pass: true, reason: 'fine' } : undefined })
+      events.close()
+      return { close: () => {}, getContextUsage: async () => ({}), [Symbol.asyncIterator]: () => events[Symbol.asyncIterator]() }
+    }
+    await runEvals(writerBot.id)
+    const [result] = store.readEvals(writerBot.id).runs[0].results
+    return [result.opened.join(), result.pass]
+  }
+  try {
+    assert.deepEqual(await routed(['email', 'ok']), ['email.md', true])
+    assert.deepEqual(await routed(['email', 'failed']), ['', false])
+    assert.deepEqual(await routed(['email', 'silent']), ['', false])
+    assert.deepEqual(await routed(['email', 'failed'], ['email', 'ok']), ['email.md', true])
+    assert.deepEqual(await routed(['post', 'ok']), ['post.md', false])
+    // The one that failed is the right one, whatever order the results come in.
+    assert.deepEqual(await routed(['email', 'failed'], ['post', 'ok']), ['post.md', false])
+  } finally {
+    globalThis.__engineSdk = usual
+  }
 })

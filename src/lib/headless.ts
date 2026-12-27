@@ -30,6 +30,7 @@ export const ANSWER_TOOL = 'StructuredOutput'
 
 export type ToolResult = ToolUse & { output: string; isError: boolean }
 export type Outcome = {
+  // Only the calls that worked. One that failed, was refused or never answered did nothing.
   toolUses: ToolUse[]
   reply: string
   answer: unknown
@@ -97,15 +98,14 @@ export async function runHeadless(prompt: string, options: Options, { timeoutMs,
         if (msg.parent_tool_use_id === null && !msg.error) out.model = msg.message.model ?? out.model
         for (const block of msg.message.content) {
           if (block.type !== 'tool_use') continue
-          const use = { name: block.name, input: block.input }
-          out.toolUses.push(use)
-          calls.set(block.id, use)
+          calls.set(block.id, { name: block.name, input: block.input })
         }
       }
       if (msg.type === 'user' && Array.isArray(msg.message.content)) {
         for (const block of msg.message.content) {
           const use = block.type === 'tool_result' ? calls.get(block.tool_use_id) : undefined
           if (block.type !== 'tool_result' || !use || use.name === ANSWER_TOOL) continue
+          if (block.is_error !== true) out.toolUses.push(use)
           onTool?.({ name: use.name, input: detailInput(use.name, (use.input ?? {}) as Record<string, unknown>), output: detailOutput(block.content), isError: block.is_error === true })
         }
       }

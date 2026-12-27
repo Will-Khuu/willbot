@@ -1,5 +1,5 @@
 import { arrowsOf, workflowOf, type Arrow, type GraphNode, type When, type Workflow } from './graph'
-import { spent, type Artifact, type Evaluation, type Finding, type HelpRequest, type HelpResult, type Reason, type Run, type Step, type Verdict } from './runs'
+import { REASON_WORDS, spent, type Artifact, type Evaluation, type Failure, type HelpRequest, type HelpResult, type Reason, type Run, type Step, type Verdict } from './runs'
 
 // What a tracked task does next. Its saved steps are replayed through its
 // workflow, with no I/O and no model, so a restart picks up exactly where the
@@ -8,7 +8,6 @@ import { spent, type Artifact, type Evaluation, type Finding, type HelpRequest, 
 // A draft can also end by asking for help: another employee's task runs, and
 // the same draft is tried again with what came of it.
 
-export type Failure = { title: string; findings: Finding[] }
 export type Revision = { previous: Artifact | null; failures: Failure[]; notes: string[] }
 
 type TaskNode = Extract<GraphNode, { type: 'task' }>
@@ -53,6 +52,7 @@ export function beforeDraft(steps: readonly Step[]): readonly Step[] {
 }
 
 const failing = (e: Evaluation): Verdict[] => e.verdicts.filter((v) => !v.pass)
+const failuresOf = (e: Evaluation): Failure[] => failing(e).map(({ title, findings }) => ({ title, findings }))
 
 // True when nothing that failed before got better: every old failure is still
 // there, scored no higher and with no fewer problems.
@@ -66,7 +66,7 @@ export function isStuck(before: Evaluation, after: Evaluation): boolean {
   })
 }
 
-function humanNotes(steps: readonly Step[]): string[] {
+export function humanNotes(steps: readonly Step[]): string[] {
   return steps.flatMap((s) => (s.result?.kind === 'human' && s.result.note ? [s.result.note] : []))
 }
 
@@ -74,7 +74,7 @@ function revisionOf(steps: readonly Step[], last: number): Revision {
   const evaluation = evaluationOf(steps, last)
   return {
     previous: artifactOf(steps, last),
-    failures: evaluation ? failing(evaluation).map(({ title, findings }) => ({ title, findings })) : [],
+    failures: evaluation ? failuresOf(evaluation) : [],
     notes: humanNotes(steps),
   }
 }
@@ -151,11 +151,11 @@ function replay(run: Plan, graph: Workflow, all: readonly Step[]): State {
     if (!join || graph.nodes[join]!.type !== 'join' || state.at.some((t) => t.node !== join)) return
     const good = state.at.every((t) => t.ok)
     state.at = []
-    leave(join, good, () => (good ? null : 'part_failed'), (when) => when === (good ? 'all_succeeded' : 'any_failed'))
+    leave(join, good, () => (good ? null : 'part_failed'), (when) => when === undefined || when === (good ? 'all_succeeded' : 'any_failed'))
   }
-  const leave = (name: string, ok: boolean, reason: (when: When | undefined) => Reason | null, is: (when: When) => boolean) => {
+  const leave = (name: string, ok: boolean, reason: (when: When | undefined) => Reason | null, is: (when: When | undefined) => boolean) => {
     const arrows = arrowsOf(graph.nodes[name]!)
-    const arrow = arrows.find((a) => (a.when === undefined || is(a.when))
+    const arrow = arrows.find((a) => is(a.when)
       && (a.atMost === undefined || (a.atMost === 'drafts' ? attempt - humanAt < run.maxAttempts : (taken.get(a) ?? 0) < a.atMost)))
     if (!arrow) return end('failed', 'fatal_error')
     if (!arrow.to.includes(name)) for (const a of arrows) if (a.to.includes(name)) taken.delete(a)
@@ -183,9 +183,8 @@ function replay(run: Plan, graph: Workflow, all: readonly Step[]): State {
     if (step.status === 'error' || step.status === 'interrupted') {
       if (again(name, 'tries' in node && node.type !== 'task' ? node.tries : MAX_TRIES)) continue
       gone(name)
-      const out = arrowsOf(node).find((a) => a.when === 'error')
-      if (out) enter(out.to, false, 'fatal_error')
-      else end('failed', 'fatal_error')
+      // Only an arrow meant for errors: one without a condition is for work that got done.
+      leave(name, false, () => 'fatal_error', (when) => when === 'error')
       continue
     }
     const { result } = step
@@ -210,7 +209,7 @@ function replay(run: Plan, graph: Workflow, all: readonly Step[]): State {
     // Starting it again is for a failure. A cancelled or refused task would only end the same way.
     if (node.type === 'task' && result.kind === 'child' && result.help.status === 'failed' && again(name, node.tries)) continue
     gone(name)
-    leave(name, ok, (when) => reasonOf(when, step), (when) => holds(when, run, steps, step, attempt - humanAt))
+    leave(name, ok, (when) => reasonOf(when, step), (when) => when === undefined || holds(when, run, steps, step, attempt - humanAt))
   }
   return state
 }
@@ -306,10 +305,41 @@ export function openQuestions(steps: readonly Step[]): string[] {
   return last?.result?.kind === 'missing' ? last.result.questions : []
 }
 
-// The last finished file of one of the workflow's tasks.
-export function partOf(steps: readonly Step[], nodeId: string): Artifact | null {
+// What came of one of the workflow's tasks, the last time it ran.
+export function partOf(steps: readonly Step[], nodeId: string): HelpResult | null {
   const step = steps.findLast((s) => s.nodeId === nodeId && s.result?.kind === 'child')
-  return step?.result?.kind === 'child' ? step.result.help.artifact : null
+  return step?.result?.kind === 'child' ? step.result.help : null
+}
+
+const NOT_REVIEWED: Failure = { title: 'It was never reviewed', findings: [] }
+
+// What is still wrong or unproven in the last draft, going by the records and not
+// by how the run ended. Empty: it passed. The user can accept a draft that failed,
+// and a joined file is only as good as the parts in it.
+export function openFailures(run: Pick<Run, 'brief' | 'workflow'>, steps: readonly Step[]): Failure[] {
+  const done = steps.filter((s) => s.status === 'done')
+  const at = done.findLastIndex((s) => s.result?.kind === 'draft' && s.result.artifact)
+  if (at < 0) return []
+  const judged = latestEvaluation(done.slice(at))
+  // A draft can stop before it is judged. What was wrong with the one before it still stands.
+  const evaluation = judged ?? latestEvaluation(done)
+  const failed = evaluation ? failuresOf(evaluation) : []
+  if (failed.length === 0 && done.slice(at).some((s) => s.node === 'review' && s.result?.kind === 'evaluation')) return []
+  const parts = done[at]!.node === 'combine' ? helpOf(done).filter((h) => h.planned) : []
+  const reviewed = run.brief.criteria.length > 0 && Object.values(workflowOf(run).nodes).some((n) => n.type === 'review')
+  return [
+    ...(failed.length === 0 && (reviewed || !judged) ? [NOT_REVIEWED] : failed),
+    ...parts.flatMap((h) => h.failed.map((f) => ({ ...f, title: `${h.artifact?.name ?? h.goal}: ${f.title}` }))),
+  ]
+}
+
+// How a finished run ended, with what had not passed.
+export function endWords(run: Pick<Run, 'brief' | 'workflow' | 'status' | 'reason'>, steps: readonly Step[]): string {
+  const words = REASON_WORDS[run.reason ?? (run.status === 'succeeded' ? 'passed' : 'fatal_error')]
+  const failed = run.status === 'succeeded' ? openFailures(run, steps) : []
+  if (failed.length === 0) return words
+  const lead = run.reason === 'accepted' ? words : 'It passed its own checks, but it holds parts that you accepted as they were.'
+  return `${lead} Not passed: ${failed.map((f) => (f.findings[0] ? `${f.title} (${f.findings[0].problem.replace(/[.\s]+$/, '')})` : f.title)).join('; ')}.`
 }
 
 export function helpOf(steps: readonly Step[]): HelpResult[] {
@@ -317,17 +347,21 @@ export function helpOf(steps: readonly Step[]): HelpResult[] {
   return steps.flatMap((s, i) => (s.result?.kind === 'child' && !(s.nodeId && steps.slice(i + 1).some((x) => x.nodeId === s.nodeId)) ? [s.result.help] : []))
 }
 
-// The sources, plus the files other employees made for this task. Each was
-// reviewed on its own, so it counts as a source.
+// The sources, plus the files other employees made for this task. One that passed
+// its own review counts as a source. One the user accepted without that is only
+// background, or a claim nobody could prove would prove itself one task later.
 export function withHelp<T extends Pick<Run, 'brief'>>(run: T, help: readonly HelpResult[]): T {
   const sources = [...run.brief.sources]
-  for (const { status, artifact } of help) {
+  const background = [...run.brief.background]
+  for (const { status, artifact, employee, failed, notes } of help) {
     if (status !== 'succeeded' || !artifact) continue
     let name = artifact.name
-    for (let n = 2; sources.some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${n}-${artifact.name}`
-    sources.push({ ...artifact, name })
+    const taken = [...sources, ...background.map((b) => b.file)].map((f) => f.name.toLowerCase())
+    for (let n = 2; taken.includes(name.toLowerCase()); n++) name = `${n}-${artifact.name}`
+    if (failed.length) background.push({ file: { ...artifact, name }, from: employee, failed, notes })
+    else sources.push({ ...artifact, name })
   }
-  return { ...run, brief: { ...run.brief, sources } }
+  return { ...run, brief: { ...run.brief, sources, background } }
 }
 
 // How often one task may ask other employees for something.

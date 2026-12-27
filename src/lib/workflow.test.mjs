@@ -14,10 +14,11 @@ const hooks = registerHooks({
     return nextResolve(local ? `${specifier}.ts` : specifier, context)
   },
 })
-const { nextActions, refuseDelegation } = await import('./workflow.ts')
+const { nextActions, openFailures, refuseDelegation, withHelp } = await import('./workflow.ts')
 const { checkDraft, count, describeRules, parseCriteria, parseRules, sectionOf } = await import('./checks.ts')
 const nextAction = (...args) => nextActions(...args)[0]
-const { quoted, readReview } = await import('./judge.ts')
+const { HelpResultSchema } = await import('./runs.ts')
+const { missedFigures, quoted, readReview } = await import('./judge.ts')
 const { stepDenies } = await import('./step.ts')
 hooks.deregister()
 
@@ -73,6 +74,46 @@ test('broken tries end the run after three, and a plan limit never counts', () =
   assert.equal(next(broken('error'), broken('interrupted')).do, 'draft')
   assert.equal(next(broken('error'), broken('interrupted'), broken('error')).reason, 'fatal_error')
   assert.equal(next(...Array.from({ length: 9 }, () => broken('deferred'))).do, 'draft')
+})
+
+test('what is still open in a draft comes from its records, not from how the task ended', () => {
+  const open = (...steps) => openFailures({ brief: plan.brief, workflow: null }, steps).map((f) => f.title)
+  const accept = step('human', 1, { kind: 'human', decision: 'accept', note: '', by: 'user' })
+  const reviewed = (attempt, pass) => evaluated('review', attempt, verdict('clear', pass))
+  assert.deepEqual(open(draft(1), ok(1), reviewed(1, true)), [])
+  // Accepting work that had passed takes nothing away from it.
+  assert.deepEqual(open(draft(1), ok(1), reviewed(1, true), accept), [])
+  assert.deepEqual(open(draft(1), ok(1), reviewed(1, false), accept), ['clear'])
+  // Its length was fine, but no review of it could be trusted, or the money ran out first.
+  assert.deepEqual(open(draft(1), ok(1), step('review', 1, { kind: 'invalid_review', problems: ['x'] }), accept), ['It was never reviewed'])
+  assert.deepEqual(open(draft(1), accept), ['It was never reviewed'])
+  // The second draft is the same file, so what was wrong with the first still is.
+  assert.deepEqual(open(draft(1, 'a'), ok(1), reviewed(1, false), draft(2, 'a'), accept), ['clear'])
+  assert.deepEqual(open(draft(1), ok(1), reviewed(1, true), draft(2), accept), ['It was never reviewed'])
+  assert.deepEqual(openFailures({ brief: { criteria: [] }, workflow: null }, [draft(1), ok(1)]), [])
+  // A joined file has its own faults and those of the parts in it.
+  const part = step('child', 1, { kind: 'child', help: { planned: true, status: 'succeeded', artifact: { name: 'post.md' }, failed: [{ title: 'Sourced', findings: [] }] } }, { nodeId: 'post' })
+  const joined = { ...draft(1), node: 'combine' }
+  assert.deepEqual(open(part, joined, evaluated('check', 1, verdict('sections', false)), accept), ['sections', 'post.md: Sourced'])
+})
+
+test('help from before this was kept still reads, and files never share a name', () => {
+  const file = { name: 'a.md', path: '/a.md', sha256: 'x', bytes: 1 }
+  const old = HelpResultSchema.parse({ runId: 'r', employee: 'Ann', goal: 'g', status: 'succeeded', artifact: file, text: '' })
+  assert.deepEqual([old.failed, old.notes], [[], []])
+  const { brief } = withHelp({ brief: { sources: [file], background: [] } }, [old, { ...old, failed: [{ title: 'Sourced', findings: [] }] }, old])
+  assert.deepEqual(brief.sources.map((s) => s.name), ['a.md', '2-a.md', '4-a.md'])
+  assert.deepEqual(brief.background.map((b) => b.file.name), ['3-a.md'])
+})
+
+test('live tests count a draft somebody accepted apart from one that passed', async () => {
+  const { endedAs, tally } = await import('../../scripts/ended.mjs')
+  const open = [{ title: 'Sourced', findings: [] }]
+  const endings = [
+    endedAs({ status: 'succeeded', reason: 'passed' }, []), endedAs({ status: 'succeeded', reason: 'accepted' }, open),
+    endedAs({ status: 'succeeded', reason: 'passed' }, open), endedAs({ status: 'waiting_human', reason: 'max_attempts' }, []),
+  ]
+  assert.equal(tally(endings), '1 passed by itself, 2 accepted by a person, 1 did not pass')
 })
 
 test('who may pass a task on', () => {
@@ -142,6 +183,53 @@ test('an unsupported claim fails the draft whatever the scores say, unless it is
   assert.equal(evaluation.verdicts[0].id, 'claims-supported')
   const tagged = readReview(review(claim('It halves downtime [CONFIRM: Scott]')), brief, 'It halves downtime [CONFIRM: Scott].', sources)
   assert.equal(tagged.evaluation.pass, true)
+})
+
+test('a review that leaves out a percentage, an amount or a multiple is sent back', () => {
+  const facts = [{ name: 'facts.md', text: 'In the trial PartFinder cut searching by 40%.' }]
+  const good = { quote: 'PartFinder cuts searching by 40%', source: 'facts.md', source_quote: 'cut searching by 40%', supported: true }
+  const of = (draft, claims) => readReview(review({ claims }), brief, draft, facts)
+  assert.equal(of('PartFinder cuts searching by 40%.', [good]).evaluation.pass, true)
+  assert.equal(of('PartFinder finds parts by photo.', []).evaluation.pass, true)
+  assert.match(of('PartFinder cuts searching by 40%.', []).problems.join(), /says "40%", and none of your claims covers it/)
+  // One is caught, the other is not.
+  const two = 'PartFinder cuts searching by 40%. It saves $5,000 a year.'
+  assert.deepEqual(of(two, [good]).problems.length, 1)
+  assert.match(of(two, [good]).problems[0], /\$5,000/)
+  const none = { quote: 'It saves $5,000 a year', source: 'none', source_quote: '', supported: false }
+  assert.deepEqual(of(two, [good, none]).evaluation.verdicts[0].findings.map((f) => f.quote), ['It saves $5,000 a year'])
+  // A claim that isn't in the draft covers nothing.
+  assert.match(of('It cuts cost by 30%.', [{ ...none, quote: 'Sales grew 30%' }]).problems.join(), /says "30%"/)
+})
+
+test('figures are found however they are written, and nothing else is', () => {
+  const missed = (text, ...claims) => missedFigures(text, claims)
+  assert.deepEqual(missed('**40**% less, 12.5 percent, $1.2 million, €900, USD 5,000, 300 dollars, 3x, 4×, 5-fold, 6 times faster'),
+    ['40%', '12.5 percent', '$1.2 million', '€900', 'USD 5,000', '300 dollars', '3x', '4×', '5-fold', '6 times'])
+  assert.deepEqual(missed('30–40% less for $5k', '40 percent less', 'only $5K'), [])
+  assert.deepEqual(missed('$5 million', '$5'), ['$5 million'])
+  assert.deepEqual(missed('Release 9.2 on 2027-01-15, 12 parts, 3 times a week, 1920x1080, a 3 x 5 card, https://example.com/a%20b?p=40%'), [])
+  // A tag speaks for the figure before it, not for the whole paragraph.
+  assert.deepEqual(missed('It saves 40% [CONFIRM: Scott]. [CONFIRM: is it 30%?]'), [])
+  assert.deepEqual(missed('It saves 40%. It costs $5 [CONFIRM].'), ['40%'])
+})
+
+test('a customer email has a short subject and no blank part', () => {
+  const rules = parseRules(fs.readFileSync(new URL('../../marketplace/ams-marketing/skills/playbooks/playbooks/customer-email.md', import.meta.url), 'utf8'))
+  const failing = ({ subject = 's'.repeat(49), words = 149, plain = 'Hello.', to = 'All customers' }) => {
+    const text = `## Send to\n\n${to}\n\n## Subject\n\n${subject}\n\n## Email\n\n${'word '.repeat(words)}\n\n## Plain text\n\n${plain}\n`
+    return checkDraft(text, 'email.md', rules).verdicts.filter((v) => !v.pass).map((v) => `${v.id}: ${v.evidence}`)
+  }
+  assert.deepEqual(failing({}), [])
+  assert.deepEqual(failing({ subject: 's'.repeat(50) }), ['characters-subject: 50 characters, allowed 1 to 49.'])
+  assert.deepEqual(failing({ words: 150 }), ['words-email: 150 words, allowed 1 to 149.'])
+  assert.deepEqual(failing({ plain: '' }), ['sections: Empty: Plain text.'])
+  assert.deepEqual(failing({ plain: '<!-- to do -->' }), ['sections: Empty: Plain text.'])
+  assert.deepEqual(failing({ to: ' ' }), ['sections: Empty: Send to.'])
+  assert.equal(failing({ subject: '' }).length, 2)
+  // Three ideas and a choice are not a subject line.
+  assert.match(failing({ subject: '1. Find parts by photo\n2. Photo in, part out\n\n**Chosen:** Photo in, part out' })[0], /characters-subject/)
+  assert.equal(count('characters', '**Find parts by photo** [CONFIRM: Scott]\n'), 19)
 })
 
 test('quotes match on words, not on marks or part of a word', () => {

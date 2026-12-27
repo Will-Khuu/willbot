@@ -162,13 +162,14 @@ function alwaysBefore(w: Workflow, names: readonly string[], branchOf: ReadonlyM
 // A loop that could go round for ever, or null. A person decides each time a run
 // passes them, so a loop through the user can't run away.
 function endless(w: Workflow, names: readonly string[]): string | null {
-  const find = (skipNode: (node: GraphNode) => boolean, skipArrow: (arrow: Arrow) => boolean): string | null => {
+  const find = (skipArrow: (arrow: Arrow, from: GraphNode) => boolean): string | null => {
     const done = new Set<string>()
     const walk = (at: string, path: string[]): string | null => {
       if (path.includes(at)) return [...path.slice(path.indexOf(at)), at].join(' -> ')
-      if (done.has(at) || skipNode(w.nodes[at]!)) return null
-      for (const arrow of arrowsOf(w.nodes[at]!)) {
-        if (skipArrow(arrow)) continue
+      const node = w.nodes[at]!
+      if (done.has(at) || node.type === 'human') return null
+      for (const arrow of arrowsOf(node)) {
+        if (skipArrow(arrow, node)) continue
         for (const to of arrow.to) {
           const loop = walk(to, [...path, at])
           if (loop) return loop
@@ -183,9 +184,9 @@ function endless(w: Workflow, names: readonly string[]): string | null {
     }
     return null
   }
-  // A limit on drafts stops only a loop that writes one.
-  return find((node) => node.type === 'human', (arrow) => arrow.atMost !== undefined)
-    ?? find((node) => node.type === 'human' || makesDocument(node), (arrow) => typeof arrow.atMost === 'number')
+  // A limit on drafts stops only a loop that writes one, and a draft that broke wrote none.
+  return find((arrow) => arrow.atMost !== undefined)
+    ?? find((arrow, from) => typeof arrow.atMost === 'number' || (makesDocument(from) && arrow.when !== 'error'))
 }
 
 const PROOF: readonly (When | undefined)[] = ['passed', 'unreviewed', 'accept']
@@ -228,7 +229,7 @@ export function workflowProblems(w: Workflow): string[] {
   }
 
   const loop = endless(w, names)
-  if (loop) problems.push(`This loop has no limit: ${loop}. Give one of its arrows "atMost". The limit "drafts" works only when the loop makes a new draft.`)
+  if (loop) problems.push(`This loop has no limit: ${loop}. Give one of its arrows "atMost". The limit "drafts" works only when every round makes a new draft, which a step that breaks does not.`)
 
   for (const n of reach(w, w.start, makesDocument)) {
     const { type } = w.nodes[n]!
