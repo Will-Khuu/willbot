@@ -2,6 +2,15 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.8.0
+
+- Ask your Chief of Staff for a finished piece of writing and it becomes a tracked task. The right employee writes it, will-bot checks it, and a second employee reviews it before you get it.
+- For this, hire the new **Reviewer** from the marketplace. It compares each draft with its sources and sends mistakes back to be fixed.
+- **Tasks** in an employee's details shows every step, score and cost. There you can answer a question, send a draft back, accept it or cancel. Tasks carry on after a restart.
+- When the same mistake keeps coming back, will-bot can write a fix for the playbook and test it. It asks before it uses your plan, and it never changes a playbook itself.
+- You can save a finished task as a test, to see whether an employee's work gets better or worse.
+- Routines now show how their last run went: finished, failed and why, or waiting for you.
+
 ## 0.7.0
 
 - Chats are quieter. The steps an employee takes fold into one line, such as "3 steps". Click it to see them.
