@@ -34,13 +34,19 @@ export function taskTools(bot: Bot) {
         deliverable: z.string().describe('The file to make: a plain name ending in .md, such as "partfinder-linkedin-post.md".'),
         sources: z.array(z.string()).max(20).default([]).describe('Full paths of the text files with the approved facts. A claim that is in none of them fails the review. If the user gave facts in chat, save them word for word to a file in your folder first.'),
         playbook: z.string().nullish().describe("The employee's playbook file to follow, such as linkedin-post.md, or null for none. Leave it out to let will-bot pick."),
+        report: z.object({
+          pull: z.string().describe('The name of the pull, as in the file names.'),
+          environment: z.string().describe('The environment the user expects the export to come from.'),
+          site: z.string().describe('The one site it is about.'),
+          cutoff: z.string().describe('The date the report is for, as YYYY-MM-DD.'),
+        }).optional().describe("Only for a work order backlog. will-bot then calculates it from the export, given in sources as its CSV and its _guide.md. Use what the user said, and ask for what they didn't. You may give this one to yourself: leave out to."),
       },
-      async ({ to, goal, details, deliverable, sources, playbook }) => {
+      async ({ to, goal, details, deliverable, sources, playbook, report }) => {
         try {
           // Results come back as turns of their own, so assigning again and again must end like messages do.
           if (nextHops(hopsOf(bot.id)) === null) return text(HOP_LIMIT_REASON, true)
-          const { startTask } = await import('./engine')
-          let employeeId = to
+          const { reportPlaybook, startTask } = await import('./engine')
+          let employeeId = to ?? (report && reportPlaybook(bot) ? bot.id : undefined)
           let routed: string | undefined
           if (employeeId === undefined) {
             const { route } = await routeTask({ goal, details, deliverable }, listBots().filter((b) => b.id !== bot.id && takesTasks(b)).map(candidate))
@@ -49,7 +55,7 @@ export function taskTools(bot: Bot) {
             employeeId = route.to.id
             routed = route.reason
           }
-          const run = await startTask({ requesterId: bot.id, employeeId, routed, goal, details, deliverable, sources, playbook })
+          const run = await startTask({ requesterId: bot.id, employeeId, routed, goal, details, deliverable, sources, playbook, report })
           return text(`Task ${run.id} started by ${listBots().find((b) => b.id === employeeId)?.name}${run.brief.playbook ? ` with the playbook ${run.brief.playbook.file}` : ' without a playbook'}. The outcome will arrive as a new message. Tell the user who has it, and don't wait.`)
         } catch (e) {
           return failure(e)

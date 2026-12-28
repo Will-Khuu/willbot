@@ -1,7 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { sha256 } from './artifacts'
-import { DEFAULT_CRITERIA, NO_RULES, parseCriteria, parseRules, splitFrontmatter, workflowFile } from './checks'
+import { checklistFile, DEFAULT_CRITERIA, NO_RULES, parseCriteria, parseRules, splitFrontmatter, workflowFile } from './checks'
 import { parseWorkflow, type Workflow } from './graph'
 import { loadRoleTables, resolvePlaybook } from './router'
 import type { Brief } from './runs'
@@ -16,7 +16,7 @@ export const playbookFile = (bot: Bot, playbook: string) => `${skillDir(bot)}/pl
 
 // text is the playbook's, to try one that isn't in the file.
 export function standardsFor(bot: Bot, playbook: string | null, text = playbook ? readOrEmpty(playbookFile(bot, playbook)) : ''): Standards {
-  const verify = parseCriteria(readOrEmpty(`${skillDir(bot)}/verify.md`))
+  const verify = parseCriteria(readOrEmpty(`${skillDir(bot)}/${path.basename(checklistFile(text))}`))
   return {
     playbook: playbook ? { file: playbook, text: splitFrontmatter(text).body.trim() } : null,
     rules: text ? parseRules(text) : NO_RULES,

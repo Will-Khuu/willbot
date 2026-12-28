@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { evaluationOf } from './checks'
+import { sectionIn } from './backlog'
 import { FindingSchema, MAX_SCORE, PASS_SCORE, type Background, type Brief, type Evaluation, type Failure, type Finding, type Verdict } from './runs'
 
 // The reviewer's side of a tracked task: what it is asked, the shape it must
@@ -97,6 +98,9 @@ export function reviewPrompt(brief: Brief, draft: Text, sources: readonly Text[]
           '',
         ]
       : []),
+    ...(brief.report
+      ? ["will-bot calculated the source from the export and has already checked that every number and order in the draft matches it. List claims only from the draft's Follow-ups section, and never recalculate. You can't see the export.", '']
+      : []),
     '# Draft',
     boxed('draft', draft, mark),
     '',
@@ -156,7 +160,7 @@ export function missedFigures(draft: string, claims: readonly string[]): string[
 
 export type Reviewed = { ok: true; evaluation: Evaluation } | { ok: false; problems: string[] }
 
-export function readReview(answer: unknown, brief: Pick<Brief, 'criteria'>, draft: string, sources: readonly Text[]): Reviewed {
+export function readReview(answer: unknown, brief: Pick<Brief, 'criteria'> & Partial<Pick<Brief, 'report'>>, draft: string, sources: readonly Text[]): Reviewed {
   const parsed = ReviewSchema.safeParse(answer)
   if (!parsed.success) return { ok: false, problems: ['The review did not have the required shape.'] }
   const { claims, criteria } = parsed.data
@@ -182,7 +186,7 @@ export function readReview(answer: unknown, brief: Pick<Brief, 'criteria'>, draf
     }
   }
 
-  for (const figure of missedFigures(draft, claims.map((c) => c.quote).filter((q) => quoted(q, draft)))) {
+  for (const figure of missedFigures(brief.report ? sectionIn(draft) ?? '' : draft, claims.map((c) => c.quote).filter((q) => quoted(q, draft)))) {
     problems.push(`The draft says ${show(figure)}, and none of your claims covers it. List the claim it is in, with its source, or with the source none.`)
   }
 

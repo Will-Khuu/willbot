@@ -41,7 +41,8 @@ If `jde_settings.json` is missing, use the Set up playbook first. A question tha
 | A report needs data that isn't in `jde_data/`, or the data is too old | `playbooks/request-a-pull.md` |
 | An export just finished, or "what's in this data?" | `playbooks/check-an-export.md` |
 | One question with a short answer, such as a count or a lookup | `playbooks/quick-answer.md` |
-| A report, summary, dashboard or list for someone to read | `playbooks/build-a-report.md` |
+| The work order backlog: open, overdue, ready or blocked maintenance orders, or which can be scheduled | `playbooks/work-order-backlog.md` |
+| Any other report, summary, dashboard or list for someone to read | `playbooks/build-a-report.md` |
 | The same report on newer data, or what changed between two exports | `playbooks/refresh-and-compare.md` |
 | No approved pull has the data: a new orchestration or more columns | `playbooks/design-a-pull.md` |
 

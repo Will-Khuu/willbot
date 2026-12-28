@@ -39,14 +39,14 @@ function keep(dir: string, name: string, data: Buffer): Artifact {
 }
 
 // Throws an Error the assigning employee can read.
-export function freezeSources(runId: string, files: readonly string[]): Artifact[] {
+export function freezeSources(runId: string, files: readonly string[], maxBytes = MAX_FILE_BYTES): Artifact[] {
   if (files.length > MAX_SOURCES) throw new Error(`At most ${MAX_SOURCES} source files.`)
   const taken = new Set<string>()
   return files.map((file) => {
     if (!path.isAbsolute(file)) throw new Error(`Give the full path of each source file, not ${JSON.stringify(file)}.`)
     const stat = fs.statSync(file, { throwIfNoEntry: false })
     if (!stat?.isFile()) throw new Error(`The source file ${file} doesn't exist.`)
-    if (stat.size > MAX_FILE_BYTES) throw new Error(`The source file ${file} is over 1 MB.`)
+    if (stat.size > maxBytes) throw new Error(`The source file ${file} is over ${maxBytes / MAX_FILE_BYTES} MB.`)
     const data = fs.readFileSync(file)
     if (!textOf(data)?.trim()) throw new Error(`The source file ${file} is empty or isn't text. Save it as Markdown or text first.`)
     const { name: stem, ext } = path.parse(file)
@@ -56,6 +56,12 @@ export function freezeSources(runId: string, files: readonly string[]): Artifact
     return keep(runDir(runId, 'sources'), name, data)
   })
 }
+
+// An export is read by code and never goes into a prompt, so it may be larger.
+export const MAX_EXPORT_BYTES = 50 * MAX_FILE_BYTES
+
+// What will-bot worked out from a task's sources, for a model to read instead of them.
+export const keepEvidence = (runId: string, name: string, text: string): Artifact => keep(runDir(runId, 'evidence'), name, Buffer.from(text))
 
 // Leaves the work folder holding only the draft to start from, whatever a stopped try left there.
 export function prepareWork(runId: string, previous: Artifact | null): string {
