@@ -2,6 +2,14 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.9.0
+
+- AMS Reporting has a new **work order backlog** report. It shows which overdue jobs can be scheduled, what is holding up the others, and the hours left by crew.
+- The report opens as an interactive page. Click a total, a crew or an age to filter it, search, and sort any column. The page is one file you can share, and it works offline.
+- **Export to Excel** saves the orders you see. Follow-ups, totals and the source are on their own sheets.
+- will-bot works out the numbers itself and checks the export first. If the export isn't complete, you get the reason instead of a report.
+- For now this works only with a made-up practice export. Your own JD Edwards exports are held until their columns and codes are set up.
+
 ## 0.8.0
 
 - Ask your Chief of Staff for a finished piece of writing and it becomes a tracked task. The right employee writes it, will-bot checks it, and a second employee reviews it before you get it.
