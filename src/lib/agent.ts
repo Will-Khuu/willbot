@@ -260,7 +260,7 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   [SEARCH_HISTORY]: (i) => `Searched past chat for "${short(str(i, 'query'), 40)}"`,
   [MESSAGE_TEAMMATE]: (i, nameOf) => `Messaged ${nameOf(str(i, 'to'))}: ${short(str(i, 'text'), 60)}`,
   [LIST_TEAMMATES]: () => 'Listed teammates',
-  [ASSIGN_TASK]: (i, nameOf) => `Gave ${nameOf(str(i, 'to'))} a task: ${short(str(i, 'goal'), 60)}`,
+  [ASSIGN_TASK]: (i, nameOf) => `${str(i, 'to') ? `Gave ${nameOf(str(i, 'to'))}` : 'Started'} a task: ${short(str(i, 'goal'), 60)}`,
   [ANSWER_TASK]: (i) => (i.decision === 'cancel' ? 'Cancelled a task' : 'Passed your answer on to a task'),
   [TEAM_HEALTH]: () => 'Checked the team',
   [MESSAGE_PHONE]: (i) => `Messaged your phone: ${short(str(i, 'text'), 60)}`,

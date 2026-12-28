@@ -1,0 +1,17 @@
+id,asset,work,crew,priority,stage,blocker,opened,due,remaining_hours
+1842,P-204,Replace feed pump seal,Mechanical,P1,Ready,,2026-11-14,2026-12-21,6
+1843,LT-14,Check level transmitter,Controls,P2,Planning,,2026-12-13,,3
+1844,FN-09,Inspect fan motor,Electrical,P2,Completed,,2026-11-05,2026-12-10,0
+1845,MCC-3,Test feeder breaker,Electrical,P1,Ready,,2026-12-16,2026-12-28,4
+1846,CV-07,Align drive pulley,Mechanical,P2,Ready,,2026-12-15,2026-12-29,8
+1847,GB-12,Rebuild gearbox,Mechanical,P1,Blocked,Bearing kit,2026-10-02,2026-12-10,18
+1848,VFD-2,Replace cooling fan,Electrical,P2,Blocked,Vendor date,2026-11-03,2026-12-20,5
+1849,FT-18,Calibrate flow meter,Controls,P2,Ready,,2026-11-23,2026-12-24,3
+1850,CV-11,Renew conveyor rollers,Mechanical,P2,In progress,,2026-12-03,2026-12-27,7
+1851,V-117,Service isolation valve,Mechanical,P2,Blocked,Access window,2026-12-07,2026-12-30,10
+1852,P-206,Inspect pump coupling,Mechanical,P3,Ready,,2026-12-25,2027-01-04,4
+1853,PLC-4,Test input module,Controls,P2,In progress,,2026-12-23,2026-12-28,2
+1854,TX-05,Inspect transformer,Electrical,P3,Planning,,2026-12-09,2027-01-06,6
+1855,PS-11,Check pressure switch,Controls,P2,Blocked,Spare switch,2026-12-20,2027-01-03,4
+1856,LT-17,Adjust level alarm,Controls,P3,Cancelled,,2026-12-10,2026-12-25,0
+1857,M-214,Check motor terminals,Electrical,P3,Ready,,2026-12-21,2027-01-05,4

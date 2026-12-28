@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readArtifact, removeRunFiles } from './artifacts'
 import { draftModel, standardsFor } from './brief'
 import { checkDraft } from './checks'
+import { checkReport, withEvidence } from './reports'
 import { addTokens, NO_TOKENS, type Criterion, type Evaluation, type Run, type Step, type Tokens } from './runs'
 import { runDraft, runReview, type StepDone, type StepWatch } from './step'
 import { currentNotes, refreshNotes } from './taskContext'
@@ -39,20 +40,20 @@ export async function tryTask(author: Bot, reviewer: Bot, past: Run, pastSteps: 
   const result = (over: Partial<TrialResult>): TrialResult => ({ evaluation: null, draft: '', asked: [], costUsd, tokens, error: null, limited: false, ...over })
   const broke = (step: StepDone, draft = '') => result({ draft, error: step.error ?? 'It gave no usable answer.', limited: step.limited })
   try {
-    const drafted = await runDraft(writing, randomUUID(), author, draftModel(author, file), { do: 'draft', nodeId: 'draft', attempt: 1, revision: null }, watch())
+    const drafted = await runDraft(withEvidence(writing), randomUUID(), author, draftModel(author, file), { do: 'draft', nodeId: 'draft', attempt: 1, revision: null }, watch())
     costUsd += drafted.costUsd
     tokens = addTokens(tokens, drafted.tokens)
     if (drafted.result?.kind === 'missing') return result({ asked: drafted.result.questions })
     if (drafted.result?.kind !== 'draft') return broke(drafted)
     const { artifact } = drafted.result
     const draft = artifact ? readArtifact(artifact) : ''
-    const checked = checkDraft(artifact && draft, run.brief.deliverable, run.brief.rules)
+    const checked = checkReport(run, artifact && draft, checkDraft(artifact && draft, run.brief.deliverable, run.brief.rules))
     if (!checked.pass || !artifact) return result({ evaluation: checked, draft })
 
     let problems: string[] = []
     // A review that breaks its rules gets one more go, as in a real task.
     for (let go = 0; go < 2; go++) {
-      const reviewed = await runReview(run, reviewer, author, notes, { do: 'review', nodeId: 'review', attempt: 1, artifact, problems }, watch())
+      const reviewed = await runReview(withEvidence(run), reviewer, author, notes, { do: 'review', nodeId: 'review', attempt: 1, artifact, problems }, watch())
       costUsd += reviewed.costUsd
       tokens = addTokens(tokens, reviewed.tokens)
       if (reviewed.result?.kind === 'evaluation') return result({ evaluation: reviewed.result.evaluation, draft })

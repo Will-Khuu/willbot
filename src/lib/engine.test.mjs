@@ -7,6 +7,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { after, beforeEach, test } from 'node:test'
 import { endedAs, ENDINGS } from '../../scripts/ended.mjs'
+import { exportPair, REQUEST, STATUS, writePair } from './backlogFixture.mjs'
 
 // The engine, database, files, checks and chat are real. Only Claude is a
 // stand-in: each test says what the writer and the reviewer do.
@@ -35,6 +36,7 @@ const hooks = registerHooks({
 })
 fs.symlinkSync(path.join(repo, 'marketplace'), path.join(tmp, 'marketplace'))
 fs.symlinkSync(path.join(repo, 'employee-kit'), path.join(tmp, 'employee-kit'))
+fs.symlinkSync(path.join(repo, 'report-pages'), path.join(tmp, 'report-pages'))
 process.chdir(tmp)
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude')
 const { AsyncQueue, rt } = await import('./runtime.ts')
@@ -1569,4 +1571,145 @@ test('a kit earns credit for what is in it, and a later one never changes the fi
   engine.decideRun(id, 'accept', '', 'user')
   assert.equal(endWords(await settled(id), runStore.stepsOf(id)), 'Passed every check.')
   assert.equal(improver.improvementsState(writerBot).scores.filter((s) => s.playbook === 'launch-kit.md').reduce((n, s) => n + s.passedFirst, 0), before + 1)
+})
+
+// A report whose numbers code works out, done by the real AMS Reporting employee.
+let exports = 0
+function backlogTask(label, over = {}) {
+  const analyst = store.listBots().find((b) => b.template === 'ams-reporting') ?? store.createBot('AMS Reporting', 'Builds reports.', { template: 'ams-reporting', router: false })
+  const files = writePair(path.join(tmp, `export-${++exports}`), exportPair({ status: STATUS[label] }))
+  return { requesterId: null, employeeId: analyst.id, goal: 'Work order backlog for North Mill', deliverable: 'backlog.md', sources: files, report: REQUEST, ...over }
+}
+const editing = (change = (text) => text) => ({ call, write }) => {
+  const file = path.join(call.options.additionalDirectories[0], 'backlog.md')
+  write(change(fs.readFileSync(file, 'utf8')))
+  return delivered
+}
+const perfect = ({ call }) => ({ claims: [], criteria: call.options.outputFormat.schema.properties.criteria.items.properties.id.enum.map((id) => ({ id, evidence: 'ok', findings: [], score: 3 })) })
+const roles = () => calls.map((c) => c.role)
+// The text version, saved beside the page the user opens.
+const delivery = (run) => (run.deliveredPath ? fs.readFileSync(run.deliveredPath.replace(/\.html$/, '.md'), 'utf8') : null)
+
+test('only the verified export becomes a report', async () => {
+  reviewer = perfect
+  writer = editing()
+  for (const label of Object.keys(STATUS)) {
+    calls = []
+    const run = await settled((await engine.startTask(backlogTask(label))).id)
+    if (label === 'verified') {
+      assert.deepEqual([run.status, run.reason], ['succeeded', 'passed'])
+      assert.match(delivery(run), /\| Outstanding \| 14 \| 84 \|/)
+      assert.match(delivery(run), /1842/)
+      assert.match(run.deliveredPath, /backlog\.html$/)
+      assert.match(fs.readFileSync(run.deliveredPath, 'utf8'), /Export to Excel/)
+      assert.match(engine.resultText(run, runStore.stepsOf(run.id)), new RegExp(`\\[Open the report\\]\\(/api/runs/${run.id}/report\\)`))
+      // Neither model gets the export itself.
+      for (const c of calls) assert.ok(!c.prompt.includes('id,asset,work'), c.role)
+      assert.match(calls.at(-1).prompt, /useful-order/)
+      continue
+    }
+    assert.deepEqual([run.status, run.reason, run.deliveredPath], ['waiting_human', 'missing_information', null], label)
+    assert.deepEqual(roles(), [], label)
+    const said = engine.resultText(run, runStore.stepsOf(run.id))
+    assert.match(said, /not proven complete/)
+    assert.doesNotMatch(said, /84|Last draft/)
+    assert.throws(() => engine.decideRun(run.id, 'accept', '', 'user'), /no draft to accept/)
+    engine.decideRun(run.id, 'revise', 'Use it anyway.', 'user')
+    await until('the second hold', () => runStore.stepsOf(run.id).filter((s) => s.result?.kind === 'missing').length === 2)
+    await settled(run.id)
+    assert.deepEqual(roles(), [], label)
+  }
+})
+
+for (const [what, from, to] of [
+  ['a changed total', '| Overdue | 5 |', '| Overdue | 6 |'],
+  ['a swapped order', '**WO 1842**', '**WO 1843**'],
+  ['an invented order', '**WO 1842**', '**WO 9999**'],
+]) {
+  test(`${what} never reaches the user, whoever approves it`, async () => {
+    reviewer = perfect
+    // Corrupts every draft anew, also after will-bot has put the report back.
+    writer = editing((text) => text.replace(from, () => to))
+    const { id } = await settled((await engine.startTask(backlogTask('verified'))).id)
+    const run = runStore.getRun(id)
+    assert.equal(run.status, 'waiting_human')
+    assert.ok(!roles().includes('review'))
+    assert.throws(() => engine.decideRun(id, 'accept', '', 'user'), /can't be accepted/)
+    assert.equal(engine.releasedDraft(run, runStore.stepsOf(id)), null)
+    assert.doesNotMatch(engine.resultText(run, runStore.stepsOf(id)), /Last draft/)
+    writer = editing((text) => text.replace(to, () => from))
+    engine.decideRun(id, 'revise', 'Fix it.', 'user')
+    const done = await until('the fixed report', () => runStore.getRun(id).status === 'succeeded' && runStore.getRun(id))
+    assert.ok(delivery(done).includes(from))
+  })
+}
+
+test('an export that changes under a task stops it, also when the user accepts', async () => {
+  writer = editing()
+  reviewer = (step) => {
+    const review = perfect(step)
+    review.criteria[0] = { ...review.criteria[0], score: 0, findings: [{ quote: '', problem: 'Unclear.', fix: 'Clarify.' }] }
+    return review
+  }
+  const { id } = await settled((await engine.startTask(backlogTask('verified'))).id)
+  const [csv] = runStore.getRun(id).brief.sources
+  fs.appendFileSync(csv.path, '1,A,B,Mechanical,P1,Ready,,2026-12-01,2026-12-02,1\n')
+  assert.throws(() => engine.decideRun(id, 'accept', '', 'user'), /changed after it was saved/)
+  const before = calls.length
+  engine.decideRun(id, 'revise', 'Go on.', 'user')
+  const run = await until('the hold', () => runStore.getRun(id).reason === 'missing_information' && runStore.getRun(id))
+  assert.equal(calls.length, before)
+  assert.equal(run.deliveredPath, null)
+  assert.doesNotMatch(engine.resultText(run, runStore.stepsOf(id)), /Last draft/)
+})
+
+test('an export that changes during the review is not delivered', async () => {
+  writer = editing()
+  reviewer = (step) => {
+    const [run] = runStore.openRuns()
+    fs.appendFileSync(run.brief.sources[0].path, '\n')
+    return perfect(step)
+  }
+  const { id } = await engine.startTask(backlogTask('verified'))
+  const run = await until('the end', () => runStore.getRun(id).status === 'failed' && runStore.getRun(id))
+  assert.equal(run.deliveredPath, null)
+  assert.match(engine.resultText(run, runStore.stepsOf(id)), /changed after it was saved/)
+})
+
+test('AMS Reporting can start this report from its own chat, and no other task', async (t) => {
+  reviewer = perfect
+  writer = editing()
+  const { employeeId, sources } = backlogTask('verified')
+  const { said } = await assign(employeeId, { playbook: undefined, deliverable: 'backlog.md', sources, report: REQUEST })
+  assert.match(said, /started by AMS Reporting with the playbook work-order-backlog\.md/)
+  t.after(() => agent.closeSession(employeeId))
+  const [run] = runStore.runsOf(employeeId)
+  await until('the outcome in its chat', () => chats.some((c) => JSON.stringify(c).includes('Passed every check')))
+  assert.equal(runStore.getRun(run.id).status, 'succeeded')
+  assert.match((await assign(employeeId, { to: employeeId })).said, /can't assign a task to itself/)
+  assert.match((await assign('chief', { to: writerBot.id, report: REQUEST })).said, /has no report|has no playbook/)
+})
+
+test('a backlog task that leaves something out is refused, and other reports work as before', async () => {
+  const start = (over) => engine.startTask(backlogTask('partial', over))
+  await assert.rejects(start({ report: undefined, playbook: 'work-order-backlog.md' }), /needs report/)
+  await assert.rejects(start({ report: { ...REQUEST, cutoff: '2026-02-30' } }), /real date/)
+  await assert.rejects(start({ deliverable: 'backlog.txt' }), /\.md/)
+  reviewer = perfect
+  writer = drafts('A report.')
+  const { id } = await settled((await start({ report: undefined, playbook: 'build-a-report.md', sources: [SOURCE] })).id)
+  const run = runStore.getRun(id)
+  assert.deepEqual([run.status, run.brief.report], ['succeeded', null])
+  assert.ok(run.brief.criteria.some((c) => c.id === 'numbers-match'))
+})
+
+test('a saved test of a backlog report is held to the export too', async () => {
+  reviewer = perfect
+  writer = editing()
+  const { id, employeeId } = await settled((await engine.startTask(backlogTask('verified'))).id)
+  store.updateEvals(employeeId, (f) => ({ ...f, tests: [{ id: 't', input: 'Backlog', expectPlaybook: 'work-order-backlog.md', lookFor: '', createdAt: '', runId: id }] }))
+  await runEvals(employeeId)
+  writer = editing((text) => text.replace('| Overdue | 5 |', '| Overdue | 6 |'))
+  await runEvals(employeeId)
+  assert.deepEqual(store.readEvals(employeeId).runs.map((r) => r.results[0].pass), [false, true])
 })

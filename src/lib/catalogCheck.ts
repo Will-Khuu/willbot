@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import { ENTRY_ID } from './catalog'
-import { workflowFile } from './checks'
+import { checklistFile, reportKind, workflowFile } from './checks'
 import { parseWorkflow } from './graph'
 import { entryIds, readEntry } from './marketplace'
 
@@ -84,7 +84,15 @@ function checkWorkflows(root: string, dir: string): string[] {
   const named = new Set<string>()
   const problems: string[] = []
   for (const playbook of read(path.join(skill, 'playbooks'), '.md')) {
-    const name = workflowFile(fs.readFileSync(path.join(skill, 'playbooks', playbook), 'utf8'))
+    const text = fs.readFileSync(path.join(skill, 'playbooks', playbook), 'utf8')
+    const checklist = checklistFile(text)
+    if (checklist !== 'verify.md' && !fs.existsSync(path.join(skill, checklist))) problems.push(`${playbook} names the checklist ${checklist}, which does not exist`)
+    try {
+      reportKind(text)
+    } catch (e) {
+      problems.push(`${playbook}: ${(e as Error).message}`)
+    }
+    const name = workflowFile(text)
     if (name && !present.includes(name)) problems.push(`${playbook} names the workflow ${name}, which does not exist`)
     if (name) named.add(name)
   }

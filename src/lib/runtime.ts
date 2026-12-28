@@ -277,7 +277,7 @@ export function viewBot(
   const statusLine = {
     paused: 'Paused · you are driving',
     needs_approval: 'Needs your answer',
-    working: workingFor ? `Working for ${names.get(workingFor) ?? workingFor}` : 'Working',
+    working: workingFor && workingFor !== bot.id ? `Working for ${names.get(workingFor) ?? workingFor}` : 'Working',
     idle: nextRoutine ? `Idle · next: ${nextRoutine}` : 'Idle',
   }[status]
   return { ...bot, status, statusLine, delegatedBy: delegator, ...chat }

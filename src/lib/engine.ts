@@ -1,22 +1,25 @@
 import { randomUUID } from 'node:crypto'
-import { combineDraft, deliver, deliverableProblem, freezeSources, readArtifact, removeRunFiles } from './artifacts'
+import path from 'node:path'
+import { combineDraft, deliver, deliverableProblem, freezeSources, MAX_EXPORT_BYTES, readArtifact, removeRunFiles } from './artifacts'
 import { save, sendMessage } from './agent'
-import { draftModel, standardsFor, workflowFor } from './brief'
-import { checkDraft } from './checks'
+import { isDate, rulesFor } from './backlog'
+import { draftModel, playbookFile, standardsFor, workflowFor } from './brief'
+import { checkDraft, reportKind } from './checks'
 import { classify } from './classify'
 import { billingOverride } from './env'
 import type { Workflow } from './graph'
 import { noticeRepeats, pumpImprovements } from './improver'
+import { checkReport, deliverPage, holdReasons, textVersion, unreleasable, withEvidence } from './reports'
 import { candidate, REVIEWER_TEMPLATE, takesTasks } from './routing'
 import {
   DEFAULT_BUDGET_USD, DEFAULT_MAX_ATTEMPTS, isOver, REASON_WORDS, NO_TOKENS, spent, tokensOf,
-  type Background, type Brief, type ContextPiece, type HelpResult, type HumanDecision, type NodeId, type Reason, type Run, type Step,
+  type Artifact, type Background, type Brief, type ContextPiece, type HelpResult, type HumanDecision, type NodeId, type Reason, type ReportRequest, type Run, type Step,
 } from './runs'
 import {
   addEvent, childOf, childrenOf, deleteRuns, endStep, getRun, insertRun, openRuns, runsOf, startStep, stepsOf, unreportedRuns, updateRun,
 } from './runStore'
 import { currentUsage, publish, rt } from './runtime'
-import { listPlaybooks, playbooksForRouter } from './skill'
+import { listPlaybooks, playbooksForRouter, readOrEmpty } from './skill'
 import { currentNotes, sortNotes } from './taskContext'
 import { runDraft, runReview, type Helping, type StepDone, type StepWatch } from './step'
 import { createItem, getBot, holdSchedulerLock, listBots, listItems, updateItem } from './store'
@@ -62,6 +65,8 @@ export type NewTask = {
   parentStepId?: string | null
   // One of the parent's workflow tasks. It may stay with the same employee, and follows the standard workflow itself.
   part?: boolean
+  // Which export a calculated report is about. Only for a playbook that names one.
+  report?: Omit<ReportRequest, 'kind' | 'rules'>
   // Why will-bot picked this employee, when nobody was named.
   routed?: string
   review?: boolean
@@ -86,6 +91,25 @@ export function contactFor(run: Run): BotId | null {
   return parent ? contactFor(parent) : run.requesterId
 }
 
+const kindOf = (bot: Bot, playbook: string) => reportKind(readOrEmpty(playbookFile(bot, playbook)))
+
+// The playbook whose numbers will-bot works out, if the employee has one.
+export const reportPlaybook = (bot: Bot): string | null => listPlaybooks(bot).find((p) => kindOf(bot, p) !== null) ?? null
+
+// What a calculated report needs to know, all of it from whoever asked.
+function reportFor(bot: Bot, playbook: string | null, { report, sources = [], deliverable }: NewTask): ReportRequest | null {
+  const kind = playbook && kindOf(bot, playbook)
+  if (!kind) {
+    if (report) throw new TaskError(`${bot.name} has no report that will-bot calculates.`)
+    return null
+  }
+  if (!report) throw new TaskError(`The playbook ${playbook} needs report: the pull, its environment, the site and the cutoff date. Give the export's CSV and its _guide.md as sources. Ask the user for whatever they did not say.`)
+  if (!isDate(report.cutoff)) throw new TaskError('Give the cutoff as a real date, such as 2026-12-28.')
+  if (!deliverable.endsWith('.md')) throw new TaskError('This report is a Markdown file, so its name must end in .md.')
+  if (new Set(sources.map((s) => path.dirname(s))).size > 1) throw new TaskError('The CSV and its guide must come from the same folder.')
+  return { ...report, kind, rules: rulesFor(report) ?? 'none' }
+}
+
 async function pickPlaybook(bot: Bot, task: NewTask): Promise<string | null> {
   const files = listPlaybooks(bot)
   if (task.playbook === null || files.length === 0) return null
@@ -93,6 +117,7 @@ async function pickPlaybook(bot: Bot, task: NewTask): Promise<string | null> {
     if (!files.includes(task.playbook)) throw new TaskError(`${bot.name} has no playbook ${JSON.stringify(task.playbook)}. It has: ${files.join(', ')}.`)
     return task.playbook
   }
+  if (task.report) return reportPlaybook(bot)
   const found = await classify('', `${task.goal}\n\n${task.details ?? ''}`, playbooksForRouter(bot), null, new AbortController().signal)
   return found?.playbook ?? null
 }
@@ -124,7 +149,8 @@ export async function startTask(task: NewTask): Promise<Run> {
   if (!takesTasks(bot)) throw new TaskError(`${bot.name} doesn't take tasks like this.`)
   if (bot.paused) throw new TaskError(`${bot.name} is paused: the user took over.`)
   const parent = task.parentRunId ? getRun(task.parentRunId) : null
-  const refused = refuseDelegation(parent ? chainOf(parent) : task.requesterId ? [task.requesterId] : [], bot.id, task.part)
+  // An employee may give itself a report that will-bot calculates, because only a task has those checks.
+  const refused = refuseDelegation(parent ? chainOf(parent) : task.requesterId ? [task.requesterId] : [], bot.id, task.part || (!parent && task.report !== undefined))
   if (refused) throw new TaskError(refused)
   const problem = deliverableProblem(task.deliverable)
   if (problem) throw new TaskError(problem)
@@ -132,6 +158,7 @@ export async function startTask(task: NewTask): Promise<Run> {
   if (task.review !== false && !reviewer) throw new TaskError('Tracked tasks need the Reviewer. Ask the user to hire it from the marketplace with the + button, then assign the task again.')
   const playbook = await pickPlaybook(bot, task)
 
+  const report = reportFor(bot, playbook, task)
   const workflow = task.part ? null : loadWorkflow(bot, playbook, task.review !== false)
   const standards = standardsFor(bot, playbook)
   const { notes, costUsd } = await sortNotes({ goal: task.goal, details: task.details ?? '', playbook: standards.playbook }, currentNotes(bot, reviewer))
@@ -141,11 +168,11 @@ export async function startTask(task: NewTask): Promise<Run> {
   try {
     const sources = task.sources ?? []
     const background = task.background ?? []
-    const files = freezeSources(id, [...sources, ...background.map((b) => b.file.path)])
+    const files = freezeSources(id, [...sources, ...background.map((b) => b.file.path)], report ? MAX_EXPORT_BYTES : undefined)
     brief = {
       goal: task.goal, details: task.details ?? '', deliverable: task.deliverable, sources: files.slice(0, sources.length),
       background: background.map((b, i) => ({ ...b, file: files[sources.length + i]! })),
-      ...standards, criteria: task.review === false ? [] : standards.criteria, notes,
+      ...standards, criteria: task.review === false ? [] : standards.criteria, notes, report,
     }
   } catch (e) {
     removeRunFiles(id)
@@ -263,7 +290,7 @@ async function advance(runId: string, ctrl: AbortController): Promise<boolean> {
     case 'check': {
       const step = startStep(newStep(run, 'check', action.nodeId, action.attempt, null))
       const text = action.artifact ? readArtifact(action.artifact) : null
-      endStep(step.id, { status: 'done', result: { kind: 'evaluation', evaluation: checkDraft(text, run.brief.deliverable, run.brief.rules) } })
+      endStep(step.id, { status: 'done', result: { kind: 'evaluation', evaluation: checkReport(run, text, checkDraft(text, run.brief.deliverable, run.brief.rules)) } })
       return true
     }
     case 'combine': {
@@ -433,9 +460,21 @@ function helpFrom(child: Run, steps: readonly Step[]): HelpResult {
 // of document, and never anyone already waiting on this task. The others live off
 // the web or commands, which no task has, so naming them only distracts.
 function helpersFor(run: Run, steps: readonly Step[]): Helping['team'] {
-  if (steps.filter((s) => s.result?.kind === 'help').length >= MAX_HELP) return []
+  if (run.brief.report || steps.filter((s) => s.result?.kind === 'help').length >= MAX_HELP) return []
   const chain = chainOf(run)
   return listBots().filter((b) => takesTasks(b) && !b.paused && refuseDelegation(chain, b.id) === null).map(candidate).filter((c) => c.does.length > 0)
+}
+
+// Whether a report's export may be used. It is asked before every draft, and a no
+// goes to the user without calling a model.
+function exportHolds(run: Run, action: Extract<Action, { do: 'draft' }>): boolean {
+  const { pull, environment, site, cutoff, rules } = run.brief.report!
+  const reasons = holdReasons(run)
+  addEvent(run.id, { type: 'export_checked', data: { usable: !reasons, reasons: reasons ?? [], pull, environment, site, cutoff, rules, files: run.brief.sources.map((s) => ({ name: s.name, sha256: s.sha256 })) } })
+  if (!reasons) return true
+  const step = startStep(newStep(run, 'draft', action.nodeId, action.attempt, run.employeeId))
+  endStep(step.id, { status: 'done', result: { kind: 'missing', questions: reasons } })
+  return false
 }
 
 async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 'draft' | 'review' }>, ctrl: AbortController): Promise<boolean> {
@@ -445,6 +484,7 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
     updateRun(run.id, { status: 'failed', reason: 'fatal_error' }, { type: 'error', data: { error: 'The employee was deleted.' } })
     return true
   }
+  if (action.do === 'draft' && run.brief.report && !exportHolds(run, action)) return true
   if (await blocked(run, worker.folder)) return false
   // Cancelled during the check above.
   if (ctrl.signal.aborted) return false
@@ -455,7 +495,6 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
   publish(worker.id, { type: 'status' })
   let context: ContextPiece[] = []
   const help = helpOf(steps)
-  const helped = withHelp(run, help)
   const watch: StepWatch = {
     signal: ctrl.signal,
     budgetUsd: budgetLeft(run, steps),
@@ -464,6 +503,7 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
   }
   let out: StepDone
   try {
+    const helped = withEvidence(withHelp(run, help))
     out = action.do === 'draft'
       ? await runDraft(helped, step.id, worker, model, action, watch, { help, team: helpersFor(run, steps) })
       : await runReview(helped, worker, author, humanNotes(steps), action, watch)
@@ -487,7 +527,15 @@ async function modelStep(run: Run, steps: Step[], action: Extract<Action, { do: 
 function finish(run: Run, steps: Step[], status: 'succeeded' | 'failed' | 'cancelled', reason: Reason): void {
   const artifact = latestArtifact(steps)
   const bot = getBot(run.employeeId)
-  const deliveredPath = status === 'succeeded' && artifact && bot ? deliver(artifact, bot.folder) : null
+  // Whatever led here, a report that doesn't match its export is never delivered.
+  const problem = status === 'succeeded' ? unreleasable(run, artifact) : null
+  if (problem) {
+    updateRun(run.id, { status: 'failed', reason: 'fatal_error' }, { type: 'error', data: { error: problem } })
+    note(run.employeeId, `Couldn't finish the task: ${short(run.brief.goal)}`)
+    return
+  }
+  const file = status === 'succeeded' && artifact && bot ? deliver(artifact, bot.folder) : null
+  const deliveredPath = file && artifact && bot ? deliverPage(run, artifact, file, bot.folder) ?? file : null
   updateRun(run.id, { status, reason, deliveredPath }, { type: 'finished', data: { status, reason, deliveredPath } })
   note(run.employeeId, `${status === 'succeeded' ? 'Finished' : status === 'failed' ? "Couldn't finish" : 'Stopped'} the task: ${short(run.brief.goal)}`)
 }
@@ -532,6 +580,8 @@ export function decideRun(id: string, decision: HumanDecision, noteText: string,
   if (decision === 'accept') {
     if (by !== 'user') throw new TaskError('Only the user can accept a draft that did not pass. They do it in the Tasks list in the details panel.')
     if (!latestArtifact(steps) && ask?.final !== false) throw new TaskError('There is no draft to accept.')
+    const problem = unreleasable(run, latestArtifact(steps))
+    if (problem) throw new TaskError(`This report can't be accepted, because it doesn't match a complete export. ${problem}`)
   }
   if (decision === 'revise' && !text && run.reason === 'missing_information') throw new TaskError('Answer the questions first.')
   const answered = steps.filter((s) => s.result?.kind === 'human' && s.result.by === 'employee').length
@@ -565,18 +615,27 @@ export function forgetRuns(botId: BotId): void {
   for (const id of deleteRuns(botId)) removeRunFiles(id)
 }
 
+// The last draft the user may see. A report is shown only while it matches its export.
+export function releasedDraft(run: Run, steps: readonly Step[]): Artifact | null {
+  const artifact = latestArtifact(steps)
+  return unreleasable(run, artifact) ? null : artifact
+}
+
+// Opens in the app the user is chatting in.
+const reportLink = (id: string) => `/api/runs/${id}/report`
+
 export function resultText(run: Run, steps: readonly Step[]): string {
   const name = getBot(run.employeeId)?.name ?? 'The employee'
   const drafts = new Set(steps.filter((s) => s.result?.kind === 'draft').map((s) => s.attempt)).size
   const head = `${name}'s task: ${run.brief.goal}`
   const times = drafts === 0 ? 'before a first draft' : `after ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`
-  if (run.status === 'succeeded') return `${head}\n\nDone ${times}. ${endWords(run, steps)}\n\nFile: ${run.deliveredPath}`
+  if (run.status === 'succeeded') return `${head}\n\nDone ${times}. ${endWords(run, steps)}\n\n${run.brief.report ? `Interactive report, with an Excel export: [Open the report](${reportLink(run.id)})\nThe same page as a file: ${run.deliveredPath}\nThe same report as text, to answer questions from: ${textVersion(run.deliveredPath!)}` : `File: ${run.deliveredPath}`}`
   if (run.status === 'failed') {
-    const error = steps.findLast((s) => s.error)?.error
+    const error = steps.findLast((s) => s.error)?.error ?? unreleasable(run, latestArtifact(steps))
     return `${head}\n\nFailed ${times}. ${REASON_WORDS[run.reason ?? 'fatal_error']}${error ? `\n\nLast error: ${error}` : ''}`
   }
   const questions = openQuestions(steps)
-  const artifact = latestArtifact(steps)
+  const artifact = releasedDraft(run, steps)
   const last = (latestEvaluation(steps)?.verdicts ?? []).filter((v) => !v.pass)
   const open = artifact ? openFailures(run, steps) : []
   const problems = [...open, ...last.filter((v) => !open.some((f) => f.title === v.title))]
@@ -593,7 +652,7 @@ export function resultText(run: Run, steps: readonly Step[]): string {
 }
 
 const NEXT: Partial<Record<Run['status'], string>> = {
-  succeeded: 'Read the file, then give the user the result in a few lines: what it is, where it is, and any [CONFIRM] items left in it. Do not rewrite it or assign it again. If the user then says it is wrong, call log_correction with this task id.',
+  succeeded: 'Read the file, or its text version if there is one, then give the user the result in a few lines: what it is, where it is with any link given below, and any [CONFIRM] items left in it. Do not rewrite it or assign it again. If the user then says it is wrong, call log_correction with this task id.',
   failed: 'Tell the user what failed. Do not assign it again unless they ask.',
   waiting_human: 'Tell the user what is needed. When they answer in chat, pass their words on with answer_task. Never answer for them.',
 }

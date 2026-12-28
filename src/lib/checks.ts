@@ -1,4 +1,4 @@
-import { MAX_SCORE, type Criterion, type Evaluation, type Finding, type Limit, type Rules, type Verdict } from './runs'
+import { MAX_SCORE, REPORTS, type Criterion, type Evaluation, type Finding, type Limit, type ReportRequest, type Rules, type Verdict } from './runs'
 
 // Checks that need no model. The rules come from Markdown the playbook's author
 // writes: limits in the playbook's frontmatter, criteria in verify.md.
@@ -10,6 +10,10 @@ export function splitFrontmatter(text: string): { head: string; body: string } {
   return { head: m?.[1] ?? '', body: m ? text.slice(m[0].length) : text }
 }
 
+function setting(playbook: string, key: string): string | null {
+  return new RegExp(`^${key}:[ \\t]*(.+?)[ \\t]*\\r?$`, 'm').exec(splitFrontmatter(playbook).head)?.[1] ?? null
+}
+
 const LIMIT = /^(?:(.+?)\s+)?(\d+)\s*[-–]\s*(\d+)$/
 
 // sections: Post, Image
@@ -17,8 +21,7 @@ const LIMIT = /^(?:(.+?)\s+)?(\d+)\s*[-–]\s*(\d+)$/
 // characters: Subject 1-49
 // links: Post 0-1; Email 1-1
 export function parseRules(playbook: string): Rules {
-  const { head } = splitFrontmatter(playbook)
-  const value = (key: string) => new RegExp(`^${key}:[ \\t]*(.+?)[ \\t]*\\r?$`, 'm').exec(head)?.[1] ?? ''
+  const value = (key: string) => setting(playbook, key) ?? ''
   const list = (text: string, by: string) => text.split(by).map((s) => s.trim()).filter(Boolean)
   const limits = (['words', 'characters', 'links', 'hashtags'] as const).flatMap((kind) => list(value(kind), ';').map((text): Limit => {
     const m = LIMIT.exec(text)
@@ -32,8 +35,19 @@ export function parseRules(playbook: string): Rules {
 
 // workflow: launch.json
 // The file is in the workflows folder beside playbooks. None means the standard one.
-export function workflowFile(playbook: string): string | null {
-  return /^workflow:[ \t]*(.+?)[ \t]*\r?$/m.exec(splitFrontmatter(playbook).head)?.[1] ?? null
+export const workflowFile = (playbook: string): string | null => setting(playbook, 'workflow')
+
+// checklist: verify-backlog.md
+// A file beside verify.md that the reviewer uses instead of it.
+export const checklistFile = (playbook: string): string => setting(playbook, 'checklist') ?? 'verify.md'
+
+// report: work-order-backlog
+// will-bot's own code works out the numbers of this report.
+export function reportKind(playbook: string): ReportRequest['kind'] | null {
+  const name = setting(playbook, 'report')
+  const kind = REPORTS.find((r) => r === name) ?? null
+  if (name && !kind) throw new Error(`will-bot has no report called ${JSON.stringify(name)}.`)
+  return kind
 }
 
 // The rules in words, so the writer knows what will be checked.

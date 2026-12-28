@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Work order backlog</title>
+<style>
+:root { --ink: #16302f; --soft: #56686a; --line: #d7dfde; --deep: #133b3a; --green: #00705f; --tint: #e6f3ef; --wash: #f4f7f6; --red: #b3392b; --serif: Georgia, 'Times New Roman', serif; }
+* { box-sizing: border-box; }
+body { margin: 0; border-top: 6px solid var(--green); background: #fff; color: var(--ink); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 28px 56px; }
+h1, h2 { font-family: var(--serif); font-weight: 400; line-height: 1.2; margin: 0; }
+h1 { font-size: 38px; }
+h2 { font-size: 23px; margin-bottom: 12px; }
+p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #4fae9d; outline-offset: 2px; }
+.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; }
+.soft { color: var(--soft); }
+.badge { display: inline-block; margin-bottom: 10px; padding: 2px 10px; border-radius: 99px; background: var(--tint); color: var(--green); font-size: 13px; font-weight: 600; }
+.primary { border: 0; border-radius: 6px; padding: 11px 18px; background: var(--green); color: #fff; font-weight: 600; white-space: nowrap; }
+.primary:hover { background: #005b4d; }
+.primary:disabled { background: #7d918e; cursor: default; }
+.cards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; margin: 26px 0 18px; border-radius: 6px; overflow: hidden; background: #44615f; }
+.card { border: 0; padding: 16px 18px; background: var(--deep); color: #fff; text-align: left; }
+.card:hover { background: #1c4d4b; }
+.card[aria-pressed=true] { background: var(--green); }
+.card:focus-visible { outline-offset: -4px; }
+.card b { display: block; font-size: 32px; line-height: 1.2; font-weight: 600; }
+.card span { display: block; font-size: 13px; color: #cfe6e0; }
+.lead { font-size: 18px; }
+section { margin-top: 34px; }
+.follow { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.follow li { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.link { border: 0; padding: 0; background: none; color: var(--green); font-weight: 700; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.bar { display: grid; grid-template-columns: 110px 1fr 118px; gap: 12px; align-items: center; width: 100%; border: 0; border-radius: 4px; padding: 6px; background: none; text-align: left; }
+.bar:hover { background: var(--wash); }
+.bar[aria-pressed=true] { background: var(--tint); font-weight: 600; }
+.bar i { display: block; height: 13px; background: #e4ebe9; }
+.bar i::before { content: ''; display: block; height: 100%; width: var(--w); background: var(--green); }
+.tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+.tools label { display: grid; gap: 3px; font-size: 13px; color: var(--soft); }
+.tools input, .tools select { min-height: 38px; border: 1px solid #a9b8b6; border-radius: 5px; padding: 6px 10px; background: #fff; color: var(--ink); }
+.tools input { width: 230px; }
+.plain { min-height: 38px; border: 1px solid #a9b8b6; border-radius: 5px; padding: 6px 14px; background: #fff; }
+.plain:hover { background: var(--wash); }
+.count { margin-bottom: 10px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { padding: 0; background: var(--deep); color: #fff; font-size: 13px; text-align: left; white-space: nowrap; }
+th button { width: 100%; border: 0; padding: 10px; background: none; color: inherit; font-weight: 600; text-align: inherit; }
+th button:focus-visible { outline-offset: -4px; }
+th[aria-sort=ascending] button::after { content: ' \2191'; }
+th[aria-sort=descending] button::after { content: ' \2193'; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr.late td:first-child { box-shadow: inset 4px 0 var(--red); }
+tr.today td:first-child { box-shadow: inset 4px 0 var(--green); }
+td small { display: block; color: var(--soft); font-size: 13px; }
+.num { text-align: right; }
+.bad { color: var(--red); font-weight: 600; }
+.good { color: var(--green); font-weight: 600; }
+td small.bad { color: var(--red); }
+.none { padding: 26px 10px; text-align: center; color: var(--soft); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin: 0 0 12px; font-size: 14px; }
+dt { color: var(--soft); }
+dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  main { padding: 22px 16px 40px; }
+  h1 { font-size: 30px; }
+  .cards { grid-template-columns: 1fr 1fr; }
+  .two { grid-template-columns: 1fr; gap: 28px; }
+  .follow li { grid-template-columns: 1fr; gap: 0; }
+  .tools label, .tools input, .tools select { width: 100%; }
+}
+@media print {
+  .tools, .primary { display: none; }
+  main { max-width: none; padding: 0; }
+  * { print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<main id="page"></main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict'
+// An Excel workbook, made here so the page needs no internet and no library.
+// Text is always written as text, so nothing from the export can run as a formula.
+function workbook(sheets) {
+  const encode = (text) => new TextEncoder().encode(text)
+  const xml = (value) => String(value).replace(/[^\t\n\r\x20-\uD7FF\uE000-\uFFFD]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const letter = (n) => (n > 25 ? letter(Math.floor(n / 26) - 1) : '') + String.fromCharCode(65 + (n % 26))
+  const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+  const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const cell = (value, at, style) => {
+    if (value === null || value === undefined || value === '') return ''
+    if (typeof value === 'number') return `<c r="${at}" s="${style}"><v>${value}</v></c>`
+    if (/^\d{4}-\d\d-\d\d$/.test(value)) return `<c r="${at}" s="2"><v>${Date.parse(`${value}T00:00:00Z`) / 86400000 + 25569}</v></c>`
+    return `<c r="${at}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${xml(value)}</t></is></c>`
+  }
+  const sheet = ({ columns, rows }) => {
+    const all = [columns.map((c) => c.name), ...rows]
+    const area = `A1:${letter(columns.length - 1)}${all.length}`
+    return `${HEAD}<worksheet xmlns="${MAIN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+      + `<cols>${columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width}" customWidth="1"/>`).join('')}</cols>`
+      + `<sheetData>${all.map((r, y) => `<row r="${y + 1}">${r.map((v, x) => cell(v, letter(x) + (y + 1), y === 0 ? 1 : 0)).join('')}</row>`).join('')}</sheetData>`
+      + `<autoFilter ref="${area}"/><ignoredErrors><ignoredError sqref="${area}" numberStoredAsText="1"/></ignoredErrors></worksheet>`
+  }
+  const files = [
+    ['[Content_Types].xml', `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>${sheets.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `${HEAD}<styleSheet xmlns="${MAIN}"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF133B3A"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet(s)]),
+  ].map(([name, text]) => ({ name: encode(name), data: encode(text) }))
+
+  // A zip without compression.
+  const crc = (data) => {
+    let c = ~0
+    for (const byte of data) {
+      c ^= byte
+      for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1
+    }
+    return ~c >>> 0
+  }
+  const out = []
+  let size = 0
+  const put = (bytes) => { out.push(bytes); size += bytes.length }
+  const record = (...fields) => {
+    const view = new DataView(new ArrayBuffer(fields.reduce((n, [bytes]) => n + bytes, 0)))
+    let at = 0
+    for (const [bytes, value] of fields) {
+      if (bytes === 4) view.setUint32(at, value, true)
+      else view.setUint16(at, value, true)
+      at += bytes
+    }
+    return new Uint8Array(view.buffer)
+  }
+  const index = files.map((f) => {
+    const shared = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 0x21], [4, crc(f.data)], [4, f.data.length], [4, f.data.length], [2, f.name.length], [2, 0]]
+    const at = size
+    put(record([4, 0x04034b50], ...shared))
+    put(f.name)
+    put(f.data)
+    return { f, entry: record([4, 0x02014b50], [2, 20], ...shared, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]) }
+  })
+  const start = size
+  for (const { f, entry } of index) { put(entry); put(f.name) }
+  put(record([4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, size - start], [4, start], [2, 0]))
+  const all = new Uint8Array(size)
+  let at = 0
+  for (const bytes of out) { all.set(bytes, at); at += bytes.length }
+  return all
+}
+
+const statusOf = (o) => (o.late === null ? 'No due date' : o.late > 0 ? `${o.late} ${o.late === 1 ? 'day' : 'days'} late` : o.late === 0 ? 'Due today' : 'Upcoming')
+const GROUPS = {
+  open: () => true, overdue: (o) => o.late > 0, today: (o) => o.late === 0, undated: (o) => o.late === null, ready: (o) => o.stage === 'Ready', blocked: (o) => o.stage === 'Blocked',
+}
+const hoursOf = (orders) => orders.reduce((sum, o) => sum + Math.round((o.hours ?? 0) * 100), 0) / 100
+function hoursWords(orders) {
+  const missing = orders.filter((o) => o.hours === null).length
+  return missing ? `${hoursOf(orders)} known hours, ${missing} without` : `${hoursOf(orders)} labor hours`
+}
+
+// The rows to show: every filter must hold, then one column decides the order.
+function select(orders, { group = 'open', crew = '', stage = '', priority = '', age = '', search = '', sort = 'due', down = false } = {}) {
+  const [from, to] = age.split('-').map(Number)
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean)
+  const empty = (v) => v === null || v === ''
+  return orders
+    .filter((o) => GROUPS[group](o) && (!crew || o.crew === crew) && (!stage || o.stage === stage) && (!priority || o.priority === priority) && (!age || (o.age >= from && o.age <= (to || Infinity))))
+    .filter((o) => { const text = [o.id, o.asset, o.work, o.crew, o.blocker, o.stage, o.priority].join(' ').toLowerCase(); return words.every((w) => text.includes(w)) })
+    .map((o, i) => [o, i])
+    .sort(([a, i], [b, j]) => {
+      const [x, y] = [a[sort], b[sort]]
+      // Blanks stay last whichever way it is sorted.
+      if (empty(x) || empty(y)) return empty(x) - empty(y) || i - j
+      const by = typeof x === 'number' ? x - y : x.localeCompare(y, 'en', { numeric: true })
+      return (down ? -by : by) || i - j
+    })
+    .map(([o]) => o)
+}
+
+function sheetsFor(data, shown, filters) {
+  const c = (name, width) => ({ name, width })
+  return [
+    { name: 'Orders', columns: [c('Order', 12), c('Priority', 10), c('Asset', 14), c('Work', 34), c('Crew', 16), c('Stage', 14), c('Hold reason', 20), c('Opened', 12), c('Due', 12), c('Status', 16), c('Days late', 11), c('Age in days', 13), c('Remaining hours', 17)],
+      rows: shown.map((o) => [`${o.id}`, o.priority, o.asset, o.work, o.crew, o.stage, o.blocker, o.opened, o.due, statusOf(o), o.late > 0 ? o.late : null, o.age, o.hours]) },
+    { name: 'Follow-ups', columns: [c('Order', 12), c('Action', 60), c('Note', 60)], rows: data.followUps.map((f) => [f.id, f.action, f.note]) },
+    { name: 'Totals', columns: [c('Measure', 28), c('Orders', 10), c('Remaining hours', 44)], rows: data.totals },
+    { name: 'Source', columns: [c('Item', 18), c('Value', 80)], rows: [['Orders sheet', `${shown.length} of ${data.orders.length} open orders${filters ? `, filtered by ${filters}` : ''}`], ...data.source, ...data.rules.map((r) => ['Rule', r])] },
+  ]
+}
+
+function start(data) {
+  // Everything from the export goes in as text, never as HTML.
+  const el = (tag, props = {}, ...children) => {
+    const node = document.createElement(tag)
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'onclick' || k === 'oninput') node[k] = v
+      else if (v !== null && v !== undefined) node.setAttribute(k, v)
+    }
+    node.append(...children.filter((x) => x !== null && x !== ''))
+    return node
+  }
+  const { orders } = data
+  const state = { group: 'open', crew: '', stage: '', priority: '', age: '', search: '', sort: 'due', down: false }
+  const set = (change) => { Object.assign(state, change); draw() }
+  const listed = (key) => [...new Set(orders.map((o) => o[key]))].sort()
+  document.title = `Work order backlog: ${data.site}, ${data.cutoff}`
+
+  const cards = data.cards.map((card) => [card, el('button', { class: 'card', type: 'button', onclick: () => set({ group: state.group === card.key ? 'open' : card.key }) }, el('span', {}, card.label), el('b', {}, String(card.count)), el('span', {}, card.hours))])
+  const bars = (key, items, max, words) => items.map((item) => [item.value, el('button', { class: 'bar', type: 'button', style: `--w:${max ? (item.size / max) * 100 : 0}%`, onclick: () => set({ [key]: state[key] === item.value ? '' : item.value }) }, el('span', {}, item.label), el('i'), el('span', {}, words(item)))])
+  const crewItems = listed('crew').map((crew) => { const own = orders.filter((o) => o.crew === crew); return { value: crew, label: crew, size: hoursOf(own), words: hoursWords(own).replace('labor ', '') } })
+  const crews = bars('crew', crewItems, Math.max(0, ...crewItems.map((i) => i.size)), (i) => i.words)
+  const ageItems = [['0-7', '0 to 7 days'], ['8-30', '8 to 30 days'], ['31-60', '31 to 60 days'], ['61-', '61 days or more']].map(([value, label]) => ({ value, label, size: select(orders, { age: value }).length }))
+  const ages = bars('age', ageItems, Math.max(0, ...ageItems.map((i) => i.size)), (i) => `${i.size} ${i.size === 1 ? 'order' : 'orders'}`)
+
+  const search = el('input', { type: 'search', placeholder: 'Order, asset, work or hold', oninput: () => set({ search: search.value }) })
+  const pick = (key, all) => {
+    const box = el('select', { oninput: () => set({ [key]: box.value }) }, el('option', { value: '' }, all), ...listed(key).map((v) => el('option', { value: v }, v)))
+    return box
+  }
+  const picks = { crew: pick('crew', 'All crews'), stage: pick('stage', 'All stages'), priority: pick('priority', 'All priorities') }
+  const count = el('p', { class: 'count', role: 'status' })
+  const save = el('button', { class: 'primary', type: 'button', onclick: exportFile })
+  const COLUMNS = [['id', 'Order'], ['work', 'Work and asset'], ['crew', 'Crew'], ['stage', 'Stage and hold'], ['due', 'Due'], ['age', 'Age', true], ['hours', 'Hours left', true]]
+  const heads = COLUMNS.map(([key, name, num]) => [key, el('th', { scope: 'col', class: num ? 'num' : null }, el('button', { type: 'button', onclick: () => set({ sort: key, down: state.sort === key && !state.down }) }, name))])
+  const body = el('tbody')
+  const table = el('section', {}, el('h2', {}, 'Open orders'),
+    el('div', { class: 'tools' }, el('label', {}, 'Search', search), el('label', {}, 'Crew', picks.crew), el('label', {}, 'Stage', picks.stage), el('label', {}, 'Priority', picks.priority),
+      el('button', { class: 'plain', type: 'button', onclick: () => clear() }, 'Clear filters')),
+    count, el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...heads.map(([, th]) => th))), body)))
+
+  function clear(change = {}) {
+    search.value = change.search ?? ''
+    set({ group: 'open', crew: '', stage: '', priority: '', age: '', search: '', ...change })
+  }
+  const filters = () => [state.group !== 'open' && data.cards.find((c) => c.key === state.group).label, state.crew, state.stage, state.priority, state.age && ageItems.find((a) => a.value === state.age).label, state.search && `"${state.search}"`].filter(Boolean).join(', ')
+  function exportFile() {
+    const bytes = workbook(sheetsFor(data, select(orders, state), filters()))
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    const slug = data.site.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    const link = el('a', { href: url, download: `work-order-backlog-${slug}-${data.cutoff}.xlsx` })
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
+  function draw() {
+    const shown = select(orders, state)
+    for (const [card, node] of cards) node.setAttribute('aria-pressed', String(state.group === card.key))
+    for (const [value, node] of crews) node.setAttribute('aria-pressed', String(state.crew === value))
+    for (const [value, node] of ages) node.setAttribute('aria-pressed', String(state.age === value))
+    for (const key of Object.keys(picks)) picks[key].value = state[key]
+    for (const [key, th] of heads) {
+      if (state.sort === key) th.setAttribute('aria-sort', state.down ? 'descending' : 'ascending')
+      else th.removeAttribute('aria-sort')
+    }
+    count.textContent = `Showing ${shown.length} of ${orders.length} orders, ${hoursWords(shown)}.${filters() ? ` Filtered by ${filters()}.` : ''}`
+    save.textContent = shown.length === orders.length ? 'Export to Excel' : `Export ${shown.length} ${shown.length === 1 ? 'order' : 'orders'} to Excel`
+    save.disabled = shown.length === 0
+    body.replaceChildren(...(shown.length ? shown.map(row) : [el('tr', {}, el('td', { class: 'none', colspan: COLUMNS.length }, orders.length ? 'No orders match these filters.' : 'There are no open orders.'))]))
+  }
+  const row = (o) => el('tr', { class: o.late > 0 ? 'late' : o.late === 0 ? 'today' : null },
+    el('td', {}, el('strong', {}, o.id), el('small', {}, o.priority)),
+    el('td', {}, o.work, el('small', {}, o.asset)),
+    el('td', {}, o.crew),
+    el('td', {}, el('span', { class: o.stage === 'Blocked' ? 'bad' : o.stage === 'Ready' ? 'good' : null }, o.stage), el('small', {}, o.blocker)),
+    el('td', {}, o.due || el('span', { class: 'bad' }, 'Missing'), el('small', { class: o.late > 0 ? 'bad' : null }, statusOf(o))),
+    el('td', { class: 'num' }, `${o.age} ${o.age === 1 ? 'day' : 'days'}`),
+    el('td', { class: 'num' }, o.hours === null ? el('span', { class: 'bad' }, 'Missing') : String(o.hours)))
+
+  document.getElementById('page').append(
+    el('header', { class: 'top' },
+      el('div', {}, data.synthetic ? el('span', { class: 'badge' }, 'Made-up example data') : null, el('h1', {}, 'Work order backlog'), el('p', { class: 'soft' }, `${data.site} · ${data.cutoff} · Data pulled ${data.pulled}`)),
+      save),
+    el('div', { class: 'cards', role: 'group', 'aria-label': 'Filter by' }, ...cards.map(([, node]) => node)),
+    el('p', { class: 'lead' }, data.lead),
+    el('section', {}, el('h2', {}, 'What needs a decision?'),
+      data.followUps.length
+        ? el('ul', { class: 'follow' }, ...data.followUps.map((f) => el('li', {}, el('button', { class: 'link', type: 'button', onclick: () => { clear({ search: f.id }); table.scrollIntoView({ behavior: 'smooth' }) } }, `WO ${f.id}`), el('span', {}, f.action, f.note ? el('span', { class: 'soft' }, ` ${f.note}`) : null))))
+        : el('p', {}, 'No open order is overdue or missing a due date.'),
+      data.more ? el('p', { class: 'soft' }, `${data.more} more overdue or undated orders are in the table below.`) : null),
+    el('section', { class: 'two' },
+      el('div', {}, el('h2', {}, 'Remaining hours by crew'), ...crews.map(([, node]) => node)),
+      el('div', {}, el('h2', {}, 'How long has work been open?'), ...ages.map(([, node]) => node))),
+    table,
+    el('section', {}, el('h2', {}, 'Source and rules'), el('dl', {}, ...data.source.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])), ...data.rules.map((r) => el('p', { class: 'soft' }, r))),
+  )
+  draw()
+}
+if (typeof document !== 'undefined') start(JSON.parse(document.getElementById('data').textContent))
+</script>
+</body>
+</html>

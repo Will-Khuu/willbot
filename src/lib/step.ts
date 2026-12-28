@@ -3,7 +3,9 @@ import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
+import fs from 'node:fs'
 import { keepDraft, prepareWork, readArtifact, within, workDir } from './artifacts'
+import { FOLLOW_UP_RULES, keepFollowUps } from './backlog'
 import { describeRules } from './checks'
 import { loadedPieces, piece, stepContext, type StepContext } from './taskContext'
 import { ANSWER_TOOL, employeeOptions, runHeadless, type Outcome, type ToolResult } from './headless'
@@ -104,6 +106,7 @@ export function draftPrompt(run: Run, file: string, sources: readonly Text[], ba
     '',
     '# What to deliver',
     `Write the finished work to ${file}. That file is the deliverable: put in it only what the user should read, with no notes about how you made it.`,
+    ...(brief.report ? ['The file is already there, finished by will-bot from the export except for the follow-ups. Edit it in place:', ...FOLLOW_UP_RULES.map((r) => `- ${r}`)] : []),
     ...(rules.length ? ['will-bot checks these in code:', ...rules.map((r) => `- ${r}`)] : []),
     '',
     ...(brief.playbook
@@ -223,10 +226,15 @@ export async function runDraft(run: Run, stepId: string, bot: Bot, model: string
   const work = prepareWork(run.id, revision?.previous ?? null)
   const file = path.join(work, run.brief.deliverable)
   const sources = sourcesOf(run)
+  if (run.brief.report) {
+    const report = sources[0]!.text
+    fs.writeFileSync(file, revision?.previous ? keepFollowUps(report, readArtifact(revision.previous)) : report, { mode: 0o600 })
+  }
   const background = backgroundOf(run)
   const entry = entryOf(bot)
   const skill = run.brief.playbook ? (entry ? `${entry.id}:playbooks` : 'playbooks') : null
-  const folders = { read: [cwd, ...skillFolders(bot), ...run.brief.sources.map((s) => s.path), ...run.brief.background.map((b) => b.file.path)], write: [workDir(run.id)] }
+  // A report has one export. The employee's folder can hold others.
+  const folders = { read: [...(run.brief.report ? [] : [cwd]), ...skillFolders(bot), ...run.brief.sources.map((s) => s.path), ...run.brief.background.map((b) => b.file.path)], write: [workDir(run.id)] }
   const context = stepContext(bot, bot, run.brief)
   const options = stepOptions(bot, cwd, DRAFT_TOOLS, folders, context)
   const prompt = draftPrompt(run, file, sources, background, revision, skill, helping)
@@ -272,7 +280,7 @@ export async function runReview(run: Run, reviewer: Bot, author: Bot, notes: rea
     ...(said.length ? [{ name: USER_NOTES, text: said.join('\n\n') }] : []),
   ]
   const brief = said.length ? { ...run.brief, sources: [...run.brief.sources, { name: USER_NOTES, path: '', sha256: '', bytes: 0 }] } : run.brief
-  const folders = { read: [cwd, ensureFolder(author), ...skillFolders(reviewer), ...skillFolders(author)], write: [] }
+  const folders = { read: [...(brief.report ? [] : [cwd, ensureFolder(author)]), ...skillFolders(reviewer), ...skillFolders(author)], write: [] }
   const context = stepContext(reviewer, author, brief)
   const base = stepOptions(reviewer, cwd, REVIEW_TOOLS, folders, context)
   const own = employeeOptions(author, cwd).plugins

@@ -224,6 +224,11 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
       {run.reason && <p className="mutedText">{endWords(run, steps)}</p>}
       {ask?.question && <p>{ask.question}</p>}
       {run.deliveredPath && <p className="routineDetail">{run.deliveredPath}</p>}
+      {run.status === 'succeeded' && run.brief.report && (
+        <a className="linkButton alignStart" href={`/api/runs/${run.id}/report`} target="_blank" rel="noopener noreferrer">
+          Open the interactive report
+        </a>
+      )}
       <Steps trace={trace} start={Date.parse(run.createdAt)} />
       {problems.length > 0 && (
         <div className="formError" role="alert">

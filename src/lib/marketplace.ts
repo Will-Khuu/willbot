@@ -10,6 +10,7 @@ const at = (...parts: string[]): string => parts.join(path.sep)
 
 export const MARKETPLACE_DIR = at(APP_DIR, 'marketplace')
 export const KIT_DIR = at(APP_DIR, 'employee-kit')
+export const PAGES_DIR = at(APP_DIR, 'report-pages')
 
 export function entryIds(root: string = MARKETPLACE_DIR): string[] {
   try {

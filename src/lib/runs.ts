@@ -50,6 +50,12 @@ export type Failure = z.infer<typeof FailureSchema>
 export const BackgroundSchema = z.object({ file: ArtifactSchema, from: z.string(), failed: z.array(FailureSchema), notes: z.array(z.string()) })
 export type Background = z.infer<typeof BackgroundSchema>
 
+// A report whose numbers will-bot's own code works out from one export. rules is
+// the version of the column and code meanings it started with.
+export const REPORTS = ['work-order-backlog'] as const
+export const ReportRequestSchema = z.object({ kind: z.enum(REPORTS), pull: z.string(), environment: z.string(), site: z.string(), cutoff: z.string(), rules: z.string() })
+export type ReportRequest = z.infer<typeof ReportRequestSchema>
+
 // Everything a run was asked to do, fixed when it starts, so a later edit to a
 // playbook or a source never changes a run half way.
 export const BriefSchema = z.object({
@@ -66,6 +72,7 @@ export const BriefSchema = z.object({
   criteria: z.array(CriterionSchema),
   // What was remembered when it started. Null on tasks from before this was kept.
   notes: z.array(NoteSchema).nullable().default(null),
+  report: ReportRequestSchema.nullable().default(null),
 })
 export type Brief = z.infer<typeof BriefSchema>
 
