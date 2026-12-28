@@ -9,7 +9,7 @@ import { classify } from './classify'
 import { billingOverride } from './env'
 import type { Workflow } from './graph'
 import { noticeRepeats, pumpImprovements } from './improver'
-import { checkReport, holdReasons, unreleasable, withEvidence } from './reports'
+import { checkReport, deliverPage, holdReasons, textVersion, unreleasable, withEvidence } from './reports'
 import { candidate, REVIEWER_TEMPLATE, takesTasks } from './routing'
 import {
   DEFAULT_BUDGET_USD, DEFAULT_MAX_ATTEMPTS, isOver, REASON_WORDS, NO_TOKENS, spent, tokensOf,
@@ -534,7 +534,8 @@ function finish(run: Run, steps: Step[], status: 'succeeded' | 'failed' | 'cance
     note(run.employeeId, `Couldn't finish the task: ${short(run.brief.goal)}`)
     return
   }
-  const deliveredPath = status === 'succeeded' && artifact && bot ? deliver(artifact, bot.folder) : null
+  const file = status === 'succeeded' && artifact && bot ? deliver(artifact, bot.folder) : null
+  const deliveredPath = file && artifact && bot ? deliverPage(run, artifact, file, bot.folder) ?? file : null
   updateRun(run.id, { status, reason, deliveredPath }, { type: 'finished', data: { status, reason, deliveredPath } })
   note(run.employeeId, `${status === 'succeeded' ? 'Finished' : status === 'failed' ? "Couldn't finish" : 'Stopped'} the task: ${short(run.brief.goal)}`)
 }
@@ -620,12 +621,15 @@ export function releasedDraft(run: Run, steps: readonly Step[]): Artifact | null
   return unreleasable(run, artifact) ? null : artifact
 }
 
+// Opens in the app the user is chatting in.
+const reportLink = (id: string) => `/api/runs/${id}/report`
+
 export function resultText(run: Run, steps: readonly Step[]): string {
   const name = getBot(run.employeeId)?.name ?? 'The employee'
   const drafts = new Set(steps.filter((s) => s.result?.kind === 'draft').map((s) => s.attempt)).size
   const head = `${name}'s task: ${run.brief.goal}`
   const times = drafts === 0 ? 'before a first draft' : `after ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`
-  if (run.status === 'succeeded') return `${head}\n\nDone ${times}. ${endWords(run, steps)}\n\nFile: ${run.deliveredPath}`
+  if (run.status === 'succeeded') return `${head}\n\nDone ${times}. ${endWords(run, steps)}\n\n${run.brief.report ? `Interactive report, with an Excel export: [Open the report](${reportLink(run.id)})\nThe same page as a file: ${run.deliveredPath}\nThe same report as text, to answer questions from: ${textVersion(run.deliveredPath!)}` : `File: ${run.deliveredPath}`}`
   if (run.status === 'failed') {
     const error = steps.findLast((s) => s.error)?.error ?? unreleasable(run, latestArtifact(steps))
     return `${head}\n\nFailed ${times}. ${REASON_WORDS[run.reason ?? 'fatal_error']}${error ? `\n\nLast error: ${error}` : ''}`
@@ -648,7 +652,7 @@ export function resultText(run: Run, steps: readonly Step[]): string {
 }
 
 const NEXT: Partial<Record<Run['status'], string>> = {
-  succeeded: 'Read the file, then give the user the result in a few lines: what it is, where it is, and any [CONFIRM] items left in it. Do not rewrite it or assign it again. If the user then says it is wrong, call log_correction with this task id.',
+  succeeded: 'Read the file, or its text version if there is one, then give the user the result in a few lines: what it is, where it is with any link given below, and any [CONFIRM] items left in it. Do not rewrite it or assign it again. If the user then says it is wrong, call log_correction with this task id.',
   failed: 'Tell the user what failed. Do not assign it again unless they ask.',
   waiting_human: 'Tell the user what is needed. When they answer in chat, pass their words on with answer_task. Never answer for them.',
 }

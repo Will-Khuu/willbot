@@ -100,19 +100,20 @@ export function readArtifact(artifact: Artifact): string {
 
 // Puts the finished file in the employee's drafts folder without replacing
 // another one. The same file delivered twice stays one file.
-export function deliver(artifact: Artifact, folder: string): string {
-  const text = readArtifact(artifact)
+export const deliver = (artifact: Artifact, folder: string): string => deliverText(readArtifact(artifact), artifact.name, folder)
+
+export function deliverText(text: string, fileName: string, folder: string): string {
   const drafts = path.join(folder, 'drafts')
   fs.mkdirSync(drafts, { recursive: true })
-  const { name, ext } = path.parse(artifact.name)
+  const { name, ext } = path.parse(fileName)
   for (let n = 1; ; n++) {
-    const file = path.join(drafts, n === 1 ? artifact.name : `${name}-${n}${ext}`)
+    const file = path.join(drafts, n === 1 ? fileName : `${name}-${n}${ext}`)
     try {
       fs.writeFileSync(file, text, { flag: 'wx' })
       return file
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-      if (fs.statSync(file).isFile() && sha256(fs.readFileSync(file)) === artifact.sha256) return file
+      if (fs.statSync(file).isFile() && sha256(fs.readFileSync(file)) === sha256(text)) return file
     }
   }
 }

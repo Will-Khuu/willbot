@@ -14,7 +14,8 @@ will-bot calculates this report from one export. You choose the export and expla
 2. **Pick one export** in `jde_data/`: the CSV and the `_guide.md` with the same name. If there is none, or the user wants newer data, use the Request a pull playbook. That one needs JDE's own record count for the same filters, because an unchecked export can't be used.
 3. **Start the report** with the `assign_task` tool. Leave out `to`, name this playbook, give the CSV and its guide as sources, and fill in `report`. Call the file `work-order-backlog-<cutoff>.md`.
 4. **If it is held,** give the user the reason in its own words and what is needed. Show no totals, not even partial ones. Don't try another export, calculate it yourself, or use the Build a report playbook instead. Once the export is right, start a new task.
-5. **Answer follow-up questions from the finished report,** such as which overdue jobs are blocked. Don't open a newer export unless the user asks for a refresh.
+5. **When it is done, link the interactive page** exactly as the result gives it. The user can filter and sort it there, and export what they see to Excel. Never build your own page or spreadsheet for it.
+6. **Answer follow-up questions from the text version of the finished report,** such as which overdue jobs are blocked. Don't open a newer export unless the user asks for a refresh.
 
 **In the tracked task**
 
@@ -24,4 +25,4 @@ will-bot calculates this report from one export. You choose the export and expla
 
 **Check:** every order under Follow-ups is there once, and nothing outside that section changed.
 
-**Reply:** the decision first, in one or two sentences, then the link to the report, the pull time and the cutoff. For a held report, the reason and what is needed.
+**Reply:** the decision first, in one or two sentences, then the link to the interactive report, the pull time and the cutoff. For a held report, the reason and what is needed.

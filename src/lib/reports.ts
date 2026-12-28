@@ -1,6 +1,9 @@
-import { keepEvidence, readArtifact } from './artifacts'
-import { checkBacklog, loadBacklog, writeBacklog, type Loaded } from './backlog'
+import fs from 'node:fs'
+import path from 'node:path'
+import { deliverText, keepEvidence, readArtifact } from './artifacts'
+import { checkBacklog, loadBacklog, pageOf, writeBacklog, type Loaded } from './backlog'
 import { evaluationOf } from './checks'
+import { PAGES_DIR } from './marketplace'
 import type { Artifact, Evaluation, Run } from './runs'
 
 // Reports whose numbers code works out. The export is read again from the task's
@@ -56,3 +59,21 @@ export function unreleasable(run: Pick<Run, 'brief'>, artifact: Artifact | null)
     return (e as Error).message
   }
 }
+
+// A checked report as one interactive HTML file that needs no internet, or null
+// for any other task. Code fills it in, so a model never writes any of it.
+export function reportPage(run: Pick<Run, 'brief'>, artifact: Artifact): string | null {
+  const loaded = load(run)
+  if (!loaded?.ok || unreleasable(run, artifact)) return null
+  // No text from the export can close the script it is in.
+  const data = JSON.stringify(pageOf(loaded.backlog, readArtifact(artifact))).replaceAll('<', '\\u003c')
+  return fs.readFileSync(`${PAGES_DIR}/${run.brief.report!.kind}.html`, 'utf8').replace('__DATA__', () => data)
+}
+
+// Puts the page beside its text version, under the same name, and says where it is.
+export function deliverPage(run: Pick<Run, 'brief'>, artifact: Artifact, textFile: string, folder: string): string | null {
+  const page = reportPage(run, artifact)
+  return page && deliverText(page, `${path.parse(textFile).name}.html`, folder)
+}
+
+export const textVersion = (page: string) => page.replace(/\.html$/, '.md')

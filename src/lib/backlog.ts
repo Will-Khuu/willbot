@@ -233,7 +233,7 @@ export function totalsOf(orders: readonly Order[]): { count: number; hours: numb
 
 function hoursCell(orders: readonly Order[]): string {
   const { hours, unknown } = totalsOf(orders)
-  return unknown.length ? `Unknown. ${hours} known, none given for ${unknown.map(ref).join(', ')}` : String(hours)
+  return unknown.length ? `Unknown. ${hours} known, none given for ${unknown.join(', ')}` : String(hours)
 }
 function hoursWords(orders: readonly Order[]): string {
   const { hours, unknown } = totalsOf(orders)
@@ -269,24 +269,64 @@ const HEAD = '## Follow-ups'
 const TAIL = '## Totals'
 const table = (head: string, align: string, rows: string[]) => [head, align, ...rows]
 
-// The parts of the report that code owns, before and after the follow-ups.
-function frame({ request, synthetic, pulled, csv, records, closed, open }: Backlog): [string, string] {
+// Where the numbers come from, for the end of the report.
+const sourceOf = ({ request, pulled, csv, records, closed }: Backlog): [string, string][] => [
+  ['Site', request.site],
+  ['Cutoff', request.cutoff],
+  ['Pull', `${request.pull}, from the environment ${request.environment}`],
+  ['Pulled', pulled],
+  ['File', csv],
+  ['Completeness', `${COMPLETE}, ${records} records`],
+  ['Left out', closed.length ? `${closed.length} completed or cancelled (${closed.join(', ')})` : 'none'],
+  ['Rules', request.rules],
+]
+const RULES = [
+  'Overdue means the due date is before the cutoff. Age is calendar days since the order was opened.',
+  'Ready means the order may be scheduled. This export does not show crew availability.',
+  'These groups overlap, so never add them together. Hours measure the work left. They do not show whether a crew has time.',
+]
+
+const GROUPS: readonly [string, (o: Order) => boolean][] = [
+  ['Outstanding', () => true],
+  ['Overdue', isOverdue],
+  ['Due today', (o) => o.late === 0],
+  ['Due later', (o) => o.late !== null && o.late < 0],
+  ['Missing due date', (o) => o.late === null],
+  ...OPEN.map((s): [string, (o: Order) => boolean] => [`Overdue and ${s.toLowerCase()}`, (o) => isOverdue(o) && o.stage === s]),
+]
+// The same orders again, seen three other ways.
+const viewsOf = (open: readonly Order[]): [string, (o: Order) => boolean][] => [
+  ...OPEN.map((s): [string, (o: Order) => boolean] => [`Stage: ${s}`, isStage(s)]),
+  ...[...new Set(open.map((o) => o.crew))].sort().map((c): [string, (o: Order) => boolean] => [`Crew: ${c}`, (o) => o.crew === c]),
+  ...([[0, 7], [8, 30], [31, 60], [61, Infinity]] as const).map(([from, to]): [string, (o: Order) => boolean] => [`Age: ${to === Infinity ? `${from} days or more` : `${from} to ${to} days`}`, (o) => o.age >= from && o.age <= to]),
+]
+
+function leadOf(open: readonly Order[]): [string, string] {
   const overdue = open.filter(isOverdue)
   const ready = overdue.filter(isStage('Ready'))
   const rest = OPEN.slice(1).flatMap((s) => {
     const n = overdue.filter(isStage(s)).length
     return n ? [`${n} ${s === 'In progress' || s === 'Planning' ? `in ${s === 'Planning' ? 'planning' : 'progress'}` : 'blocked'}`] : []
   })
-  const lead = overdue.length === 0
-    ? `**No open order is overdue.** ${open.length} ${open.length === 1 ? 'is' : 'are'} open.`
-    : `**Of ${overdue.length} overdue ${overdue.length === 1 ? 'order' : 'orders'}, ${ready.length} ${ready.length === 1 ? 'is' : 'are'} ready for scheduling${ready.length ? `: ${hoursWords(ready)}` : ''}.**${rest.length ? ` The others: ${rest.join(', ')}.` : ''}`
+  return overdue.length === 0
+    ? ['No open order is overdue.', `${open.length} ${open.length === 1 ? 'is' : 'are'} open.`]
+    : [`Of ${overdue.length} overdue ${overdue.length === 1 ? 'order' : 'orders'}, ${ready.length} ${ready.length === 1 ? 'is' : 'are'} ready for scheduling${ready.length ? `: ${hoursWords(ready)}` : ''}.`, rest.length ? `The others: ${rest.join(', ')}.` : '']
+}
+
+// The parts of the report that code owns, before and after the follow-ups.
+function frame(backlog: Backlog): [string, string] {
+  const { request, synthetic, open } = backlog
+  const [lead, others] = leadOf(open)
   const { more } = followUps(open)
-  const group = (name: string, orders: Order[]) => `| ${name} | ${orders.length} | ${hoursCell(orders)} | ${orders.map((o) => ref(o.id)).join(', ') || 'None'} |`
+  const group = ([name, is]: [string, (o: Order) => boolean]) => {
+    const orders = open.filter(is)
+    return `| ${plain(name)} | ${orders.length} | ${plain(hoursCell(orders))} | ${orders.map((o) => ref(o.id)).join(', ') || 'None'} |`
+  }
   const head = [
     `# Work order backlog: ${plain(request.site)}, ${request.cutoff}`,
     '',
     ...(synthetic ? ['Made-up example data. These are not real work orders.', ''] : []),
-    lead,
+    `**${lead}** ${others}`.trim(),
     '',
     HEAD,
   ]
@@ -294,24 +334,13 @@ function frame({ request, synthetic, pulled, csv, records, closed, open }: Backl
     ...(more ? [`${more} more overdue or undated orders are under Open orders.`, ''] : []),
     TAIL,
     '',
-    ...table('| Measure | Orders | Remaining hours | Orders to check |', '|---|---:|---:|---|', [
-      group('Outstanding', open),
-      group('Overdue', overdue),
-      group('Due today', open.filter((o) => o.late === 0)),
-      group('Due later', open.filter((o) => o.late !== null && o.late < 0)),
-      group('Missing due date', open.filter((o) => o.late === null)),
-      ...OPEN.map((s) => group(`Overdue and ${s.toLowerCase()}`, overdue.filter(isStage(s)))),
-    ]),
+    ...table('| Measure | Orders | Remaining hours | Orders to check |', '|---|---:|---:|---|', GROUPS.map(([name, is]) => group([name, is]))),
     '',
     'These groups overlap, here and below, so never add them together. Hours measure the work left. They do not show whether a crew has time.',
     '',
     '## By stage, crew and age',
     '',
-    ...table('| Group | Orders | Remaining hours | Orders to check |', '|---|---:|---:|---|', [
-      ...OPEN.map((s) => group(`Stage: ${s}`, open.filter(isStage(s)))),
-      ...[...new Set(open.map((o) => o.crew))].sort().map((c) => group(`Crew: ${plain(c)}`, open.filter((o) => o.crew === c))),
-      ...([[0, 7], [8, 30], [31, 60], [61, Infinity]] as const).map(([from, to]) => group(`Age: ${to === Infinity ? `${from} days or more` : `${from} to ${to} days`}`, open.filter((o) => o.age >= from && o.age <= to))),
-    ]),
+    ...table('| Group | Orders | Remaining hours | Orders to check |', '|---|---:|---:|---|', viewsOf(open).map(group)),
     '',
     '## Open orders',
     '',
@@ -323,16 +352,8 @@ function frame({ request, synthetic, pulled, csv, records, closed, open }: Backl
     '',
     '## Source and rules',
     '',
-    `- Site: ${plain(request.site)}`,
-    `- Cutoff: ${request.cutoff}`,
-    `- Pull: ${plain(request.pull)}, from the environment ${plain(request.environment)}`,
-    `- Pulled: ${pulled}`,
-    `- File: ${plain(csv)}`,
-    `- Completeness: ${COMPLETE}, ${records} records`,
-    `- Left out: ${closed.length ? `${closed.length} completed or cancelled (${closed.map(ref).join(', ')})` : 'none'}`,
-    `- Rules: ${plain(request.rules)}`,
-    '- Overdue means the due date is before the cutoff. Age is calendar days since the order was opened.',
-    '- Ready means the order may be scheduled. This export does not show crew availability.',
+    ...sourceOf(backlog).map(([name, value]) => `- ${name}: ${plain(value)}`),
+    ...RULES.slice(0, 2).map((r) => `- ${r}`),
     '',
   ]
   return [`${head.join('\n')}\n\n`, `\n\n${tail.join('\n')}`]
@@ -435,3 +456,34 @@ export const FOLLOW_UP_RULES = [
   `After an action you may add one short note, up to ${MAX_NOTE} characters, using only facts of that same order. Leave it out when it adds nothing.`,
   'Never give a cause the export does not show.',
 ]
+
+// Everything the interactive page shows. draft must have passed checkBacklog.
+export function pageOf(backlog: Backlog, draft: string) {
+  const { request, synthetic, pulled, open } = backlog
+  const { shown, more } = followUps(open)
+  const said = (sectionIn(draft) ?? '').split('\n')
+  const text = (markdown: string) => markdown.replace(/\\([\\`*_[\]<>|~#])/g, '$1').replaceAll('&amp;', '&')
+  const card = (key: string, label: string, is: (o: Order) => boolean) => {
+    const { count, hours, unknown } = totalsOf(open.filter(is))
+    return { key, label, count, hours: unknown.length ? `${hours} known hours, ${unknown.length} without` : `${hours} labor ${hours === 1 ? 'hour' : 'hours'}` }
+  }
+  return {
+    site: request.site, cutoff: request.cutoff, synthetic, pulled, more,
+    lead: leadOf(open).map(text).join(' ').trim(),
+    cards: [
+      card('open', 'Outstanding', () => true), card('overdue', 'Overdue', isOverdue), card('today', 'Due today', (o) => o.late === 0),
+      card('ready', 'Ready', isStage('Ready')), card('blocked', 'Blocked', isStage('Blocked')), card('undated', 'No due date', (o) => o.late === null),
+    ],
+    // In the order the employee put them.
+    followUps: said.flatMap((line) => {
+      const o = shown.find((x) => line === lineOf(x) || line.startsWith(`${lineOf(x)} `))
+      return o ? [{ id: o.id, action: text(actionOf(o)), note: text(line.slice(lineOf(o).length).trim()) }] : []
+    }),
+    orders: open.map((o) => ({ ...o, hours: o.hours === null ? null : o.hours / 100 })),
+    totals: [...GROUPS, ...viewsOf(open)].map(([name, is]) => {
+      const orders = open.filter(is)
+      return [name, orders.length, totalsOf(orders).unknown.length ? hoursCell(orders) : totalsOf(orders).hours] as const
+    }),
+    source: sourceOf(backlog), rules: RULES,
+  }
+}

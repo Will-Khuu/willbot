@@ -36,6 +36,7 @@ const hooks = registerHooks({
 })
 fs.symlinkSync(path.join(repo, 'marketplace'), path.join(tmp, 'marketplace'))
 fs.symlinkSync(path.join(repo, 'employee-kit'), path.join(tmp, 'employee-kit'))
+fs.symlinkSync(path.join(repo, 'report-pages'), path.join(tmp, 'report-pages'))
 process.chdir(tmp)
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude')
 const { AsyncQueue, rt } = await import('./runtime.ts')
@@ -1586,7 +1587,8 @@ const editing = (change = (text) => text) => ({ call, write }) => {
 }
 const perfect = ({ call }) => ({ claims: [], criteria: call.options.outputFormat.schema.properties.criteria.items.properties.id.enum.map((id) => ({ id, evidence: 'ok', findings: [], score: 3 })) })
 const roles = () => calls.map((c) => c.role)
-const delivery = (run) => (run.deliveredPath ? fs.readFileSync(run.deliveredPath, 'utf8') : null)
+// The text version, saved beside the page the user opens.
+const delivery = (run) => (run.deliveredPath ? fs.readFileSync(run.deliveredPath.replace(/\.html$/, '.md'), 'utf8') : null)
 
 test('only the verified export becomes a report', async () => {
   reviewer = perfect
@@ -1598,6 +1600,9 @@ test('only the verified export becomes a report', async () => {
       assert.deepEqual([run.status, run.reason], ['succeeded', 'passed'])
       assert.match(delivery(run), /\| Outstanding \| 14 \| 84 \|/)
       assert.match(delivery(run), /1842/)
+      assert.match(run.deliveredPath, /backlog\.html$/)
+      assert.match(fs.readFileSync(run.deliveredPath, 'utf8'), /Export to Excel/)
+      assert.match(engine.resultText(run, runStore.stepsOf(run.id)), new RegExp(`\\[Open the report\\]\\(/api/runs/${run.id}/report\\)`))
       // Neither model gets the export itself.
       for (const c of calls) assert.ok(!c.prompt.includes('id,asset,work'), c.role)
       assert.match(calls.at(-1).prompt, /useful-order/)

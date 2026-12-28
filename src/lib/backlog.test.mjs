@@ -3,11 +3,13 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
+import { crc32 } from 'node:zlib'
 import { test } from 'node:test'
 import { exportPair, ORDERS, REQUEST, STATUS } from './backlogFixture.mjs'
 import { loadLib } from './testing.mjs'
 
-const { checkBacklog, keepFollowUps, loadBacklog, parseCsv, rulesFor, totalsOf, writeBacklog } = await loadLib('backlog.ts')
+const { checkBacklog, keepFollowUps, loadBacklog, pageOf, parseCsv, rulesFor, totalsOf, writeBacklog } = await loadLib('backlog.ts')
 
 const request = (over = {}) => ({ kind: 'work-order-backlog', ...REQUEST, rules: rulesFor(REQUEST), ...over })
 const load = (files = exportPair(), over) => loadBacklog(request(over), files)
@@ -200,4 +202,59 @@ test('a long list of follow-ups is cut, and says so', () => {
   assert.match(text, /15 more overdue or undated orders are under Open orders/)
   assert.equal(checkBacklog(many, text).pass, true)
   assert.deepEqual(ids(many.open).slice(0, 3), ['1', '2', '3'])
+})
+
+// The page's own script, run without a browser.
+const PAGE = fs.readFileSync('report-pages/work-order-backlog.html', 'utf8')
+const script = PAGE.slice(PAGE.lastIndexOf('<script>') + 8, PAGE.lastIndexOf('</script>'))
+const inPage = (code, given = {}) => vm.runInNewContext(`${script}\n;(${code})`, { TextEncoder, ...given })
+const pageData = pageOf(backlog, change('- **WO 1842**: ' + A1842, '- **WO 1842**: ' + A1842 + ' It is P1.'))
+
+// Reads the files in an uncompressed zip, checking each checksum.
+function unzip(bytes) {
+  const buffer = Buffer.from(bytes)
+  const files = {}
+  for (let at = 0; buffer.readUInt32LE(at) === 0x04034b50;) {
+    const [crc, size, name] = [buffer.readUInt32LE(at + 14), buffer.readUInt32LE(at + 18), buffer.readUInt16LE(at + 26)]
+    const data = buffer.subarray(at + 30 + name, at + 30 + name + size)
+    assert.equal(crc32(data), crc)
+    files[buffer.toString('utf8', at + 30, at + 30 + name)] = data.toString('utf8')
+    at += 30 + name + size
+  }
+  return files
+}
+
+test('the page shows the same numbers as the checked report', () => {
+  assert.deepEqual(pageData.cards.map((c) => [c.label, c.count, c.hours]), [['Outstanding', 14, '84 labor hours'], ['Overdue', 5, '39 labor hours'], ['Due today', 2, '6 labor hours'], ['Ready', 6, '29 labor hours'], ['Blocked', 4, '37 labor hours'], ['No due date', 1, '3 labor hours']])
+  assert.equal(pageData.lead, 'Of 5 overdue orders, 2 are ready for scheduling: 9 remaining labor hours. The others: 2 blocked, 1 in progress.')
+  assert.deepEqual(pageData.followUps[0], { id: '1842', action: A1842, note: 'It is P1.' })
+  assert.equal(pageData.followUps.length, 6)
+  // Each card counts what clicking it shows.
+  for (const card of pageData.cards) assert.equal(inPage('select(orders, { group })', { orders: pageData.orders, group: card.key }).length, card.count, card.label)
+})
+
+test('filters, search and sorting pick the right orders', () => {
+  const pick = (over) => [...inPage('select(orders, over)', { orders: pageData.orders, over })].map((o) => o.id)
+  assert.deepEqual(pick({ group: 'overdue', stage: 'Ready' }), ['1842', '1849'])
+  assert.deepEqual(pick({ crew: 'Electrical', priority: 'P1' }), ['1845'])
+  assert.deepEqual(pick({ age: '61-' }), ['1847'])
+  assert.deepEqual(pick({ search: 'pump mech' }), ['1842', '1852'])
+  assert.deepEqual(pick({ sort: 'hours', down: true }).slice(0, 2), ['1847', '1851'])
+  assert.equal(pick({}).at(-1), '1843')
+  assert.equal(pick({ down: true }).at(-1), '1843')
+})
+
+test('the Excel file holds the orders shown, as numbers, dates and plain text', () => {
+  const orders = pageData.orders.map((o) => (o.id === '1842' ? { ...o, id: '01842', work: '=HYPERLINK("http://a.b") <x> & \u0001y' } : o))
+  const files = unzip(inPage("workbook(sheetsFor(data, select(data.orders, { group: 'overdue' }), 'Overdue'))", { data: { ...pageData, orders } }))
+  assert.deepEqual([...files['xl/workbook.xml'].matchAll(/sheet name="([^"]+)"/g)].map((m) => m[1]), ['Orders', 'Follow-ups', 'Totals', 'Source'])
+  const sheet = files['xl/worksheets/sheet1.xml']
+  assert.equal(sheet.match(/<row /g).length, 6)
+  assert.match(sheet, />01842</)
+  assert.match(sheet, /=HYPERLINK\(&quot;http:\/\/a\.b&quot;\) &lt;x&gt; &amp; y/)
+  assert.ok(!sheet.includes('<f>'))
+  // 2026-12-21 as Excel counts days, and 6 hours as a number.
+  assert.match(sheet, /<v>46377<\/v>/)
+  assert.match(sheet, /<c r="M4" s="0"><v>6<\/v><\/c>/)
+  assert.match(files['xl/worksheets/sheet4.xml'], /5 of 14 open orders, filtered by Overdue/)
 })

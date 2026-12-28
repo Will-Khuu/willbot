@@ -205,7 +205,8 @@ A playbook with `report: work-order-backlog` at the top makes a report whose num
 
 1. **The export is checked first.** It needs one CSV and its `_guide.md` from the same pull, and the guide must say that the row count matches the count from JDE. The pull, environment, pull time, columns and rows must agree too. If anything is off, the task waits for you with the reason and shows no totals. Sending it back checks the same files again. For a better export, start a new task.
 2. **will-bot writes the report.** The employee may only put the follow-ups in order and add a short note to each. The export itself never goes into a prompt.
-3. **will-bot compares every draft with the export**, and once more before delivery. A changed number, a swapped order or a made-up one fails, whatever the Reviewer says. You can't accept a report that doesn't match.
+3. **You get an interactive page.** Open it from the chat or the task. Filter by clicking a total, a crew or an age, search, and sort any column. **Export to Excel** saves the orders you see, with the follow-ups, totals and source on their own sheets. The page is one HTML file that needs no internet, so you can also share the file in `drafts/`. A text version is saved beside it.
+4. **will-bot compares every draft with the export**, and once more before delivery. A changed number, a swapped order or a made-up one fails, whatever the Reviewer says. You can't accept a report that doesn't match.
 
 AMS Reporting may give this task to itself, so you can ask for the report in its own chat. The Reviewer still has to be hired.
 
