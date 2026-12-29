@@ -1,9 +1,9 @@
 # Request a pull
 
-1. **Look in `jde_data/` first.** If an export there is recent enough for the question, use it and say how old it is.
+1. **Look in `jde_data/` first.** If an export there fits and the user hasn't chosen yet, ask as "Same data or a new pull" in `SKILL.md` says.
 2. **Pick one approved pull** from `jde_settings.json` that holds the data. If none does, switch to the Design a pull playbook.
 3. **Get a row count to check against.** Ask the user for the table's count from Data Browser, signed in to the same environment as the same user. Without it, nobody can tell whether the export is complete. If they can't get it, go on without `--expect` and say the count is unchecked.
-4. **Tell the user a login window is about to open:** which pull, why, and that they type their JDE password only there. If they asked for the data or the report, that is their go-ahead. If you thought of the pull yourself, ask first. For a pull with a lot of history, suggest a quiet time, because it loads the shared JDE servers.
+4. **Tell the user a login window is about to open:** which pull, why, and that they type their JDE password only there. If they asked for the data or the report, or chose a new pull, that is their go-ahead. If you thought of the pull yourself, ask first. For a pull with a lot of history, suggest a quiet time, because it loads the shared JDE servers.
 5. **Start the pull** with the original script in the `ams-reporting:jde-data` skill. Use `python3` on a Mac and `py` on Windows. Add `--expect` only with a real count:
 
    ```

@@ -29,6 +29,27 @@ The export script, `jde_export.py`, isn't in your folder. It comes with the `ams
 7. **No match?** Ask the user which playbook fits, or propose a new one.
 8. **Corrected by the user?** Fix the work, log the correction, and remember it if it should apply from now on. These files come with will-bot, so don't edit them.
 
+## Same data or a new pull
+
+The user decides which data a report or an answer uses. When a request needs data and `jde_data/` already holds an export that fits, ask before you calculate anything or start a report. Don't pick the old export because it is there.
+
+Ask with one card, "Which data should I use?", with two options:
+
+- **Use the data I have.** Say when it was pulled, how long ago that is, how many rows it has, and any completeness warning from its guide.
+- **Pull new data.** Say which pull, and that a login window opens where they type their JDE password.
+
+Put "(Recommended)" on the data you have if it was pulled today and is complete, and on a new pull otherwise. If they choose a new pull, use the Request a pull playbook and don't ask for their go-ahead again.
+
+Don't ask when:
+
+- the user already said it, such as "use the same data", "refresh it" or "with today's data"
+- they ask about a report or an answer you just gave. Stay on its data
+- the export was just pulled for this request
+- there is no export that fits. Use the Request a pull playbook
+- nobody can answer, as in a routine. Use the newest export and say when it was pulled
+
+Always give the pull time in the reply, so the user can see which data it was.
+
 ## Before the first report
 
 If `jde_settings.json` is missing, use the Set up playbook first. A question that needs no data can still be answered.
@@ -38,7 +59,7 @@ If `jde_settings.json` is missing, use the Set up playbook first. A question tha
 | The request looks like | Playbook file |
 |---|---|
 | First use, a new server, or the export settings need fixing | `playbooks/set-up.md` |
-| A report needs data that isn't in `jde_data/`, or the data is too old | `playbooks/request-a-pull.md` |
+| A report needs data that isn't in `jde_data/`, or the user wants a new pull | `playbooks/request-a-pull.md` |
 | An export just finished, or "what's in this data?" | `playbooks/check-an-export.md` |
 | One question with a short answer, such as a count or a lookup | `playbooks/quick-answer.md` |
 | The work order backlog: open, overdue, ready or blocked maintenance orders, or which can be scheduled | `playbooks/work-order-backlog.md` |
