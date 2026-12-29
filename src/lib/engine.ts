@@ -97,12 +97,14 @@ const kindOf = (bot: Bot, playbook: string) => reportKind(readOrEmpty(playbookFi
 export const reportPlaybook = (bot: Bot): string | null => listPlaybooks(bot).find((p) => kindOf(bot, p) !== null) ?? null
 
 // What a calculated report needs to know, all of it from whoever asked.
-function reportFor(bot: Bot, playbook: string | null, { report, sources = [], deliverable }: NewTask): ReportRequest | null {
+function reportFor(bot: Bot, playbook: string | null, { requesterId, report, sources = [], deliverable }: NewTask): ReportRequest | null {
   const kind = playbook && kindOf(bot, playbook)
   if (!kind) {
     if (report) throw new TaskError(`${bot.name} has no report that will-bot calculates.`)
     return null
   }
+  // The employee asks for what the report needs. The Chief only passes the request on.
+  if (!report && requesterId && getBot(requesterId)?.builtin === 'chief') throw new TaskError(`${bot.name} starts this report itself. Send it the user's request with message_teammate, in their words. It asks for whatever it needs.`)
   if (!report) throw new TaskError(`The playbook ${playbook} needs report: the pull, its environment, the site and the cutoff date. Give the export's CSV and its _guide.md as sources. Ask the user for whatever they did not say.`)
   if (!isDate(report.cutoff)) throw new TaskError('Give the cutoff as a real date, such as 2026-12-28.')
   if (!deliverable.endsWith('.md')) throw new TaskError('This report is a Markdown file, so its name must end in .md.')
@@ -654,7 +656,7 @@ export function resultText(run: Run, steps: readonly Step[]): string {
 }
 
 const NEXT: Partial<Record<Run['status'], string>> = {
-  succeeded: 'Read the file, or its text version if there is one, then give the user the result in a few lines: what it is, where it is with any link given below, and any [CONFIRM] items left in it. Do not rewrite it or assign it again. If the user then says it is wrong, call log_correction with this task id.',
+  succeeded: 'Read the file, or its text version if there is one, then give the user the result in a few lines: what it is, where it is with any link given below, and any [CONFIRM] items left in it. Do not rewrite it, turn it into another kind of file or assign it again. If the user then says it is wrong, call log_correction with this task id.',
   failed: 'Tell the user what failed. Do not assign it again unless they ask.',
   waiting_human: 'Tell the user what is needed. When they answer in chat, pass their words on with answer_task. Never answer for them.',
 }

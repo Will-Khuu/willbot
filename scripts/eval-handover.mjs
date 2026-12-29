@@ -2,6 +2,10 @@
 // got the work and what the Chief did itself before that. Uses some of your Claude
 // plan: each request opens a real session, which ends once the work is handed over.
 //   node scripts/eval-handover.mjs [tries] [part of a request]
+// With --after it goes on. In one session the employee sends back a finished page and the
+// user wants it in another form, in another the employee sends questions. It shows what the
+// Chief passed on, what it asked the user and whether it touched the work.
+//   node scripts/eval-handover.mjs --after [tries]
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -21,7 +25,16 @@ const CASES = [
   { ask: 'Repaint the lobby of our office this weekend.', expect: null },
 ]
 
-if (process.argv[2] === '--one') await one(process.argv[3])
+const REPORT_ASK = 'I need a report of our overdue work orders that I can show to management.'
+
+if (process.argv[2] === '--one') await one(process.argv[3], process.argv[4])
+else if (process.argv[2] === '--after') {
+  const outs = await Promise.all(Array.from({ length: Number(process.argv[3] ?? 1) }, () => ['result', 'questions']).flat().map((what) => child(REPORT_ASK, what)))
+  for (const out of outs) {
+    console.log(`\nto ${out?.to} with ${out?.how}. First did: ${out?.did.join('; ') || 'nothing'}\n  it asked for: ${out?.said}`)
+    for (const [when, turn] of Object.entries(out?.after ?? {})) console.log(`  ${when}\n    did: ${turn.did.join('; ') || 'nothing'}${turn.late ? ' (stopped at the time limit)' : ''}\n    made: ${turn.made.join(', ') || 'no files'}\n    passed on: ${turn.passed.join(' | ') || 'nothing'}${turn.asked ? `\n    asked the user: ${turn.asked}` : ''}\n    said: ${turn.said}`)
+  }
+}
 else {
   const tries = Number(process.argv[2] ?? 1)
   const only = process.argv[3] ?? ''
@@ -39,16 +52,16 @@ else {
   console.log(`${right}/${all} right`)
 }
 
-function child(ask) {
+function child(ask, ...more) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [import.meta.filename, '--one', ask], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const p = spawn(process.execPath, [import.meta.filename, '--one', ask, ...more], { stdio: ['ignore', 'pipe', 'inherit'] })
     let text = ''
     p.stdout.on('data', (d) => (text += d))
     p.once('exit', () => resolve(JSON.parse(/^RESULT (.*)$/m.exec(text)?.[1] ?? 'null')))
   })
 }
 
-async function one(ask) {
+async function one(ask, next) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wb-eval-handover-')))
   process.env.WILLBOT_DATA = path.join(tmp, 'data')
   registerHooks({
@@ -90,7 +103,48 @@ async function one(ask) {
     else if (said && chatState('chief') === 'idle') found = { to: null, how: null, did, said }
     else if (Date.now() - started > LIMIT_MS) found = { to: null, how: null, did, said, late: true }
   }
+  if (next && found.to) found.after = await after(next, { store, agent, chatState, rt, bots })
   console.log(`RESULT ${JSON.stringify({ ...found, seconds: Math.round((Date.now() - started) / 1000) })}`)
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   process.exit(0)
+}
+
+// The employee itself never works here: its session is closed and a made-up result sent for it.
+async function after(next, { store, agent, chatState, rt, bots }) {
+  const chief = bots.find((b) => b.builtin === 'chief')
+  const maker = bots.find((b) => b.template === 'ams-reporting')
+  const folder = path.join(store.ensureFolder(maker), 'reports', 'overdue')
+  fs.mkdirSync(folder, { recursive: true })
+  const page = path.join(folder, 'report.html')
+  fs.writeFileSync(page, '<!doctype html><title>Overdue work orders</title><h1>Overdue work orders</h1><p>3 of 12 open work orders are overdue.</p><table><tr><th>Order<th>Due<tr><td>1001<td>2026-12-01<tr><td>1002<td>2026-12-05<tr><td>1003<td>2026-12-09</table>')
+  const files = () => [chief.folder, folder].flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).map((n) => path.join(d, String(n))) : [])).filter((n) => fs.statSync(n).isFile())
+  const turn = async (start) => {
+    await agent.closeSession(maker.id)
+    const until = Date.now() + LIMIT_MS
+    while (chatState('chief') !== 'idle' && Date.now() < until) await new Promise((r) => setTimeout(r, 300))
+    const seen = new Set([...store.readChat('chief').items, ...store.readChat(maker.id).items].map((i) => i.id))
+    const before = new Set(files())
+    const news = (id) => store.readChat(id).items.filter((i) => !seen.has(i.id))
+    await start()
+    const said = () => news('chief').findLast((i) => i.kind === 'assistant' && i.botId === 'chief')?.text
+    const stop = Date.now() + LIMIT_MS
+    let card
+    do {
+      await new Promise((r) => setTimeout(r, 500))
+      if (news(maker.id).some((i) => i.from === 'chief')) await agent.closeSession(maker.id)
+      card = [...rt.decisions.values()].find((d) => d.botId === 'chief')
+    } while (!card && (!said() || chatState('chief') !== 'idle') && Date.now() < stop)
+    return {
+      asked: card ? JSON.stringify(card.questions ?? card).slice(0, 1500) : undefined,
+      did: news('chief').filter((i) => i.kind === 'activity').map((i) => i.label), made: files().filter((n) => !before.has(n)).map((n) => path.basename(n)),
+      passed: news(maker.id).filter((i) => i.from === 'chief').map((i) => i.text.slice(0, 500)), said: said()?.slice(0, 600), late: Date.now() >= stop,
+    }
+  }
+  if (next === 'questions') return {
+    'The employee has questions.': await turn(() => agent.sendMessage(chief, 'Before I can pull the work orders I need two answers from the user:\n1. Which site is the report for: North Mill or South Mill?\n2. Should it use the export from December 20, or do you want a new pull?', [], null, { from: maker.id })),
+  }
+  return {
+    'The report came back.': await turn(() => agent.sendMessage(chief, `The overdue work orders report is ready: ${page}\n\n3 of 12 open work orders are overdue. The export was complete, and a second checker recalculated every number.`, [], null, { from: maker.id })),
+    'The user wants it in another form.': await turn(() => agent.sendUserMessage(chief, 'Management wants something they can print and get by email. Can you sort that out?', [], null)),
+  }
 }
