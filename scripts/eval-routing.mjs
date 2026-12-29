@@ -24,7 +24,7 @@ const { hireFromCatalog } = await import('../src/lib/hire.ts')
 const { candidate, routeTask, takesTasks } = await import('../src/lib/routing.ts')
 
 listBots()
-for (const id of ['ams-marketing', 'ams-reporting', 'ams-work-requests', 'application-tracker', 'followup-drafter', 'interview-coach', 'job-scout', 'reviewer']) hireFromCatalog(id)
+for (const id of ['ams-approvals', 'ams-marketing', 'ams-reporting', 'ams-work-requests', 'application-tracker', 'followup-drafter', 'interview-coach', 'job-scout', 'reviewer']) hireFromCatalog(id)
 const bots = listBots()
 const team = bots.filter(takesTasks).map(candidate)
 const kindOf = (id) => bots.find((b) => b.id === id).template ?? id

@@ -1,0 +1,5 @@
+{
+  "name": "ams-approvals",
+  "description": "Shows the JD Edwards work requests that wait for approval at AMS (Asset Management Solutions), and sends a person's approvals and denials. A person types the login for each pull and each send in a terminal window.",
+  "version": "1.0.0"
+}
