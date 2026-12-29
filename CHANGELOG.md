@@ -2,9 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
-## Next
+## 0.12.0
 
 - New in the marketplace: **AMS Work Requests**. It asks you a few questions to make one JD Edwards work request, or turns an email or spreadsheet into several. You approve every row, then type your JD Edwards password in a terminal window to send them. Once JD Edwards may have received a file, it won't send that file again.
+- AMS Work Requests is new, so set it up with a development server first. Create one work request, and compare it with what you approved before you use production.
 
 ## 0.11.0
 
