@@ -299,6 +299,17 @@ The chat does not show which model was picked. Each pick and its reason are save
 
 When an employee keeps a todo list with Claude Code's TodoWrite or TaskCreate and TaskUpdate tools, the list shows above the composer with a done count, for example "Tasks 3/7". Each task is marked done, in progress or pending. Only the employee's own list shows, not its subagents'. The list hides when it is empty, or when every task is done and the employee is idle. The chat file keeps the latest list for each Claude Code session. The tool calls themselves no longer show as activity lines.
 
+## Dashboard
+
+Click **Dashboard** at the top of the sidebar to see everything in one place:
+
+- **Needs you:** drafts to approve, questions to answer, approvals, and reports that are blocked. The number beside Dashboard counts these and nothing else.
+- **Waiting on others:** what someone outside the team owes you. **Draft reminder** puts a message in the employee's chat for you to check. It isn't sent until you send it.
+- **Ready to use:** the latest 20 finished files. A backlog report shows its totals only while its export still passes the check.
+- **Team activity:** what employees are working on, and the next routines.
+
+A decision opens beside the page, with the draft, its checks and what happens if you approve. If the task changed after you opened it, your decision isn't applied and you see the new version first. If the page says it couldn't refresh, what you see may be out of date.
+
 ## Needs you
 
 The roster starts with **Needs you** when there are open decisions or tracked items. Approval and question

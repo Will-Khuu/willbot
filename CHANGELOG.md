@@ -2,6 +2,14 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.10.0
+
+- New **Dashboard** at the top of the sidebar. It shows what needs you, who you are waiting on, what is ready to use and what your team is doing. The number beside it counts only the decisions waiting for you.
+- Review a draft, answer a question or approve an action without leaving the page. Before you approve, it says what will happen.
+- If something changed after you opened it, your decision isn't applied and you see the new version first.
+- **Draft reminder** writes a follow-up message for you to check. Nothing is sent until you send it.
+- Your chats keep going while the Dashboard is open, and text you haven't sent stays where it was.
+
 ## 0.9.0
 
 - AMS Reporting has a new **work order backlog** report. It shows which overdue jobs can be scheduled, what is holding up the others, and the hours left by crew.
