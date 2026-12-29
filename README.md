@@ -47,7 +47,7 @@ will-bot is a chat app on your Mac or Windows computer for a small team of AI em
 
 ## Features
 
-A **Needs you** inbox gathers decisions and tracked work, with automatic follow-ups on outside replies and overdue work.
+A **Dashboard** shows what needs you, what you are waiting on and what is finished. A **Needs you** inbox gathers decisions and tracked work, with automatic follow-ups on outside replies and overdue work.
 
 <table>
 <tr>
