@@ -148,10 +148,8 @@ async function seed() {
     details: 'It goes to Dana Whitfield. Ask her for the names of the people who are coming.',
   })
   hoursAgo(26)
-  decideRun(runs.invitation, 'revise', 'Too much marketing talk. Open with the late parts question she asked us.', 'user')
+  decideRun(runs.invitation, getRun(runs.invitation).ask.id, 'revise', 'Too much marketing talk. Open with the late parts question she asked us.', 'user')
   await reaches(runs.invitation, 'waiting_human')
-  const { itemId } = getRun(runs.invitation)
-  store.saveItems(store.listItems().map((i) => (i.id === itemId ? { ...i, due: day(1) } : i)))
 
   hoursAgo(24)
   store.createItem('chief', {
@@ -176,9 +174,9 @@ async function seed() {
 
   if (args.scene === 'cleared') {
     hoursAgo(2)
-    decideRun(runs.invitation, 'accept', '', 'user')
+    decideRun(runs.invitation, getRun(runs.invitation).ask.id, 'accept', '', 'user')
     await reaches(runs.invitation, 'succeeded')
-    decideRun(runs.blocked, 'cancel', '', 'user')
+    decideRun(runs.blocked, getRun(runs.blocked).ask.id, 'cancel', '', 'user')
   }
 
   if (args.extra) {

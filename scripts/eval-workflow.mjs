@@ -63,8 +63,8 @@ while (!isOver(runs.getRun(id).status) && runs.getRun(id).status !== 'waiting_hu
     if (c.status !== 'waiting_human') continue
     const asks = c.reason === 'missing_information'
     console.log(`${c.brief.deliverable} needs the user: ${c.reason}. ${asks ? 'Answering.' : 'This script accepts it, which is not a pass.'}`)
-    if (asks) engine.decideRun(c.id, 'revise', 'Use only the facts file and tag anything else [CONFIRM].', 'user')
-    else engine.decideRun(c.id, 'accept', '', 'user')
+    if (asks) engine.decideRun(c.id, c.ask.id, 'revise', 'Use only the facts file and tag anything else [CONFIRM].', 'user')
+    else engine.decideRun(c.id, c.ask.id, 'accept', '', 'user')
   }
   engine.pump()
   await pause(1000)

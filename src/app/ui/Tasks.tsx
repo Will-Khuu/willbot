@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { isOver, spent, thousands, tokensOf, tokenWords, type HumanDecision, type RunSummary, type RunTrace, type Step, type Verdict } from '@/lib/runs'
 import { hasDraft } from '@/lib/graph'
+import { offersOf } from '@/lib/decide'
 import { askOf, endWords } from '@/lib/workflow'
 import { overlap, partName, spanOf, spanWords, stepSpan, underWay, type Span } from '@/lib/trace'
 import type { BotView } from '@/lib/types'
@@ -174,10 +175,15 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
+  // The question the user is looking at, null while there is none. A newer one has
+  // to be opened before it can be decided, so a button never changes under a click.
+  const [seen, setSeen] = useState<string | null | undefined>(undefined)
 
   const refresh = useCallback(async () => {
     try {
-      setTrace(await api.run(id))
+      const fresh = await api.run(id)
+      setTrace(fresh)
+      setSeen((before) => (before === undefined ? (fresh.run.ask?.id ?? null) : before))
     } catch (e) {
       setError((e as Error).message)
     }
@@ -194,12 +200,14 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
   const { run, steps, draft, problems } = trace
   const ask = run.status === 'waiting_human' ? askOf(run, steps) : null
 
-  const decide = async (decision: HumanDecision) => {
+  const offers = offersOf(trace)
+  const isNewer = run.ask !== null && run.ask.id !== seen
+
+  const send = async (post: () => Promise<unknown>) => {
     setError(null)
     setBusy(true)
     try {
-      await api.decideRun(id, decision, note)
-      setNote('')
+      await post()
     } catch (e) {
       setError((e as Error).message)
     }
@@ -207,6 +215,11 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
     await refresh()
     onChange()
   }
+  const decide = (decision: HumanDecision) => send(async () => {
+    await api.decideRun(id, seen ?? '', decision, decision === 'cancel' ? '' : note)
+    setNote('')
+    setSeen(null)
+  })
 
   const saveTest = async () => {
     setError(null)
@@ -248,17 +261,18 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
         Total ${spent(steps).toFixed(2)} at API prices · tokens: {tokenWords(tokensOf(steps))}
       </p>
       {draft && (
-        <details className="routineHistory taskMore">
+        <details key={isNewer ? 'newer' : 'seen'} open={isNewer} className="routineHistory taskMore">
           <summary>{run.status === 'succeeded' ? 'The file' : 'Last draft'}</summary>
           <div className="routineDetail taskDraft">{draft}</div>
         </details>
       )}
-      {error && (
+      {/* An error about the older question would contradict the notice below. */}
+      {error && !isNewer && (
         <p className="formError" role="alert">
           {error}
         </p>
       )}
-      {run.status === 'waiting_human' && (
+      {offers.note && (
         <>
           <label className="fieldLabel" htmlFor={`task-note-${id}`}>
             Your answer, or what to change
@@ -271,19 +285,30 @@ function Trace({ id, live, onChange, onTestSaved }: { id: string; live: boolean;
           {saved ? 'Saved under Tests of the employee who did it' : 'Save as a test'}
         </button>
       )}
-      {!isOver(run.status) && (
+      {isNewer && (
+        <div className="stack">
+          <p className="formError" role="alert">{seen ? 'This task changed after you opened it. Look at what is here now, then decide.' : 'This task needs you now. Look at what is here, then decide.'}</p>
+          <button className="primaryButton alignStart" onClick={() => {
+            setSeen(run.ask!.id)
+            setError(null)
+          }}>
+            {seen ? 'Decide on this version' : 'Decide'}
+          </button>
+        </div>
+      )}
+      {!isOver(run.status) && !isNewer && (
         <div className="row">
-          {run.status === 'waiting_human' && (
+          {offers.note && (
             <button className="primaryButton" disabled={busy} onClick={() => void decide('revise')}>
               Send back
             </button>
           )}
-          {ask && (draft || !ask.final) && (
+          {offers.approve && (
             <button className="secondaryButton" disabled={busy} onClick={() => void decide('accept')}>
-              {ask.final ? 'Accept as is' : 'Approve'}
+              {offers.approve === 'draft' ? 'Accept as is' : 'Approve'}
             </button>
           )}
-          <button className="secondaryButton" disabled={busy} onClick={() => void decide('cancel')}>
+          <button className="secondaryButton" disabled={busy} onClick={() => void (run.ask ? decide('cancel') : send(() => api.stopRun(id)))}>
             Cancel task
           </button>
         </div>

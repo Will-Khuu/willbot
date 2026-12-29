@@ -13,7 +13,7 @@ const day = (n) => ago(n * DAY).slice(0, 10)
 
 const employee = (over = {}) => ({
   id: 'scout', name: 'Scout', chief: false, paused: false, createdAt: ago(DAY), folder: '/work', folderMissing: false,
-  pluginMissing: false, accounts: [], chat: [], chatUnreadable: false, cards: [], routines: [], items: [], testRuns: [], corrections: [], suggestions: [], ...over,
+  pluginMissing: false, accounts: [], chat: [], chatUnreadable: false, cards: [], routines: [], items: [], asks: [], testRuns: [], corrections: [], suggestions: [], ...over,
 })
 const routine = (over = {}) => ({
   id: 'r1', name: 'Morning scan', enabled: true, watchFires: 0, schedule: { kind: 'daily', time: '09:00' }, lastRunAt: null, runs: [], ...over,

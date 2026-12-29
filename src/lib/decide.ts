@@ -105,7 +105,7 @@ export function cancelWords({ run }: Pick<RunView, 'run'>): string {
 
 // Why a decision would no longer be about what the user was looking at, or null.
 export function staleWords(seen: RunView, fresh: RunView): string | null {
-  const stamp = ({ run, steps, draft }: RunView) => [run.status, run.reason, steps.at(-1)?.id, latestArtifact(steps)?.sha256, draft === null].join('|')
+  const stamp = ({ run, draft }: RunView) => [run.status, run.ask?.id, draft === null].join('|')
   if (seen.run.status !== 'waiting_human' || stamp(seen) === stamp(fresh)) return null
   switch (fresh.run.status) {
     case 'waiting_human': return 'This task changed after you opened it. Look at what is here now, then decide.'

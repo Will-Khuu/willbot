@@ -59,7 +59,7 @@ while (['queued', 'running', 'waiting_child'].includes(runs.getRun(id).status)) 
   for (const c of runs.childrenOf(id)) {
     if (c.status !== 'waiting_human') continue
     console.log(`The report needs the user: ${c.reason}. Accepting it as it is.`)
-    engine.decideRun(c.id, 'accept', '', 'user')
+    engine.decideRun(c.id, c.ask.id, 'accept', '', 'user')
   }
   engine.pump()
   await pause(2000)

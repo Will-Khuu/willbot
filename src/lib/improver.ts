@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { playbookFile, standardsFor, versionOf } from './brief'
 import { holdFor, reviewerFor, TaskError } from './engine'
+import { isRetired } from './employee'
 import { billingOverride } from './env'
 import { ANSWER_TOOL, runHeadless } from './headless'
 import { parseCorrections } from './health'
@@ -88,6 +89,7 @@ export function startSuggestion(id: string): void {
   const s = getSuggestion(id)
   const bot = s && getBot(s.employeeId)
   if (!s || !bot) throw new TaskError('There is no such suggestion.')
+  if (isRetired(bot)) throw new TaskError(`${bot.name} is retired. Restore it first.`)
   if (s.status !== 'found' && s.status !== 'failed') throw new TaskError('This was already started.')
   if (!reviewerFor(bot.id)) throw new TaskError('Testing a fix needs the Reviewer. Hire it from the marketplace with the + button.')
   closeItem(s.itemId)

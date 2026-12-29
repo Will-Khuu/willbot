@@ -57,6 +57,7 @@ const {
 } = await import('./telegram.ts')
 const store = await import('./store.ts')
 const agent = await import('./agent.ts')
+const runStore = await import('./runStore.ts')
 const { itemTools } = await import('./itemTools.ts')
 process.chdir(originalCwd)
 hooks.deregister()
@@ -189,6 +190,7 @@ afterEach(async () => {
   clearTimeout(rt.telegram?.timer)
   clearInterval(rt.telegram?.itemTimer)
   rt.telegram = undefined
+  runStore.closeRunStore()
   fs.rmSync(dataDir, { recursive: true, force: true })
 })
 
@@ -970,6 +972,112 @@ test('notice loop rechecks status after presence and serializes overlapping pass
   await pass
   assert.deepEqual(sentTexts(calls), [])
   assert.equal(store.readItems()[0].phoneNotice, null)
+})
+
+// A task that waits for the user, saved the way the engine saves one.
+const DAY_MS = 86_400_000
+let tasks = 0
+function waitingTask(goal = 'Write a post') {
+  const id = `task-${++tasks}`
+  const at = new Date().toISOString()
+  runStore.insertRun({
+    id, taskId: id, parentRunId: null, parentStepId: null, requesterId: 'builder', employeeId: 'research', reviewerId: null, status: 'queued', reason: null, workflow: null,
+    brief: { goal, details: '', deliverable: 'post.md', playbook: null, sources: [], background: [], rules: { sections: [], limits: [] }, reviewGuide: '', criteria: [], notes: null, report: null },
+    maxAttempts: 1, budgetUsd: 1, deliveredPath: null, reported: null, ask: null, itemId: null, createdAt: at, updatedAt: at,
+  })
+  asks(id)
+  return id
+}
+const asks = (id) => runStore.updateRun(id, { status: 'waiting_human', reason: 'max_attempts', ask: runStore.newAsk([]) }, { type: 'asked' })
+const answers = (id) => assert.ok(runStore.saveDecision(id, runStore.getRun(id).ask.id, { decision: 'revise', note: 'Shorter.', by: 'user', nodeId: null, attempt: 1 }))
+const noticeOf = (id) => runStore.getRun(id).ask?.notice
+const NOTICE = 'Needs you · Builder Bot: Decide on: Write a post'
+
+test('a waiting task sends one notice, and one more when it asks again', async (t) => {
+  writeConfig(config())
+  const calls = network(t)
+  const id = waitingTask()
+  await Promise.all([sendPendingItemNotices(), sendPendingItemNotices()])
+  assert.deepEqual([sentTexts(calls), noticeOf(id)], [[NOTICE], 'sent'])
+  runStore.closeRunStore()
+  await sendPendingItemNotices()
+  assert.equal(sentTexts(calls).length, 1)
+  answers(id)
+  asks(id)
+  await sendPendingItemNotices()
+  await sendPendingItemNotices()
+  assert.deepEqual(sentTexts(calls), [NOTICE, NOTICE])
+})
+
+test('an answered or old question of a task never reaches the phone', async (t) => {
+  writeConfig(config())
+  const calls = network(t)
+  const answered = waitingTask()
+  answers(answered)
+  await sendPendingItemNotices()
+  const old = waitingTask()
+  const at = Date.parse(runStore.getRun(old).ask.at)
+  await sendPendingItemNotices(new Date(at + DAY_MS + 1))
+  assert.deepEqual(sentTexts(calls), [])
+  await sendPendingItemNotices(new Date(at + DAY_MS))
+  assert.equal(sentTexts(calls).length, 1)
+})
+
+test('a task answered while will-bot looks for the user, or sends another notice, sends none', async (t) => {
+  writeConfig(config())
+  let second
+  const calls = network(t, (method) => {
+    if (method === 'sendMessage' && noticeOf(second) === 'pending') answers(second)
+  })
+  const first = waitingTask()
+  second = waitingTask('Never sent')
+  await sendPendingItemNotices()
+  assert.deepEqual([sentTexts(calls), noticeOf(first)], [[NOTICE], 'sent'])
+  const third = waitingTask()
+  presence.isAway = async () => {
+    answers(third)
+    return true
+  }
+  await sendPendingItemNotices()
+  assert.equal(sentTexts(calls).length, 1)
+})
+
+test('a task notice that could not be sent stays pending and goes out later', async (t) => {
+  writeConfig(config())
+  let down = true
+  const calls = network(t, (method) => (method === 'sendMessage' && down ? Response.json({ ok: false, description: 'down' }, { status: 500 }) : undefined))
+  const quiet = t.mock.method(console, 'error', () => {})
+  const id = waitingTask()
+  await sendPendingItemNotices()
+  assert.deepEqual([noticeOf(id), quiet.mock.callCount()], ['pending', 1])
+  down = false
+  await sendPendingItemNotices()
+  await sendPendingItemNotices()
+  assert.deepEqual([sentTexts(calls).length, noticeOf(id)], [2, 'sent'])
+})
+
+test('a decision made while its notice is being sent stays, and so does the next question', async (t) => {
+  writeConfig(config())
+  let during
+  const calls = network(t, (method) => {
+    if (method === 'sendMessage') during?.()
+  })
+  const id = waitingTask()
+  during = () => answers(id)
+  await sendPendingItemNotices()
+  const { status, ask } = runStore.getRun(id)
+  assert.deepEqual([status, ask, runStore.stepsOf(id).length], ['queued', null, 1])
+
+  asks(id)
+  during = () => {
+    answers(id)
+    asks(id)
+  }
+  await sendPendingItemNotices()
+  assert.equal(noticeOf(id), 'pending')
+  during = undefined
+  await sendPendingItemNotices()
+  assert.deepEqual([noticeOf(id), sentTexts(calls).length], ['sent', 3])
 })
 
 test('a refused update tool_use produces no misleading activity in the session', async () => {

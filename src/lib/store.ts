@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { assertOwnFolders, stampText, unstampText, WorkspaceError } from './clientWorkspace'
 import { dataPath } from './dataDir'
 import { publish } from './runtime'
 import { assertItemCaps, ItemsFileSchema, newItem, patchItem, prune, type Item, type ItemInput, type ItemPatch } from './items'
@@ -9,6 +10,7 @@ import { syncKeepAwake } from './keepAwake'
 import { chatTitle, lastLine, lastReplyAt, type LastLine } from './chatlog'
 import { addVersion, currentHandbook, restoreVersion } from './handbook'
 import { EMPTY_EVAL_FILE } from './evals'
+import { isRetired } from './employee'
 import { EGG_JOB, HR_ID } from './hr'
 import { applyOrder } from './roster'
 import { parseMemory, serializeMemory, oneLine, today } from './memory'
@@ -77,6 +79,7 @@ function newBot(seed: Seed, createdAt: string): Bot {
     browser: seed.id === 'builder',
     router: true,
     paused: false,
+    retiredAt: null,
     pinned: false,
     createdAt,
   }
@@ -86,13 +89,13 @@ function newBot(seed: Seed, createdAt: string): Bot {
 function writeAtomic(file: string, contents: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`
-  fs.writeFileSync(tmp, contents, { mode: 0o600 })
+  fs.writeFileSync(tmp, stampText(contents), { mode: 0o600 })
   fs.renameSync(tmp, file)
 }
 
 function readText(file: string): string | null {
   try {
-    return fs.readFileSync(file, 'utf8')
+    return unstampText(fs.readFileSync(file, 'utf8'), file)
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw e
@@ -103,7 +106,8 @@ export function isBotId(id: string): boolean {
   return BOT_ID.test(id)
 }
 
-export function listBots(): Bot[] {
+// Everyone, retired or not, as saved.
+function readBots(): Bot[] {
   const raw = readText(BOTS_FILE)
   if (raw === null) {
     const now = new Date().toISOString()
@@ -117,6 +121,20 @@ export function listBots(): Bot[] {
     browser: b.browser ?? b.id === 'builder',
     router: b.router ?? true,
   }))
+}
+
+// A retired employee counts as paused, so everything that a pause stops is
+// stopped for it too, and handing it back changes nothing. What the user had
+// set comes back when it is restored.
+const asShown = (bot: Bot): Bot => (isRetired(bot) ? { ...bot, paused: true } : bot)
+
+// The team: everyone who can be given work.
+export function listBots(): Bot[] {
+  return readBots().filter((b) => !isRetired(b))
+}
+
+export function listRetired(): Bot[] {
+  return readBots().filter(isRetired).map(asShown)
 }
 
 // False until the first start creates the starter employees.
@@ -142,37 +160,47 @@ function saveBots(bots: Bot[]): void {
   writeAtomic(BOTS_FILE, JSON.stringify(bots, null, 2) + '\n')
 }
 
+// Retired employees too, for their names and records.
 export function getBot(id: BotId): Bot | null {
-  return listBots().find((b) => b.id === id) ?? null
+  const bot = readBots().find((b) => b.id === id)
+  return bot ? asShown(bot) : null
 }
 
 export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'template'>>
 
 // Returns null when the team is full.
 export function createBot(name: string, job: string, settings: BotSettings = {}): Bot | null {
-  const bots = listBots()
-  if (bots.length >= MAX_BOTS) return null
+  if (listBots().length >= MAX_BOTS) return null
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'bot'
   const id = `${slug}-${randomUUID().slice(0, 4)}`
   const bot = { ...newBot({ id, name, job, builtin: null }, new Date().toISOString()), ...settings }
-  saveBots([...bots, bot])
+  saveBots([...readBots(), bot])
   return bot
 }
 
 export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned' | 'managerId'>>
 
-export function updateBot(id: BotId, patch: BotPatch): Bot | null {
-  const bots = listBots()
+function changeBot(id: BotId, patch: Partial<Bot>): Bot | null {
+  const bots = readBots()
   const i = bots.findIndex((b) => b.id === id)
   if (i < 0) return null
   const next = { ...bots[i]!, ...patch }
   bots[i] = next
   saveBots(bots)
-  return next
+  return asShown(next)
+}
+
+export function updateBot(id: BotId, patch: BotPatch): Bot | null {
+  return changeBot(id, patch)
+}
+
+// null puts it back on the team.
+export function setRetired(id: BotId, at: string | null): Bot | null {
+  return changeBot(id, { retiredAt: at })
 }
 
 export function reorderBots(ids: readonly BotId[]): void {
-  saveBots(applyOrder(listBots(), ids))
+  saveBots(applyOrder(readBots(), ids))
 }
 
 export function addExtraFolder(botId: BotId, folder: string): Bot | null {
@@ -185,7 +213,7 @@ export function addExtraFolder(botId: BotId, folder: string): Bot | null {
 // The working folder is left on disk: it may hold files the user still wants.
 export function deleteBot(id: BotId): void {
   saveItems(readItems().filter((item) => item.botId !== id))
-  saveBots(listBots().filter((b) => b.id !== id))
+  saveBots(readBots().filter((b) => b.id !== id))
   fs.rmSync(chatFile(id), { force: true })
   fs.rmSync(dataPath('chats', id), { recursive: true, force: true })
   fs.rmSync(dataPath('sessions', id), { recursive: true, force: true })
@@ -268,7 +296,7 @@ function readPast(id: BotId): { chats: PastFile[]; complete: boolean } {
       const { mtimeMs } = fs.statSync(file)
       let past = pastFiles.get(file)
       if (past?.mtimeMs !== mtimeMs) {
-        const { items, sessionId } = ChatSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')))
+        const { items, sessionId } = ChatSchema.parse(JSON.parse(readText(file)!))
         past = { mtimeMs, sessionId, info: { id: chatId, title: chatTitle(items), at: items.at(-1)?.at ?? new Date(mtimeMs).toISOString() } }
         pastFiles.set(file, past)
       }
@@ -295,7 +323,7 @@ export function sessionIdsInUse(id: BotId): Set<string> | null {
 // Everything said in every chat, oldest first. An employee is in one chat at a
 // time, so this is the order it happened.
 export function readTimeline(id: BotId): ChatItem[] {
-  const past = readPast(id).chats.flatMap(({ info }) => ChatSchema.parse(JSON.parse(fs.readFileSync(pastFile(id, info.id), 'utf8'))).items)
+  const past = readPast(id).chats.flatMap(({ info }) => ChatSchema.parse(JSON.parse(readText(pastFile(id, info.id))!)).items)
   const { items } = readChat(id)
   return past.length ? [...past, ...items].sort((a, b) => a.at.localeCompare(b.at)) : items
 }
@@ -362,6 +390,8 @@ export function readHandbookVersions(): HandbookVersion[] {
   try {
     return loadHandbookVersions()
   } catch (e) {
+    // Another client's handbook is not a broken one: nothing may go on without the right one.
+    if (e instanceof WorkspaceError) throw e
     console.error('will-bot: failed to read the team handbook', e)
     return []
   }
@@ -414,7 +444,11 @@ export function readEvals(id: BotId): EvalFile {
   }
 }
 
+// Saving comes before the first test of a run, so this also keeps a retired
+// employee's tests from starting.
 export function updateEvals(id: BotId, change: (file: EvalFile) => EvalFile): EvalFile {
+  const bot = getBot(id)
+  if (bot && isRetired(bot)) throw new Error(`${bot.name} is retired, so its tests can't run or change.`)
   const next = change(loadEvals(id))
   writeAtomic(evalsFile(id), JSON.stringify(next, null, 2) + '\n')
   return next
@@ -422,6 +456,7 @@ export function updateEvals(id: BotId, change: (file: EvalFile) => EvalFile): Ev
 
 // The default folder is created on first use; a folder the user chose must already exist.
 export function ensureFolder(bot: Bot): string {
+  assertOwnFolders([bot.folder, ...bot.extraFolders])
   if (bot.folder === defaultFolder(bot.id)) fs.mkdirSync(bot.folder, { recursive: true, mode: 0o700 })
   return fs.realpathSync(bot.folder)
 }
@@ -533,6 +568,13 @@ export function resetWatchFires(botId: BotId): void {
   const needsReset = routines.some((r) => r.botId === botId && r.watchFires !== 0)
   if (!needsReset) return
   saveRoutines(routines.map((r) => (r.botId === botId ? { ...r, watchFires: 0 } : r)))
+}
+
+// Off, not deleted: what they were and what they did stays.
+export function turnOffRoutines(botId: BotId): void {
+  const routines = readRoutines()
+  if (!routines.some((r) => r.botId === botId && r.enabled)) return
+  saveRoutines(routines.map((r) => (r.botId === botId && r.enabled ? { ...r, enabled: false, nextRunAt: null } : r)))
 }
 
 export function createRoutine(botId: BotId, input: RoutineInput, now: Date = new Date(), enabled = true): Routine {

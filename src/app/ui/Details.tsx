@@ -1,5 +1,6 @@
 'use client'
 
+import { isRetired } from '@/lib/employee'
 import { isHr } from '@/lib/hr'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { MODELS, type BotView, type Capabilities, type MemoryEntry, type Model } from '@/lib/types'
@@ -8,6 +9,7 @@ import { api } from './api'
 import { Icon } from './icons'
 import { Improvements } from './Improvements'
 import { Routines } from './Routines'
+import { RetiredActions, RetireEmployee } from './Retire'
 import { Screen } from './Screen'
 import { Tasks } from './Tasks'
 import { Tests } from './Tests'
@@ -35,7 +37,8 @@ type Props = {
   onSaveRouter: (router: boolean) => Promise<void>
   team: readonly BotView[]
   onSaveManager: (managerId: string | null) => Promise<void>
-  onDelete: () => Promise<void>
+  // It was retired, restored, or deleted for good.
+  onLeft: (how: 'retired' | 'restored' | 'deleted') => Promise<void>
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -50,7 +53,7 @@ function setupChips(caps: Capabilities, botId: string): string[] {
 }
 
 export function Details(props: Props) {
-  const { bot, memory, caps, open, focus, onClose, onSaveJob, onSaveMemory, onDelete } = props
+  const { bot, memory, caps, open, focus, onClose, onSaveJob, onSaveMemory, onLeft } = props
   // Reloads the tests when a task was saved as one.
   const [testsSaved, setTestsSaved] = useState(0)
   const [editingJob, setEditingJob] = useState(false)
@@ -172,6 +175,44 @@ export function Details(props: Props) {
 
   const names = caps && !('error' in caps) ? caps.models : {}
   const tools = caps && [...setupChips(caps, bot.id), ...(bot.browser && !isHr(bot) ? ['Browser'] : []), 'Memory']
+
+  // Only what can be read. Nothing here can start or change anything of a retired employee.
+  if (isRetired(bot)) {
+    return (
+      <aside id="details" className={`panel${open ? ' open' : ''}`} aria-label={`${bot.name} details`} hidden={!open}>
+        <div className="paneHead panelHead">
+          <button className="iconButton" aria-label="Close panel" data-tip="Close" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <div className="panelScroll" ref={scroller}>
+          <RetiredActions key={bot.id} bot={bot} onLeft={onLeft} />
+          <section className="panelSection" aria-labelledby="job-label">
+            <h3 className="sectionLabel" id="job-label">
+              Job
+            </h3>
+            <p className="detailText">{bot.job}</p>
+          </section>
+          {memory.length > 0 && (
+            <section className="panelSection" aria-labelledby="memory-label">
+              <h3 className="sectionLabel" id="memory-label">
+                Memory
+              </h3>
+              <ul className="memoryList">
+                {memory.map((m, i) => (
+                  <li key={`${i}-${m.text}`} className="memoryItem">
+                    <span className="memoryText">{m.text}</span>
+                    <span className="memoryMeta">{m.date}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <Tasks bot={bot} onTestSaved={() => {}} />
+        </div>
+      </aside>
+    )
+  }
 
   return (
     <aside id="details" className={`panel${open ? ' open' : ''}`} aria-label={`${bot.name} details`} hidden={!open}>
@@ -475,18 +516,7 @@ export function Details(props: Props) {
             Runs with your Claude Code permissions and settings, exactly like a Claude Code session. When Claude Code would
             ask you, the question shows up in this chat.
           </p>
-          {bot.builtin !== 'chief' && (
-            <button
-              className="dangerButton alignStart"
-              onClick={() => {
-                if (window.confirm(`Delete ${bot.name}? Its chat and memory are removed. Its working folder stays on disk.`)) {
-                  void onDelete()
-                }
-              }}
-            >
-              Delete {bot.name}
-            </button>
-          )}
+          {bot.builtin !== 'chief' && <RetireEmployee key={bot.id} bot={bot} onLeft={onLeft} />}
         </section>
       </div>
 

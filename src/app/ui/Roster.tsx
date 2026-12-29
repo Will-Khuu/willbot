@@ -15,7 +15,9 @@ import { UsageMeter } from './UsageMeter'
 const SHOW_HANDBOOK_AND_PLUGINS = false
 
 type Props = {
+  // The team. Retired employees are listed apart from it.
   bots: BotView[]
+  retired: BotView[]
   selectedId: string | null
   pluginsOpen: boolean
   phoneOpen: boolean
@@ -82,10 +84,11 @@ function Me({ user, account }: { user: string | null; account: Account | undefin
 }
 
 export function Roster(props: Props) {
-  const { bots, selectedId, usage, now, isUnread } = props
+  const { bots, retired, selectedId, usage, now, isUnread } = props
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
   const shown = rosterOrder(bots.filter((b) => matches(b, q)))
+  const chatOpen = !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen && !props.marketplaceOpen && !props.dashboardOpen
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
 
@@ -115,7 +118,8 @@ export function Roster(props: Props) {
     const order = beside && moveBeside(bots, id, beside, up ? 'before' : 'after')
     if (order) props.onReorder(order)
   }
-  const nameOf = (id: string) => bots.find((b) => b.id === id)?.name ?? id
+  const shownRetired = retired.filter((b) => matches(b, q))
+  const nameOf = (id: string) => [...bots, ...retired].find((b) => b.id === id)?.name ?? id
 
   return (
     <nav className="sidebar" aria-label="Employees">
@@ -161,13 +165,13 @@ export function Roster(props: Props) {
         {props.decisions ? <span className="dashboardCount">{props.decisions}</span> : null}
       </button>
 
-      {!props.dashboardOpen && <NeedsYou bots={bots} now={now} onSelect={props.onSelect} onChanged={props.onItemChanged} />}
+      {!props.dashboardOpen && <NeedsYou bots={[...bots, ...retired]} now={now} onSelect={props.onSelect} onChanged={props.onItemChanged} />}
 
       <ul className="employeeList">
         {shown.map((b) => {
           const line = preview(b, nameOf)
           const unread = isUnread(b)
-          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen && !props.marketplaceOpen && !props.dashboardOpen
+          const current = b.id === selectedId && chatOpen
           return (
             <li
               key={b.id}
@@ -215,7 +219,36 @@ export function Roster(props: Props) {
             </li>
           )
         })}
-        {shown.length === 0 && <li className="mutedText searchEmpty">No employee matches “{query.trim()}”.</li>}
+        {shown.length + shownRetired.length === 0 && <li className="mutedText searchEmpty">No employee matches “{query.trim()}”.</li>}
+        {shownRetired.length > 0 && (
+          <li>
+            <details open={q || (chatOpen && retired.some((b) => b.id === selectedId)) ? true : undefined}>
+              <summary className="mutedText">Retired ({shownRetired.length})</summary>
+              <ul>
+                {shownRetired.map((b) => {
+                  const current = b.id === selectedId && chatOpen
+                  return (
+                    <li key={b.id} className="employeeItem">
+                      <button
+                        className={`employeeRow${current ? ' selected' : ''}`}
+                        aria-current={current ? 'page' : undefined}
+                        aria-label={[b.name, 'retired', b.needs ? `${b.needs} waiting for you` : null].filter(Boolean).join(', ')}
+                        title={b.name}
+                        onClick={() => props.onSelect(b.id)}
+                      >
+                        <Avatar id={b.template ?? b.id} name={b.name} src={b.avatar} needs={b.needs} />
+                        <span className="employeeText">
+                          <span className="employeeName">{b.name}</span>
+                          <span className="employeePreview empty">{b.job}</span>
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </details>
+          </li>
+        )}
       </ul>
 
       <div className="sidebarFoot">

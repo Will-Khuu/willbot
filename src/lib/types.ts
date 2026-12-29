@@ -31,6 +31,8 @@ export const StoredBotSchema = z.object({
   browser: z.boolean().optional(),
   router: z.boolean().optional(),
   paused: z.boolean(),
+  // When the user retired it. It keeps everything it had and can't start anything.
+  retiredAt: z.string().nullable().default(null),
   // Kept at the top of the roster.
   pinned: z.boolean().default(false),
   builtin: z.literal('chief').nullable(),

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { dividerTime, needsDivider } from '@/lib/chatlog'
 import { isImageMime, type Attachment } from '@/lib/context'
+import { isRetired } from '@/lib/employee'
 import { taskCounts, type TaskStatus } from '@/lib/tasks'
 import type { ActivityItem, Answers, BotView, ChatItem, Effort, Model, ModelCatalog, TasksItem } from '@/lib/types'
 import { attachmentUrl } from './api'
@@ -245,17 +246,21 @@ export function ChatPane(props: Props) {
             <Icon name="compose" />
           </button>
           <PastChats key={bot.id} botId={bot.id} working={working} now={today} onOpen={(id) => void props.onSwitchChat(id)} />
-          <button className="iconButton" aria-label="Restart session" data-tip="Restart session" onClick={() => void props.onRestart()}>
-            <Icon name="restart" />
-          </button>
-          <button
-            className={`iconButton${bot.paused ? ' active' : ''}`}
-            aria-label={bot.paused ? 'Hand back' : 'Take over'}
-            data-tip={bot.paused ? 'Hand back' : 'Take over'}
-            onClick={() => void props.onTakeOver()}
-          >
-            <Icon name={bot.paused ? 'play' : 'hand'} />
-          </button>
+          {!isRetired(bot) && (
+            <>
+              <button className="iconButton" aria-label="Restart session" data-tip="Restart session" onClick={() => void props.onRestart()}>
+                <Icon name="restart" />
+              </button>
+              <button
+                className={`iconButton${bot.paused ? ' active' : ''}`}
+                aria-label={bot.paused ? 'Hand back' : 'Take over'}
+                data-tip={bot.paused ? 'Hand back' : 'Take over'}
+                onClick={() => void props.onTakeOver()}
+              >
+                <Icon name={bot.paused ? 'play' : 'hand'} />
+              </button>
+            </>
+          )}
           <button className="iconButton" aria-label="Details" data-tip="Details" aria-controls="details" onClick={props.onDetails}>
             <Icon name="info" />
           </button>
@@ -280,7 +285,7 @@ export function ChatPane(props: Props) {
 
       {bot.paused && (
         <div className="banner" role="status">
-          You are driving. {bot.name} is paused until you hand control back.
+          {isRetired(bot) ? `${bot.name} is retired. You can read everything here. To give it work again, restore it in the details panel.` : `You are driving. ${bot.name} is paused until you hand control back.`}
         </div>
       )}
 

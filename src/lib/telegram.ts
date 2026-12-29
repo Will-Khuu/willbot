@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import { sendUserMessage } from './agent'
+import { ownItems, taskAsks, type TaskAsk } from './asks'
 import { dataPath } from './dataDir'
+import { noticeSent } from './runStore'
 import { getBot, listBots, readItems, saveItems } from './store'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -548,7 +550,7 @@ async function handleUpdate(token: string, update: Update): Promise<void> {
   const text = message.text.trim()
   if (!text) return
   const employees = listBots()
-  const target = (config.target ? getBot(config.target) : null) ?? employees.find((bot) => bot.builtin === 'chief')
+  const target = employees.find((bot) => bot.id === config.target) ?? employees.find((bot) => bot.builtin === 'chief')
   if (!target) throw new Error('Chief of Staff is missing.')
   if (text === '/who' || text === '/to') {
     const names = employees.map((bot) => `${bot.name}${bot.paused ? ' (paused)' : ''}`)
@@ -658,6 +660,9 @@ export function ensureTelegram(options?: { wake?: boolean }): void {
   void run()
 }
 
+// Tasks whose question the phone hasn't heard of. Like items, not after a day.
+const unsentAsks = (now: Date): TaskAsk[] => taskAsks().filter(({ ask }) => ask.notice === 'pending' && +now - Date.parse(ask.at) <= 86_400_000)
+
 export async function sendPendingItemNotices(now = new Date()): Promise<void> {
   const loop = state()
   if (loop.itemsRunning || !holdSchedulerLock()) return
@@ -671,8 +676,9 @@ export async function sendPendingItemNotices(now = new Date()): Promise<void> {
     if (expired.size) {
       saveItems(items.map((item) => expired.has(item.id) ? { ...item, phoneNotice: null, phoneNoticeAt: null } : item))
     }
-    const pending = readItems().filter((item) => item.phoneNotice === 'pending' && item.status === 'needs_you')
-    if (!pending.length) return
+    const pending = ownItems().filter((item) => item.phoneNotice === 'pending' && item.status === 'needs_you')
+    const asks = unsentAsks(now)
+    if (!pending.length && !asks.length) return
     const { config } = readConfig()
     const s = snapshot(config)
     if (!s || s.chatId === null) return
@@ -694,6 +700,21 @@ export async function sendPendingItemNotices(now = new Date()): Promise<void> {
         saveItems(readItems().map((i) => i.id === item.id ? { ...i, phoneNotice: 'sent' } : i))
       } catch (error) {
         console.error('will-bot: item phone notice failed', error)
+      }
+    }
+    for (const { runId, ask } of asks) {
+      if (isStale(s)) return
+      // Answered, or asked again, while the ones before were sent.
+      const current = unsentAsks(now).find((a) => a.ask.id === ask.id)
+      const employee = current && getBot(current.ownerId)
+      if (!employee) continue
+      try {
+        await request(s.token, 'sendMessage', {
+          chat_id: s.chatId, text: telegramText(`Needs you · ${employee.name}: ${current.title}`),
+        }, z.object({ message_id: z.number().int() }))
+        noticeSent(runId, ask.id)
+      } catch (error) {
+        console.error('will-bot: task phone notice failed', error)
       }
     }
   } finally {

@@ -156,14 +156,13 @@ async function runDue(now: Date, billed: ReadonlySet<BotId>): Promise<void> {
   const routines = readRoutines()
   const todo = new Set(due(routines, now))
   if (todo.size === 0) return
-  const bots = new Map(listBots().map((b) => [b.id, b]))
   const runs: [Bot, Routine, number | null][] = []
   const prechecks: [Bot, Routine, Precheck, Routine['nextRunAt']][] = []
   const checks: [Routine, string][] = []
   const history: [string, RoutineRun][] = []
   const next = routines.flatMap((r) => {
     if (!todo.has(r)) return [r]
-    const bot = bots.get(r.botId)
+    const bot = getBot(r.botId)
     if (!bot) return []
     const outcome = scheduledOutcome(r, now, blockersOf(bot, now, billed))
     if (outcome === 'ran' && r.check) {

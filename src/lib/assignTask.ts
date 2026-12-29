@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
+import { workspaceProblem } from './clientWorkspace'
 import { ANSWER_TASK, ASSIGN_TASK } from './guard'
 import { hopsOf } from './runtime'
 import { candidate, routeTask, takesTasks } from './routing'
@@ -52,6 +53,9 @@ export function taskTools(bot: Bot) {
         try {
           // Results come back as turns of their own, so assigning again and again must end like messages do.
           if (nextHops(hopsOf(bot.id)) === null) return text(HOP_LIMIT_REASON, true)
+          // Before a model picks who does it.
+          const outside = workspaceProblem([], [], sources)
+          if (outside) return text(`Not started: ${outside}`, true)
           const { reportPlaybook, startTask } = await import('./engine')
           let employeeId = to ?? (report && reportPlaybook(bot) ? bot.id : undefined)
           let routed: string | undefined
@@ -74,16 +78,19 @@ export function taskTools(bot: Bot) {
       "Pass the user's answer on to a tracked task of yours that is waiting for them, or cancel the task when they ask. Use only what the user said. Accepting a draft that did not pass is theirs to do, in the Tasks list in the details panel.",
       {
         task: z.string().describe('The task id from the message about it.'),
+        request: z.string().default('').describe('The request id from the newest message about it. Leave it out only to cancel a task that is still working.'),
         decision: z.enum(['revise', 'cancel']),
         answer: z.string().trim().max(10_000).default('').describe("The user's answer or what they want changed, in their words."),
       },
-      async ({ task, decision, answer }) => {
+      async ({ task, request, decision, answer }) => {
         try {
-          const { contactFor, decideRun } = await import('./engine')
+          const { decideRun, stopRun } = await import('./engine')
+          const { contactFor } = await import('./asks')
           const { getRun } = await import('./runStore')
           const run = getRun(task)
           if (!run || contactFor(run) !== bot.id) return text('You have no task with that id.', true)
-          decideRun(task, decision, answer, 'employee')
+          if (decision === 'cancel' && !request) stopRun(task)
+          else decideRun(task, request, decision, answer, 'employee')
           return text(decision === 'cancel' ? 'Cancelled.' : 'Passed on. The outcome will arrive as a new message.')
         } catch (e) {
           return failure(e)

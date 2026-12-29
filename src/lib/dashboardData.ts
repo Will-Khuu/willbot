@@ -1,10 +1,10 @@
+import { contactFor, ownItems } from './asks'
 import { buildDashboard, type DashboardData, type LiveRequest, type RunRecord } from './dashboard'
-import { contactFor } from './engine'
 import { reportPreview } from './reports'
 import type { Run } from './runs'
 import { failedRuns, finishedRuns, openRuns, stepsOf, userDecisions, waitingRuns } from './runStore'
 import { pendingDecisions } from './runtime'
-import { listBots, readChat, readItems, readRoutines } from './store'
+import { listBots, readChat, readRoutines } from './store'
 import type { ChatItem } from './types'
 import { latestArtifact } from './workflow'
 
@@ -19,7 +19,7 @@ export function readDashboard(now = new Date()): DashboardData {
   return buildDashboard({
     bots: listBots(),
     requests: pendingDecisions().map(withCard),
-    items: readItems(),
+    items: ownItems(),
     routines: readRoutines(),
     waiting: waitingRuns().map(({ run, at }) => recordOf(run, at)),
     open: openRuns().map((run) => recordOf(run, run.createdAt)),

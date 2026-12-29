@@ -96,10 +96,10 @@ test('a gate before the review names who reviews next', () => {
 
 test('a decision is stale once the task has moved, and not before', () => {
   const steps = failedOnce()
-  const seen = view({ steps, text: 'x' })
-  assert.equal(staleWords(seen, view({ steps: [...steps], text: 'x' })), null)
-  assert.match(staleWords(seen, view({ steps: [...steps, human(1, 'revise', 'Shorter'), draft(2)], text: 'y' })), /changed after you opened it/)
-  assert.match(staleWords(seen, view({ steps, text: null })), /changed after you opened it/)
+  const seen = view({ steps, text: 'x', ask: { id: 'first' } })
+  assert.equal(staleWords(seen, view({ steps: [...steps], text: 'x', ask: { id: 'first' } })), null)
+  assert.match(staleWords(seen, view({ steps: [...steps, human(1, 'revise', 'Shorter'), draft(2)], text: 'y', ask: { id: 'second' } })), /changed after you opened it/)
+  assert.match(staleWords(seen, view({ steps, text: null, ask: { id: 'first' } })), /changed after you opened it/)
   assert.match(staleWords(seen, view({ steps, text: 'x', status: 'cancelled' })), /was cancelled/)
   assert.match(staleWords(seen, view({ steps, text: 'x', status: 'queued' })), /already answered/)
 })
