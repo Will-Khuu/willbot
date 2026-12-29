@@ -92,10 +92,13 @@ const { itemTools, ITEM_ACTIVITY } = await import('./itemTools.ts')
 const guard = await import('./guard.ts')
 const { GET } = await import('../app/api/items/route.ts')
 const { PATCH } = await import('../app/api/items/[id]/route.ts')
+const { closeRunStore } = await import('./runStore.ts')
 process.chdir(originalCwd)
 hooks.deregister()
 after(() => {
   delete globalThis.__itemTest
+  // Windows can't delete a database that is still open.
+  closeRunStore()
   fs.rmSync(root, { recursive: true, force: true })
 })
 beforeEach(() => {
