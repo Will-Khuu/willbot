@@ -2,6 +2,15 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.11.0
+
+- Your **Chief of Staff** now only hands out and manages work. It passes on your words and leaves how the work is done, and what kind of file you get, to the employee and its playbook. It asks you only the questions the employee has.
+- When something is nobody's job, the Chief says so, and does it only if you ask.
+- A decision now counts only for the version on your screen. If the draft changed in the meantime, nothing is decided and you see the new version first.
+- A task that waits for you no longer makes a separate tracked item, so it leaves **Needs you** as soon as you decide. If an old item is still there for a task that is already finished, press **Dismiss** once.
+- You can now **Retire** an employee, at the end of its details panel. Its chats, memory, tasks and files are kept, and you can restore it. **Delete permanently** is a separate step that first shows what goes and what stays.
+- If you work for more than one client, you can give each its own data folder, and will-bot refuses records from another client's. The guide says how to set one up, and what it can't check.
+
 ## 0.10.1
 
 - Your **Chief of Staff** now gives a request to the employee whose job it is right away, instead of looking into it first. Ask for a report, and AMS Reporting starts on it. The Chief tells you who has it.
