@@ -4,7 +4,8 @@ import { checkEmployee, parseCorrections, type EmployeeSnapshot, type HealthRepo
 import { isHr } from './hr'
 import { entryOf } from './marketplace'
 import { suggestionsOf } from './runStore'
-import { listBots, loadEvals, loadRunHistory, readItems, readRoutines, readTimeline } from './store'
+import { ownItems, taskAsks } from './asks'
+import { listBots, loadEvals, loadRunHistory, readRoutines, readTimeline } from './store'
 import type { Bot, Capabilities, ChatItem, Connector } from './types'
 
 function readCorrections(folder: string): string {
@@ -32,7 +33,8 @@ export async function teamHealth(now: Date = new Date(), capabilities: () => Pro
   const team = listBots().filter((b) => !isHr(b))
   const routines = attempt('the routines', readRoutines, [])
   const history = attempt('the routine history', loadRunHistory, {})
-  const items = attempt('the tracked items', readItems, [])
+  const items = attempt('the tracked items', ownItems, [])
+  const asks = attempt('the tasks waiting for the user', taskAsks, [])
   const chats = new Map(team.map((b) => [b.id, attempt<ChatItem[] | null>(`${b.name}'s chat`, () => readTimeline(b.id), null)]))
   const cards = [...chats.values()].flatMap((items) => items ?? []).filter((i) => i.kind === 'approval' || i.kind === 'question')
 
@@ -55,6 +57,7 @@ export async function teamHealth(now: Date = new Date(), capabilities: () => Pro
       cards: cards.filter((c) => c.botId === b.id),
       routines: routines.filter((r) => r.botId === b.id).map((r) => ({ ...r, runs: history[r.id] ?? [] })),
       items: items.filter((i) => i.botId === b.id),
+      asks: asks.filter((a) => a.ownerId === b.id).map((a) => ({ title: a.title, at: a.ask.at })),
       testRuns: attempt(`${b.name}'s tests`, () => loadEvals(b.id).runs, []),
       corrections: attempt(`${b.name}'s corrections`, () => parseCorrections(readCorrections(b.folder)), []),
       suggestions: attempt(`${b.name}'s playbook suggestions`, () => suggestionsOf(b.id), []),

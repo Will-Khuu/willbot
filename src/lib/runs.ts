@@ -73,6 +73,8 @@ export const BriefSchema = z.object({
   // What was remembered when it started. Null on tasks from before this was kept.
   notes: z.array(NoteSchema).nullable().default(null),
   report: ReportRequestSchema.nullable().default(null),
+  // The client workspace it was started in. Null outside one.
+  workspace: z.string().nullable().default(null),
 })
 export type Brief = z.infer<typeof BriefSchema>
 
@@ -162,6 +164,18 @@ export const StepSchema = z.object({
 })
 export type Step = z.infer<typeof StepSchema>
 
+// What a waiting task wants from the user. A decision names its id, so it lands
+// only on the question, and the draft, the user was looking at.
+export const RunAskSchema = z.object({
+  id: z.string(),
+  at: z.string(),
+  // The version of the draft it is about. Null when there is none yet.
+  draft: z.string().nullable(),
+  // Whether the user's phone still has to hear about it.
+  notice: z.enum(['pending', 'sent']).nullable(),
+})
+export type RunAsk = z.infer<typeof RunAskSchema>
+
 export const RunSchema = z.object({
   id: z.string(),
   // Shared by a task and everything delegated from it.
@@ -184,6 +198,9 @@ export const RunSchema = z.object({
   deliveredPath: z.string().nullable(),
   // The status the requester was last told about, so a restart tells it once.
   reported: z.enum(RUN_STATUSES).nullable(),
+  // Set exactly while the status is waiting_human.
+  ask: RunAskSchema.nullable().default(null),
+  // A tracked item from before the task itself said what it waits for, until that item is closed.
   itemId: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -224,7 +241,7 @@ export const REASON_WORDS: Record<Reason, string> = {
   max_attempts: 'It still fails a check after the last allowed draft.',
   no_improvement: 'The last revision fixed nothing.',
   missing_information: 'Something needed for the task is missing.',
-  invalid_review: 'The reviewer gave two reviews that could not be trusted.',
+  invalid_review: 'It has no review that can be trusted.',
   budget: 'It reached its budget.',
   fatal_error: 'It kept failing for a technical reason.',
   cancelled: 'It was cancelled.',

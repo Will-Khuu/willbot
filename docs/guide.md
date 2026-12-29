@@ -90,7 +90,7 @@ Two optional lists in `employee.json` say more about the job. `responsibilities`
 
 ### Messaging each other
 
-Any employee can message another one directly with its `message_teammate` tool, and `list_teammates` lists who it can reach. The message shows in the recipient's chat under the sender's name, and the recipient works on it in its own session. The reply comes back the same way, as a new message in the sender's chat, so the sender does not wait for it. The recipient is told the message came from a teammate and that your instructions win. A chain of teammate messages stops after 6 in a row; your next message or routine starts a new chain. An employee cannot message one that is paused, deleted or working for the Chief. The Chief still delegates with the Agent tool as before.
+Any employee can message another one directly with its `message_teammate` tool, and `list_teammates` lists who it can reach. The message shows in the recipient's chat under the sender's name, and the recipient works on it in its own session. The reply comes back the same way, as a new message in the sender's chat, so the sender does not wait for it. The recipient is told the message came from a teammate and that your instructions win. A chain of teammate messages stops after 6 in a row; your next message or routine starts a new chain. An employee cannot message one that is paused, retired, deleted or working for the Chief. The Chief still delegates with the Agent tool as before.
 
 ## Dictation and Talk
 
@@ -151,10 +151,21 @@ Each employee has one long-lived Claude Code session, not one process per messag
 - The first message opens it, resuming the saved conversation. Before that message goes in, will-bot waits up to 12 seconds for your claude.ai connectors to connect.
 - Later messages join the same session, even while it is working, the way Claude Code takes messages mid-turn. The exceptions are a paused employee and one working for the Chief.
 - `POST /api/chat` returns at once. Replies stream on `GET /api/chats/<id>/stream`. Every item is saved to the chat file before it is sent, so a reload shows everything.
-- **Stop** interrupts the current turn and keeps the session. **Take over** interrupts, closes the session and pauses the employee. **Hand back** unpauses it. **Delete** closes the session.
+- **Stop** interrupts the current turn and keeps the session. **Take over** interrupts, closes the session and pauses the employee. **Hand back** unpauses it. **Retire** closes the session for good.
 - A session closes after 15 minutes idle with no background tasks. The next message reopens it.
 - Background agents and shell commands run as they do in Claude Code. Their start and finish show up in the chat.
 - Status is **working** while a turn or a background task runs, **needs your answer** while an approval or question waits, **paused** after Take over, and **idle** otherwise.
+
+## Retiring an employee
+
+**Retire**, at the end of the details panel, takes an employee off the team and keeps everything it did: chats, memory, tests, tasks, files and what its routines did. First you see what it still has open.
+
+- **What stops.** Its own running tasks are cancelled and stay in the records. Its routines are turned off. It can't be messaged, given work or handed back.
+- **What goes on.** Tasks it asked others for. Their questions wait for you on the Dashboard, and a result goes into the chat of the employee who did the work. A draft it wrote that waits for your decision can still be approved or cancelled. If the Reviewer is retired during a task, you are asked to check the draft.
+- **Restore.** Open the employee under **Retired** at the end of the list and press **Restore**. Its routines stay off until you turn them on.
+- **Delete permanently.** Only for a retired employee. You see what will be deleted and what is kept, and if anything changes in the meantime, nothing is deleted and you see the new list first. This removes its chats, memory, routines, tracked items, tests and the tasks it worked on. Tasks it only asked for or reviewed are kept and say "a deleted employee". Its working folder and the files it delivered are never deleted.
+
+The Chief of Staff can't be retired.
 
 ## Team handbook
 
@@ -169,7 +180,7 @@ Ask your Chief of Staff for a finished piece of writing and it gives the right e
 3. The Reviewer checks it against its sources and the employee's `verify.md`. will-bot looks for percentages, amounts of money and multiples such as "3x" in the file, and sends a review back once when the Reviewer missed one. If it is still missing, you are asked. Fixes go back to the writer, up to 3 drafts. A newly hired Reviewer uses Sonnet, which caught every planted mistake in our tests of posts for about 60% less than Opus. You can pick another model in its details.
 4. The finished file goes to the employee's `drafts/` folder and the Chief tells you. If it can't pass, or something is missing, it appears in **Needs you**.
 
-**Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. A task picks up where it was after will-bot restarts.
+**Tasks** in the details panel shows every step, score, cost and token count. There you can answer, send a draft back, accept it as it is, or cancel. Your decision counts only for the version on your screen: if the task changed in the meantime, nothing is decided and you see the new version first. A task picks up where it was after will-bot restarts.
 
 **Tasks inside a task.** A document made by someone else is one line, with its own steps under **Its steps**, as deep as it goes. Times count from when the whole task was given, so "0:00 to 2:36 · side by side with "post"" shows what ran at once.
 
@@ -317,8 +328,11 @@ cards come first; select one to open the employee's chat. Items waiting on you f
 first, then due dates, then newest. The first eight show initially; **+ n more** expands the list.
 **Done** completes an item and **Dismiss** drops it. **Waiting on others** starts collapsed.
 
+A task that waits for you is listed here too, but it is not a tracked item. It has no **Done** or **Dismiss**, because only
+your decision on the task itself settles it. Select it to open the employee who has it.
+
 A red number on an employee's picture counts what needs you: approvals and questions waiting in its chat, plus its
-tracked items that need you. It drops as soon as you answer a card or press **Done** or **Dismiss**. When you reply or
+tracked items and tasks that need you. It drops as soon as you answer a card, decide on the task, or press **Done** or **Dismiss**. When you reply or
 approve something, will-bot also reminds the employee to close any tracked item that settles.
 
 Employees track decisions and actions as `needs_you`, outside replies as `waiting`, and promised work as
@@ -400,6 +414,8 @@ Everything is plain files in will-bot's data folder, written `data/` in this gui
 
 `npm run background -- status` prints the folder in use. To choose another, set `WILLBOT_DATA` to an absolute path when you run `npm run background -- install`. That does not move existing data.
 
+If you work for more than one client, give each its own data folder, made for that client before the first start. See [One workspace per client](client-workspaces.md).
+
 - `data/bots.json` holds the employee list and settings. Files from older versions still load; settings they lack get their defaults.
 - `data/chats/<id>.json` holds each transcript and the Claude Code session id used to resume it.
 - `data/chats/<id>/` holds an employee's past chats, one file each.
@@ -423,7 +439,7 @@ Everything is plain files in will-bot's data folder, written `data/` in this gui
 Employees run with your Claude Code permissions and settings, exactly like a Claude Code session. Will-bot adds no extra restrictions beyond take-over, the billing guard and the rules for its own tools.
 
 - **Permission mode.** If your settings name a `permissions.defaultMode`, sessions use it. If they do not, sessions run in auto mode, as your desktop sessions do. Whenever Claude Code wants a human, the chat shows the card.
-- **Take over.** A PreToolUse hook denies every tool call from a paused or deleted employee, including one working inside the Chief's session. It also denies the Chief's delegation to a paused or deleted employee.
+- **Take over.** A PreToolUse hook denies every tool call from a paused, retired or deleted employee, including one working inside the Chief's session. It also denies the Chief's delegation to one of them.
 - **Will-bot's own tools.** Only the employee you are talking to can use `remember` and `message_teammate`. No subagent can, whether a teammate or a generic one, because a subagent may be acting on what it read.
 - **Quoted data.** Other employees' names and jobs reach a prompt only as quoted data, never as instructions.
 - **Dr Egg only watches.** He gets a fixed list of tools, checked again on every call, so a tool added to Claude Code later is refused until will-bot allows it.
@@ -443,7 +459,7 @@ Employees run with your Claude Code permissions and settings, exactly like a Cla
 - Connected tools in the details panel come from a check that starts your Claude setup without a prompt. It takes a few seconds and is cached for 10 minutes.
 - If a saved Claude Code session disappears from `~/.claude`, will-bot starts a new conversation, says so in the chat, and sends your message there.
 - Stop with a message still queued behind the turn closes the session so that message never runs. The next message resumes the conversation.
-- Deleting an employee removes its chats, memory and routines but leaves its working folder on disk.
+- When an employee is deleted for good, tasks of others that used its work are kept, but the part it made can't be opened from them.
 - Routines run only while the will-bot server runs. Nothing wakes the computer for them.
 - The folder picker is a macOS dialog on the computer running the server.
 - No group channel or "teach a task" yet.

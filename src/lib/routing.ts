@@ -1,3 +1,4 @@
+import { isRetired } from './employee'
 import { runHeadless } from './headless'
 import { isHr } from './hr'
 import { entryOf } from './marketplace'
@@ -11,7 +12,7 @@ export const REVIEWER_TEMPLATE = 'reviewer'
 const ROUTE_TIMEOUT_MS = 20_000
 
 // The Chief hands work out, Dr Egg only watches, and the Reviewer judges.
-export const takesTasks = (bot: Bot) => bot.builtin !== 'chief' && !isHr(bot) && bot.template !== REVIEWER_TEMPLATE
+export const takesTasks = (bot: Bot) => !isRetired(bot) && bot.builtin !== 'chief' && !isHr(bot) && bot.template !== REVIEWER_TEMPLATE
 
 export type Candidate = { id: BotId; name: string; job: string; does: string[] }
 

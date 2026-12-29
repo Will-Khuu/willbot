@@ -12,12 +12,16 @@ const CardsSchema = z.array(z.object({
   id: z.string(), botId: z.string(), ownerId: z.string(), action: z.string(),
 }))
 
+const TasksSchema = z.array(z.object({ runId: z.string(), botId: z.string(), title: z.string(), employee: z.string() }))
+
 type ListedItem = Item & { employee: string }
 type Card = { id: string; botId: string; ownerId: string; action: string }
+type Task = z.infer<typeof TasksSchema>[number]
 type Props = { bots: BotView[]; now: number; onSelect: (id: string) => void; onChanged: () => void }
 
 export function NeedsYou({ bots, now, onSelect, onChanged }: Props) {
   const [items, setItems] = useState<ListedItem[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
   const [cards, setCards] = useState<Card[]>([])
   const [expanded, setExpanded] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -36,6 +40,7 @@ export function NeedsYou({ bots, now, onSelect, onChanged }: Props) {
         const [tracked, decisions] = await Promise.all(responses.map((response) => response.json()))
         if (controller.signal.aborted) return
         setItems(ListedItemsSchema.parse(tracked.items))
+        setTasks(TasksSchema.parse(tracked.tasks))
         setCards(CardsSchema.parse(decisions))
         setError(null)
       } catch (cause) {
@@ -67,7 +72,8 @@ export function NeedsYou({ bots, now, onSelect, onChanged }: Props) {
   const today = localToday(new Date(now))
   const needs = inboxOrder(items.filter((i) => i.status === 'needs_you'), today) as ListedItem[]
   const waiting = items.filter((i) => i.status === 'waiting')
-  const empty = cards.length === 0 && needs.length === 0 && waiting.length === 0
+  const count = tasks.length + needs.length
+  const empty = cards.length === 0 && tasks.length === 0 && needs.length === 0 && waiting.length === 0
   if (empty && !error) return null
 
   const row = (item: ListedItem, waits = false) => {
@@ -99,7 +105,7 @@ export function NeedsYou({ bots, now, onSelect, onChanged }: Props) {
   }
 
   return (
-    <section className={needs.length ? 'needsYou' : 'needsYou wideOnly'} aria-label="Needs you">
+    <section className={count ? 'needsYou' : 'needsYou wideOnly'} aria-label="Needs you">
       <h2 className="sectionLabel">Needs you</h2>
       {error && <p className="formError" role="alert">{error}</p>}
       <ul>
@@ -108,9 +114,23 @@ export function NeedsYou({ bots, now, onSelect, onChanged }: Props) {
             {bots.find((bot) => bot.id === card.botId)?.name ?? card.botId} · {card.action}
           </button>
         </li>)}
-        {(expanded ? needs : needs.slice(0, 8)).map((item) => row(item))}
+        {(expanded ? tasks : tasks.slice(0, 8)).map((task) => {
+          const owner = bots.find((b) => b.id === task.botId)
+          return (
+            <li className="needsRow" key={task.runId}>
+              <button className="needsOpen" title={task.title} onClick={() => onSelect(task.botId)}>
+                <Avatar id={owner?.template ?? task.botId} name={task.employee} src={owner?.avatar} size={26} />
+                <span>
+                  <span className="needsTitle">{task.title}</span>
+                  <span className="needsDue">{task.employee}</span>
+                </span>
+              </button>
+            </li>
+          )
+        })}
+        {(expanded ? needs : needs.slice(0, Math.max(0, 8 - tasks.length))).map((item) => row(item))}
       </ul>
-      {!expanded && needs.length > 8 && <button onClick={() => setExpanded(true)}>+ {needs.length - 8} more</button>}
+      {!expanded && count > 8 && <button onClick={() => setExpanded(true)}>+ {count - 8} more</button>}
       {waiting.length > 0 && <details>
         <summary>Waiting on others ({waiting.length})</summary>
         <ul>{waiting.map((item) => row(item, true))}</ul>

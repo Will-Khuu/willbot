@@ -148,6 +148,7 @@ after(() => {
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
+const decide = (id, decision, note, by) => engine.decideRun(id, runStore.getRun(id).ask?.id ?? null, decision, note, by)
 const pendingDraft = async (over) => {
   reviewer = scoring(0)
   const waiting = await run(over)
@@ -158,7 +159,7 @@ const pendingDraft = async (over) => {
 test('a draft, a blocked report and a question are exactly three decisions', async () => {
   const draft = await pendingDraft()
   const report = await run(backlog({ status: STATUS.partial }))
-  assert.ok(draft.itemId && report.itemId)
+  assert.deepEqual(store.readItems(), [])
   const asked = ask('question', writerBot.id, 'chief', { questions: [question('Which site?')] })
   for (const title of ['Vendor date', 'Signed form']) store.createItem(owner.id, { title, status: 'waiting' })
   writer = never
@@ -181,8 +182,6 @@ test('a draft, a blocked report and a question are exactly three decisions', asy
 
 test('a waiting task is there without an item, at any age, and once for everyone in it', async () => {
   const first = await pendingDraft()
-  store.saveItems([])
-  runStore.updateRun(first.id, { itemId: null })
   for (let i = 0; i < 35; i++) copy(first, { status: 'cancelled', createdAt: new Date(Date.now() + 1000 + i).toISOString() }, null)
   assert.ok(!runStore.runsOf(writerBot.id).some((r) => r.id === first.id))
   const { decisions } = readDashboard()
@@ -211,7 +210,7 @@ test('questions from a writer can be answered, also about a usable report', asyn
   const { decisions } = readDashboard()
   assert.deepEqual(decisions.map((d) => [d.kind, d.detail]), [['answers', 'Who reads it?'], ['answers', 'Who reads it?']])
   writer = never
-  engine.decideRun(decisions[0].id, 'revise', 'Planners.', 'user')
+  decide(decisions[0].id, 'revise', 'Planners.', 'user')
   assert.deepEqual(readDashboard().recent.map((r) => r.decision), ['answer'])
 })
 
@@ -222,9 +221,8 @@ test('overdue comes first, then the nearest date, then the oldest', async () => 
     item(title, due)
     await pause(2)
   }
-  const waiting = await pendingDraft()
-  store.saveItems(store.readItems().map((i) => (i.id === waiting.itemId ? { ...i, due: day(2) } : i)))
-  assert.deepEqual(readDashboard().decisions.map((d) => d.title), ['very late', 'late', 'soon', 'Write a post', 'later', 'later still', 'none 1', 'none 2'])
+  await pendingDraft()
+  assert.deepEqual(readDashboard().decisions.map((d) => d.title), ['very late', 'late', 'soon', 'later', 'later still', 'none 1', 'none 2', 'Write a post'])
 })
 
 test('commitments that are due come first, and only a set date counts as one', () => {
@@ -345,7 +343,7 @@ test('finished work is ordered by when it finished, and accepted exceptions are 
   reviewer = passes
   const passed = await run({ goal: 'Passed' })
   await pause(5)
-  engine.decideRun(waiting.id, 'accept', 'Fine.', 'user')
+  decide(waiting.id, 'accept', 'Fine.', 'user')
   await until('the end', () => runStore.getRun(waiting.id).status === 'succeeded')
   runStore.updateRun(passed.id, { reported: 'succeeded' })
   copy(passed, { parentRunId: passed.id, requesterId: writerBot.id }, { type: 'finished' })

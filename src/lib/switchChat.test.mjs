@@ -34,11 +34,14 @@ const { AsyncQueue, decideApproval, pendingDecisions, rt } = await import('./run
 const store = await import('./store.ts')
 const agent = await import('./agent.ts')
 const { botViews } = await import('./views.ts')
+const { closeRunStore } = await import('./runStore.ts')
 process.chdir(originalCwd)
 hooks.deregister()
 // An idle session keeps a timer that would hold the process open.
 after(async () => {
   await agent.closeSession(BOT)
+  // Windows can't delete a database that is still open.
+  closeRunStore()
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
@@ -96,6 +99,7 @@ beforeEach(async () => {
   holdNext = false
   await agent.closeSession(BOT)
   await pause(5)
+  closeRunStore()
   sessions = []
   fs.rmSync(path.join(tmp, 'data'), { recursive: true, force: true })
   fs.rmSync(path.join(tmp, 'claude'), { recursive: true, force: true })

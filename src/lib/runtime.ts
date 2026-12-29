@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { dataPath } from './dataDir'
+import { isRetired } from './employee'
 import type { Alias } from './router'
 import { delegatedBots, isWorking, type SessionState } from './session'
 import { readChat, readUsage, writeUsage } from './store'
@@ -275,7 +276,7 @@ export function viewBot(
         ? 'working'
         : 'idle'
   const statusLine = {
-    paused: 'Paused · you are driving',
+    paused: isRetired(bot) ? 'Retired' : 'Paused · you are driving',
     needs_approval: 'Needs your answer',
     working: workingFor && workingFor !== bot.id ? `Working for ${names.get(workingFor) ?? workingFor}` : 'Working',
     idle: nextRoutine ? `Idle · next: ${nextRoutine}` : 'Idle',

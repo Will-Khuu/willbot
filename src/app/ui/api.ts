@@ -4,6 +4,7 @@ import type { FileHit, Upload } from '@/lib/context'
 import type { EvalTestInput } from '@/lib/evals'
 import type { ImprovementsState } from '@/lib/improver'
 import type { Answers, Bot, BotView, Capabilities, Chat, ChatItem, Effort, EvalFile, Handbook, HandbookVersion, MemoryEntry, Model, PastChat } from '@/lib/types'
+import type { Duties, PurgePreview } from '@/lib/retire'
 import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { RoutineResult } from '@/lib/routineResults'
 import type { Problem } from '@/lib/trace'
@@ -76,7 +77,12 @@ export const api = {
   dashboard: () => call<DashboardData>('/api/dashboard'),
   patchItem: (id: string, patch: ItemPatch) => call<Item>(`/api/items/${encodeURIComponent(id)}`, { method: 'PATCH', json: patch }),
   usage: () => call<Usage | null>('/api/usage'),
-  deleteBot: (id: string) => call<null>(`/api/bots/${id}`, { method: 'DELETE' }),
+  duties: (id: string) => call<Duties>(`/api/bots/${id}/retire`),
+  retireBot: (id: string) => call<null>(`/api/bots/${id}`, { method: 'DELETE' }),
+  restoreBot: (id: string) => call<{ ok: true }>(`/api/bots/${id}/restore`, { method: 'POST' }),
+  purgePreview: (id: string) => call<PurgePreview>(`/api/bots/${id}/purge`),
+  // preview is the one that was on screen, so nothing else is deleted.
+  purgeBot: (id: string, preview: string) => call<null>(`/api/bots/${id}/purge`, { method: 'POST', json: { preview } }),
   chat: (id: string) => call<Chat>(`/api/chats/${id}`),
   pastChats: (id: string) => call<PastChat[]>(`/api/chats/${id}/past`),
   // open is a past chat, or null for a new one.
@@ -116,9 +122,10 @@ export const api = {
     call<EvalFile>(`/api/evals/${botId}?testId=${encodeURIComponent(testId)}`, { method: 'DELETE' }),
   runs: (botId: string) => call<RunSummary[]>(`/api/runs?botId=${encodeURIComponent(botId)}`),
   run: (id: string) => call<TraceView>(`/api/runs/${id}`),
-  // step is the last one the user saw, so a decision never lands on a newer draft.
-  decideRun: (id: string, decision: HumanDecision, note: string, step?: string) =>
-    call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { decision, note, step } }),
+  // ask is the question that was on screen, so a decision never lands on a newer draft.
+  decideRun: (id: string, ask: string, decision: HumanDecision, note: string) =>
+    call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { ask, decision, note } }),
+  stopRun: (id: string) => call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { stop: true } }),
   saveTaskTest: (botId: string, runId: string) => call<EvalFile>(`/api/evals/${botId}`, { method: 'POST', json: { runId } }),
   improvements: (botId: string) => call<ImprovementsState>(`/api/improvements?botId=${encodeURIComponent(botId)}`),
   improve: (id: string, action: 'start' | 'dismiss') => call<{ ok: true }>(`/api/improvements/${id}`, { method: 'POST', json: { action } }),
