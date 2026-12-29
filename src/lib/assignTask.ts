@@ -21,7 +21,10 @@ function unsure(fits: readonly { id: string; name: string }[], reason: string): 
   return `Not started: more than one employee could do this. ${reason} Ask the user to pick, then call this again with that id in to: ${fits.map((c) => `${c.name} (${c.id})`).join(', ')}.`
 }
 
+type Method = { playbook?: string | null; report?: { pull: string; environment: string; site: string; cutoff: string } }
+
 export function taskTools(bot: Bot) {
+  const isChief = bot.builtin === 'chief'
   return [
     tool(
       name(ASSIGN_TASK),
@@ -34,15 +37,19 @@ export function taskTools(bot: Bot) {
         details: z.string().trim().max(20_000).default('').describe('Everything else the user said about it, in their words. Never add facts, limits or permissions of your own.'),
         deliverable: z.string().describe('The file to make: a plain name ending in .md, such as "partfinder-linkedin-post.md".'),
         sources: z.array(z.string()).max(20).default([]).describe('Full paths of the text files with the approved facts. A claim that is in none of them fails the review. If the user gave facts in chat, save them word for word to a file in your folder first.'),
-        playbook: z.string().nullish().describe("The employee's playbook file to follow, such as linkedin-post.md, or null for none. Leave it out to let will-bot pick."),
-        report: z.object({
-          pull: z.string().describe('The name of the pull, as in the file names.'),
-          environment: z.string().describe('The environment the user expects the export to come from.'),
-          site: z.string().describe('The one site it is about.'),
-          cutoff: z.string().describe('The date the report is for, as YYYY-MM-DD.'),
-        }).optional().describe("Only for a work order backlog. will-bot then calculates it from the export, given in sources as its CSV and its _guide.md. Use what the user said, and ask for what they didn't. You may give this one to yourself: leave out to."),
+        // How the work is done, and what it needs to know, is not the Chief's to settle.
+        ...(isChief ? {} : {
+          playbook: z.string().nullish().describe("The employee's playbook file to follow, such as linkedin-post.md, or null for none. Leave it out to let will-bot pick."),
+          report: z.object({
+            pull: z.string().describe('The name of the pull, as in the file names.'),
+            environment: z.string().describe('The environment the user expects the export to come from.'),
+            site: z.string().describe('The one site it is about.'),
+            cutoff: z.string().describe('The date the report is for, as YYYY-MM-DD.'),
+          }).optional().describe("Only for a work order backlog. will-bot then calculates it from the export, given in sources as its CSV and its _guide.md. Use what the user said, and ask for what they didn't. You may give this one to yourself: leave out to."),
+        }),
       },
-      async ({ to, goal, details, deliverable, sources, playbook, report }) => {
+      async ({ to, goal, details, deliverable, sources, ...rest }) => {
+        const { playbook, report }: Method = isChief ? {} : rest
         try {
           // Results come back as turns of their own, so assigning again and again must end like messages do.
           if (nextHops(hopsOf(bot.id)) === null) return text(HOP_LIMIT_REASON, true)

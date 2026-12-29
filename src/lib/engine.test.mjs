@@ -658,6 +658,17 @@ test('a task for nobody in particular goes to the one employee it fits', async (
   for (const id of ['chief', 'egg', engine.reviewerFor(writerBot.id).id]) assert.ok(!offered.includes(id), id)
 })
 
+test('the Chief cannot choose the playbook, and other employees still can', async () => {
+  const fields = (id) => Object.keys(taskTools(store.getBot(id)).find(([name]) => name === 'assign_task')[2])
+  assert.ok(!fields('chief').some((f) => f === 'playbook' || f === 'report'))
+  assert.ok(fields('research').includes('playbook'))
+  gapInPlaybook()
+  picked = 'post.md'
+  // Sent anyway, it changes nothing: will-bot picks from the employee's own playbooks.
+  assert.match((await assign('chief', { to: writerBot.id, playbook: null })).said, /with the playbook post\.md/)
+  assert.match((await assign('research', { to: writerBot.id, playbook: null })).said, /without a playbook/)
+})
+
 test('when it fits several, nobody, or cannot be worked out, nothing starts and the user is asked', async () => {
   router = () => ({ reason: 'Both write.', fits: [writerBot.id, 'research'] })
   assert.match((await assign('chief')).said, /Ask the user to pick.*Writer.*Research Bot/)
@@ -1695,7 +1706,16 @@ test('AMS Reporting can start this report from its own chat, and no other task',
   await until('the outcome in its chat', () => chats.some((c) => JSON.stringify(c).includes('Passed every check')))
   assert.equal(runStore.getRun(run.id).status, 'succeeded')
   assert.match((await assign(employeeId, { to: employeeId })).said, /can't assign a task to itself/)
-  assert.match((await assign('chief', { to: writerBot.id, report: REQUEST })).said, /has no report|has no playbook/)
+  assert.match((await assign('research', { to: writerBot.id, report: REQUEST })).said, /has no report|has no playbook/)
+})
+
+test('the Chief passes a backlog report on instead of asking what it needs', async () => {
+  const { employeeId, sources } = backlogTask('verified')
+  picked = 'work-order-backlog.md'
+  const { said, isError } = await assign('chief', { to: employeeId, playbook: undefined, deliverable: 'backlog.md', sources, report: REQUEST })
+  assert.ok(isError)
+  assert.match(said, /starts this report itself\. Send it the user's request with message_teammate/)
+  assert.equal(runStore.runsOf(employeeId).length, 0)
 })
 
 test('a backlog task that leaves something out is refused, and other reports work as before', async () => {

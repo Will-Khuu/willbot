@@ -21,6 +21,7 @@ test('two employees bouncing messages stop after the limit', () => {
 
 test('the prompt names the sender and keeps the text intact', () => {
   const p = teammatePrompt('Research "Bot"', 'research', 'line 1\nline 2')
+  assert.match(p, /user's instructions win over it, and so do your playbooks/)
   assert.match(p, /teammate "Research \\"Bot\\"" \(id research\), not from the user/)
   assert.match(p, /message_teammate/)
   assert.ok(p.endsWith('\n\nline 1\nline 2'))

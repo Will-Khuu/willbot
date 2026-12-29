@@ -47,7 +47,7 @@ A will-bot from the one-line installer updates itself instead. See [Installing](
 
 The first start creates four employees.
 
-- **Chief of Staff** coordinates the others and gives you short summaries. When a request is part of someone's job, it hands it over right away in your words, without looking into it first, and tells you who has it. It does the work itself only when it is nobody's job or you ask it to. When that employee is paused, it says so. Its team is every other employee that is not paused. It delegates with Claude Code's Agent tool, using an employee's id as the subagent type. A teammate runs inside the Chief's session with its own job, memory, model and browser setting.
+- **Chief of Staff** coordinates the others and gives you short summaries. When a request is part of someone's job, it hands it over right away in your words, without looking into it first, and tells you who has it. It only hands out and manages work: how the work is done, and what kind of file comes out, is up to the employee and its playbook. The Chief can't pick a playbook, doesn't change or convert what an employee made, and asks you only the questions the employee has. When something is nobody's job it says so, and does it only if you ask. When that employee is paused, it says so. Its team is every other employee that is not paused. It delegates with Claude Code's Agent tool, using an employee's id as the subagent type. A teammate runs inside the Chief's session with its own job, memory, model and browser setting.
 - **Research Bot** researches a topic on the web and writes a brief with sources to its folder. For bigger questions it uses the deep-research skill to run parallel subagents and check citations.
 - **Builder Bot** makes small code changes in its folder. Its browser and model router are on.
 - **Dr Egg** is HR. He checks how the other employees are doing, tells you what is wrong and suggests a fix. See [Dr Egg](#dr-egg).
@@ -90,7 +90,7 @@ Two optional lists in `employee.json` say more about the job. `responsibilities`
 
 ### Messaging each other
 
-Any employee can message another one directly with its `message_teammate` tool, and `list_teammates` lists who it can reach. The message shows in the recipient's chat under the sender's name, and the recipient works on it in its own session. The reply comes back the same way, as a new message in the sender's chat, so the sender does not wait for it. The recipient is told the message came from a teammate and that your instructions win. A chain of teammate messages stops after 6 in a row; your next message or routine starts a new chain. An employee cannot message one that is paused, retired, deleted or working for the Chief. The Chief still delegates with the Agent tool as before.
+Any employee can message another one directly with its `message_teammate` tool, and `list_teammates` lists who it can reach. The message shows in the recipient's chat under the sender's name, and the recipient works on it in its own session. The reply comes back the same way, as a new message in the sender's chat, so the sender does not wait for it. The recipient is told the message came from a teammate, and that your instructions and its own playbooks win. A chain of teammate messages stops after 6 in a row; your next message or routine starts a new chain. An employee cannot message one that is paused, retired, deleted or working for the Chief. The Chief still delegates with the Agent tool as before.
 
 ## Dictation and Talk
 
