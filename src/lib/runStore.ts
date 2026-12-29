@@ -45,10 +45,16 @@ function db(): DatabaseSync {
   // Briefs and drafts are private. SQLite gives its side files the same mode.
   fs.closeSync(fs.openSync(file, 'a', 0o600))
   const open = new DatabaseSync(file)
-  open.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
-  const version = Number(open.prepare('PRAGMA user_version').get()?.user_version)
-  if (version === 0) open.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`)
-  if (version < 2) open.exec(`BEGIN IMMEDIATE; ${SUGGESTIONS} COMMIT;`)
+  try {
+    open.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
+    const version = Number(open.prepare('PRAGMA user_version').get()?.user_version)
+    if (version === 0) open.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`)
+    if (version < 2) open.exec(`BEGIN IMMEDIATE; ${SUGGESTIONS} COMMIT;`)
+  } catch (e) {
+    // Left open, Windows would not let anyone replace the file that can't be read.
+    open.close()
+    throw e
+  }
   g.__willbotRuns = open
   recoverOutcomes(open)
   return open
