@@ -2,6 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.12.1
+
+- **AMS Work Requests** now needs only your CSV template and the JD Edwards connection to start. It no longer asks about the environment, permissions or how you use each field.
+
 ## 0.12.0
 
 - New in the marketplace: **AMS Work Requests**. It asks you a few questions to make one JD Edwards work request, or turns an email or spreadsheet into several. You approve every row, then type your JD Edwards password in a terminal window to send them. Once JD Edwards may have received a file, it won't send that file again.

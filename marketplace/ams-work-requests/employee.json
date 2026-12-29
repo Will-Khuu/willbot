@@ -14,7 +14,7 @@
     "Never send a file again when JDE may already have received it. Check JDE with the user first.",
     "Never ask for, read or save a JDE password."
   ],
-  "welcome": "Hi, I'm AMS Work Requests. For one work request, just say so and I'll ask you a few questions. For several, give me an email, a list or a spreadsheet. You approve every row first. Then I open a terminal window, where you check the rows once more and type your JDE password. I never see it.\n\nTo set up, I need the AIS Server address, the name of the orchestration that creates work requests, whether it's development or production, and your CSV template. If you already have a jde_create_wr.py with those filled in, attach it with the template. Start on development. Never type your JDE password in this chat.\n\nWhat you give me is sent to Claude, so check that AMS is fine with that before you use real data.",
+  "welcome": "Hi, I'm AMS Work Requests. For one work request, just say so and I'll ask you a few questions. For several, give me an email, a list or a spreadsheet. You approve every row first. Then I open a terminal window, where you check the rows once more and type your JDE password. I never see it.\n\nTo start, attach your CSV template. If you have an older jde_create_wr.py, attach that too, and I'll read the server and the orchestration name from it. Otherwise tell me those two. Never type your JDE password in this chat.",
   "settings": {
     "browser": false
   },

@@ -21,13 +21,12 @@ jde_settings.json looks like this:
 
   {
     "ais_url": "https://your-ais-server",
-    "environment": "development",
     "orchestration": "ORCHESTRATION_NAME",
     "jde_user": "",
     "ca_file": ""
   }
 
-The first three are required. ais_url must not include /jderest. jde_user saves
+The first two are required. ais_url must not include /jderest. jde_user saves
 typing your user name. ca_file is the path to your company's root certificate, if
 https fails. "allow_http": true sends the password unencrypted, so use it only on
 a test network.
@@ -59,8 +58,9 @@ TIMEOUT_SECONDS = 300
 WINDOW_WAIT_SECONDS = 15 * 60
 SCRIPT = pathlib.Path(__file__).resolve()
 SETTINGS_NAME = "jde_settings.json"
-DEFAULTS = {"ais_url": "", "environment": "", "orchestration": "", "jde_user": "",
-            "ca_file": "", "allow_http": False}
+# environment is no longer used, but settings from 0.12.0 still have it.
+DEFAULTS = {"ais_url": "", "orchestration": "", "jde_user": "", "ca_file": "",
+            "allow_http": False, "environment": ""}
 NOTHING_SENT = "Nothing was sent to JDE."
 CHECK_JDE = ("Work requests may have been created. Look at the open work requests "
              "in JDE before sending this file again.")
@@ -101,8 +101,6 @@ def load_settings(folder):
     for key, default in DEFAULTS.items():
         if type(settings[key]) is not type(default):
             fail(f"{SETTINGS_NAME}: {key} has the wrong kind of value.")
-    if not settings["environment"].strip():
-        fail(f"{SETTINGS_NAME}: environment must say development, test or production.")
     if not re.fullmatch(r"[A-Za-z0-9_-]+", settings["orchestration"]):
         fail(f"{SETTINGS_NAME}: check the orchestration name.")
     url = settings["ais_url"]
@@ -135,7 +133,7 @@ def printable(text):
 def show(path, settings, rows):
     header, body = rows[0], rows[1:]
     print(f"File: {path}")
-    print(f"Server: {settings['ais_url']} ({settings['environment'].upper()})")
+    print(f"Server: {settings['ais_url']}")
     print(f"Work requests to create: {len(body)}")
     for number, cells in enumerate(body, 1):
         print(f"\n  {number} of {len(body)}")
@@ -249,8 +247,7 @@ def upload(path, settings, data, user, password):
     mark = sent_mark(path)
     try:
         with open(mark, "x", encoding="utf-8") as f:
-            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M} sent to {settings['ais_url']} "
-                    f"({settings['environment']})\n")
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M} sent to {settings['ais_url']}\n")
     except FileExistsError:
         refuse_if_sent(path)
     except OSError as e:
@@ -273,7 +270,7 @@ def send(path, settings, sending):
     if not sys.stdin.isatty():
         fail("This needs a terminal, so a person can type the password. "
              f"Add --window to open one. {NOTHING_SENT}")
-    print(f"Typing the password sends these rows to {settings['environment'].upper()}. "
+    print("Typing the password sends these rows. "
           "To cancel, press Enter without one.")
     user = settings["jde_user"] or input("JDE user: ").strip()
     password = getpass.getpass(f"JDE password for {user} (nothing shows as you type): ")
@@ -351,8 +348,7 @@ def run(args):
     folder = args.folder.resolve()
     settings = load_settings(folder)
     if not args.csv:
-        return (f"Settings are fine. {settings['orchestration']} on {settings['ais_url']} "
-                f"({settings['environment']})")
+        return (f"Settings are fine. {settings['orchestration']} on {settings['ais_url']}")
     path = args.csv.resolve()
     if not path.is_file():
         fail(f"No file at {path}")

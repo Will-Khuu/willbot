@@ -1,25 +1,19 @@
 # Set up
 
-1. **Collect the settings.** If the user attached an existing `jde_create_wr.py` or notes, read them from there. Never run that file. Ask for what's missing:
-   - the AIS Server address, without `/jderest`
-   - whether it is development, test or production. Never work this out from the address: ask
-   - the name of the orchestration that creates work requests
-   - the JDE user name, if they want to save typing it
-   - the CSV template
-2. **Start on development.** If they name production first, recommend development until one batch has worked there. The choice is theirs.
-3. **Raise the two approvals.** Recommend a JDE account that can do only what this needs, not an admin login. Then ask whether AMS has approved sending the requests to Claude, because they can name people and equipment. Record both answers in `.agents/work-request-context.md`. Without that approval, use only made-up data.
-4. **Save the template** as `work-requests-template.csv`, with its header row unchanged. Compare its columns with the `ams-work-requests:jde-work-requests` skill, and ask about any column you don't recognize.
-5. **Write `jde_settings.json`** in your working folder, with only the settings listed at the top of the skill's `scripts/jde_create_wr.py`. Don't copy the script.
-6. **Test the settings** by running the script with `--folder "<your working folder>"` and nothing else. It doesn't contact JDE.
-7. **Settle how AMS uses the fields,** and save it in `.agents/work-request-context.md` under these headings: Approvals, Fields, Types, Equipment nicknames, Rejection reasons, Open questions. Ask:
-   - which columns are required
-   - when a fault is Corrective, when Reactive and when EHS
-   - who the contact is: the person who reported it, or someone fixed
-   - which date goes in the date column
-8. **Offer a first test:** one made-up row on development. Then ask the user to open it in JDE and compare every field.
+Setup takes one or two short messages. Ask only for what step 1 lists. Everything else waits until a work request needs it.
 
-**Moving to production:** do it only when the user asks for it and a batch has worked on development. Change `ais_url`, `environment` and, if it differs, `orchestration`. Run step 6 again and tell the user that the next send is real.
+1. **Get the connection and the template.** If the user attached an existing `jde_create_wr.py` or notes, read the settings from there. Never run that file. Ask for what's still missing, in one message:
+   - the CSV template
+   - the JDE server address, without `/jderest`
+   - the name of the orchestration that creates work requests
+2. **Save the template** as `work-requests-template.csv`, with its header row unchanged. If it holds sample rows, keep them out of any work request.
+3. **Write `jde_settings.json`** in your working folder, with only the settings listed at the top of the `ams-work-requests:jde-work-requests` skill's `scripts/jde_create_wr.py`. Don't copy the script. Leave `jde_user` empty unless the user gave a name: the login window asks for it. If a name came from an attached file, say which name it is, so they can correct it.
+4. **Test the settings** by running the script with `--folder "<your working folder>"` and nothing else. It doesn't contact JDE.
+5. **Start `.agents/work-request-context.md`** with these headings: Fields, Types, Equipment nicknames, Rejection reasons. Fill in only what the user or their files said.
+6. **Go straight on.** If they already asked for a work request, continue with it. Otherwise ask what needs fixing.
+
+**Don't ask** whether the server is development or production, whether the details may be sent to Claude, what kind of JDE account they use, or how AMS uses each field. If the user brings one of these up, answer it and note it in the context file.
 
 **Check:** `jde_settings.json` is valid JSON with no password, the template has a header row, and nothing was sent.
 
-**Reply:** what is set up and in which environment, the approvals and questions still open, and the first test you suggest.
+**Reply:** one line that says it's ready and which server it uses, then the next step from step 6.
