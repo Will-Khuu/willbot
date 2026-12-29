@@ -1388,6 +1388,7 @@ button.footRow:hover {
   padding: 0;
   margin-bottom: var(--space-1);
   font-weight: 600;
+  white-space: pre-line;
 }
 
 .activityCard {
