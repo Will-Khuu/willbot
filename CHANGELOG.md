@@ -2,6 +2,12 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.10.1
+
+- Your **Chief of Staff** now gives a request to the employee whose job it is right away, instead of looking into it first. Ask for a report, and AMS Reporting starts on it. The Chief tells you who has it.
+- If that employee is paused, the Chief says so and asks what you want to do.
+- When you ask for a report and there is already an export, **AMS Reporting** asks whether to use the same data or run a new pull.
+
 ## 0.10.0
 
 - New **Dashboard** at the top of the sidebar. It shows what needs you, who you are waiting on, what is ready to use and what your team is doing. The number beside it counts only the decisions waiting for you.
