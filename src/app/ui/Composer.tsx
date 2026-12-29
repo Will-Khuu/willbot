@@ -1,21 +1,17 @@
 'use client'
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { folderName, insertMention, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mentionAt, type FileHit, type Upload } from '@/lib/context'
+import { folderName, insertMention, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mentionAt, type FileHit } from '@/lib/context'
+import { asideCount, draftOf, editDraft, landUpload, restoreDraft, sentDraft, type DraftFile } from '@/lib/drafts'
 import { speechProblem, type Listening } from '@/lib/talk'
 import type { BotView, ChatItem, Effort, Model, ModelCatalog } from '@/lib/types'
 import { api } from './api'
+import { updateDrafts, useDrafts } from './drafts'
 import { FileCard } from './FileCard'
 import { Icon } from './icons'
 import { ModelMenu } from './ModelMenu'
 import { canListen, canSpeak, listen } from './speech'
 import { TalkBar } from './TalkBar'
-
-type Pending = { key: string; name: string } & (
-  | { state: 'uploading' }
-  | { state: 'ready'; upload: Upload }
-  | { state: 'failed'; error: string }
-)
 
 type Mention = { start: number; caret: number; hits: FileHit[]; active: number }
 
@@ -24,6 +20,8 @@ type Props = {
   // Null until the chat has loaded.
   items: ChatItem[] | null
   closed: boolean
+  // Behind the dashboard: still here, but out of use.
+  behind: boolean
   limit: { text: string; blocks: boolean } | null
   // Files dropped on the chat, handed over by the pane.
   dropped: { files: File[]; n: number } | null
@@ -32,18 +30,26 @@ type Props = {
 }
 
 let nextKey = 0
+// A second click or Enter this soon after sending is the same press, not a new send.
+const DOUBLE_PRESS_MS = 700
 
-export function Composer({ bot, items, closed, limit, dropped, models, onSend }: Props) {
-  const [draft, setDraft] = useState('')
+export function Composer({ bot, items, closed, behind, limit, dropped, models, onSend }: Props) {
+  const drafts = useDrafts()
+  const { text: draft, files: pending } = draftOf(drafts, bot.id)
+  const aside = asideCount(drafts, bot.id)
+  const setDraft = (text: string) => updateDrafts((cur) => editDraft(cur, bot.id, { text }))
+  const setPending = (change: (files: DraftFile[]) => DraftFile[]) =>
+    updateDrafts((cur) => editDraft(cur, bot.id, { files: change(draftOf(cur, bot.id).files) }))
   const [pick, setPick] = useState<NonNullable<Model> | null>(null)
   const [effort, setEffort] = useState<Effort | null>(null)
-  const [pending, setPending] = useState<Pending[]>([])
   const [note, setNote] = useState<string | null>(null)
   const [mention, setMention] = useState<Mention | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
   const search = useRef<AbortController | null>(null)
   const listId = useId()
+  // When sending last brought an earlier draft back into the box.
+  const returnedAt = useRef(0)
   const [canDictate, setCanDictate] = useState(false)
   const [canTalk, setCanTalk] = useState(false)
   const [talking, setTalking] = useState(false)
@@ -83,12 +89,11 @@ export function Composer({ bot, items, closed, limit, dropped, models, onSend }:
   }
 
   useEffect(() => {
-    setPending([])
     setNote(null)
-    setMention(null)
+    closeMention()
     setTalking(false)
     stopDictating()
-  }, [bot.id])
+  }, [bot.id, behind])
 
   const blocked = closed || limit?.blocks === true
   useEffect(() => {
@@ -138,8 +143,8 @@ export function Composer({ bot, items, closed, limit, dropped, models, onSend }:
       const name = file.name || 'pasted-image.png'
       setPending((cur) => [...cur, { key, name, state: 'uploading' }])
       api.upload(bot.id, file).then(
-        (upload) => setPending((cur) => cur.map((p) => (p.key === key ? { key, name: upload.name, state: 'ready', upload } : p))),
-        (e: Error) => setPending((cur) => cur.map((p) => (p.key === key ? { key, name, state: 'failed', error: e.message } : p))),
+        (upload) => updateDrafts((cur) => landUpload(cur, { key, name: upload.name, state: 'ready', upload })),
+        (e: Error) => updateDrafts((cur) => landUpload(cur, { key, name, state: 'failed', error: e.message })),
       )
     }
   }
@@ -184,7 +189,7 @@ export function Composer({ bot, items, closed, limit, dropped, models, onSend }:
       // Enter sends and Shift+Enter starts a new line; isComposing leaves IME input alone.
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault()
-        e.currentTarget.form?.requestSubmit()
+        if (!e.repeat) e.currentTarget.form?.requestSubmit()
       }
       return
     }
@@ -209,15 +214,23 @@ export function Composer({ bot, items, closed, limit, dropped, models, onSend }:
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!canSend) return
+    if (!canSend || Date.now() - returnedAt.current < DOUBLE_PRESS_MS) return
+    if (aside > 0) returnedAt.current = Date.now()
     // Dropped rather than finished, so a late result can't refill the box.
     stopDictating()
     void onSend(draft.trim(), ready, pick, effort)
-    setDraft('')
+    updateDrafts((cur) => sentDraft(cur, bot.id))
     setPick(null)
-    setPending([])
     setNote(null)
     closeMention()
+  }
+
+  const bringBack = () => {
+    stopDictating()
+    closeMention()
+    setNote(null)
+    updateDrafts((cur) => restoreDraft(cur, bot.id))
+    input.current?.focus()
   }
 
   const placeholder = bot.paused
@@ -230,6 +243,14 @@ export function Composer({ bot, items, closed, limit, dropped, models, onSend }:
 
   return (
     <form className="composer" onSubmit={submit}>
+      {aside > 0 && (
+        <div className="keptDraft">
+          <span role="status">{aside === 1 ? 'Your earlier draft is kept.' : `Your ${aside} earlier drafts are kept.`}</span>
+          <button type="button" className="linkButton" onClick={bringBack}>
+            Bring it back
+          </button>
+        </div>
+      )}
       {(pending.length > 0 || note) && (
         <div className="pendingRow">
           {pending.length > 0 && (

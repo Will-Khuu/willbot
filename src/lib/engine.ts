@@ -569,12 +569,14 @@ function closeItem(run: Run): void {
   }
 }
 
-export function decideRun(id: string, decision: HumanDecision, noteText: string, by: 'user' | 'employee'): Run {
+// seen is the last step the user was looking at. Anything newer is not what they decided on.
+export function decideRun(id: string, decision: HumanDecision, noteText: string, by: 'user' | 'employee', seen: string | null = null): Run {
   const run = getRun(id)
   if (!run) throw new TaskError('There is no such task.')
+  const steps = stepsOf(id)
+  if (seen !== null && steps.at(-1)?.id !== seen) throw new TaskError('This task changed after you opened it. Nothing was sent.')
   if (decision === 'cancel') return cancelRun(id)
   if (run.status !== 'waiting_human') throw new TaskError('This task is not waiting for an answer.')
-  const steps = stepsOf(id)
   const ask = askOf(run, steps)
   const text = noteText.trim()
   if (decision === 'accept') {

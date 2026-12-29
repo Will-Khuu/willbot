@@ -224,7 +224,7 @@ function readRows(rows: string[][], guide: Guide, csv: string, mapping: Mapping,
 const byId = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) || (a < b ? -1 : 1)
 const list = (items: readonly (string | number)[], max = 10) => (items.length > max ? `${items.slice(0, max).join(', ')} and ${items.length - max} more` : items.join(', '))
 
-const isOverdue = (o: Order) => o.late !== null && o.late > 0
+export const isOverdue = (o: Order) => o.late !== null && o.late > 0
 const isStage = (stage: Stage) => (o: Order) => o.stage === stage
 
 export function totalsOf(orders: readonly Order[]): { count: number; hours: number; unknown: string[] } {

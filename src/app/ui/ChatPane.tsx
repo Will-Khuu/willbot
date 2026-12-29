@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { dividerTime, needsDivider } from '@/lib/chatlog'
 import { isImageMime, type Attachment } from '@/lib/context'
 import { taskCounts, type TaskStatus } from '@/lib/tasks'
-import type { ActivityItem, Answers, ApprovalItem, BotView, ChatItem, Effort, Model, ModelCatalog, QuestionItem, TasksItem } from '@/lib/types'
+import type { ActivityItem, Answers, BotView, ChatItem, Effort, Model, ModelCatalog, TasksItem } from '@/lib/types'
 import { attachmentUrl } from './api'
 import { Avatar } from './Avatar'
+import { ApprovalCard, QuestionCard } from './Cards'
 import { Composer } from './Composer'
 import { Markdown } from './Markdown'
 import { PastChats } from './PastChats'
@@ -31,13 +32,6 @@ function toRows(items: ChatItem[]): Row[] {
     else rows.push({ kind: 'activity', id: item.id, botId: item.botId, entries: [item] })
   }
   return rows
-}
-
-function outcomeOf(item: ApprovalItem): string {
-  if (item.state === 'allowed') return 'Approved.'
-  if (item.state === 'expired') return 'No answer in time, so it was not done.'
-  if (item.state === 'denied') return item.plan ? 'Sent back to keep planning.' : 'Denied.'
-  return ''
 }
 
 function ActivityLine({ item }: { item: ActivityItem }) {
@@ -140,130 +134,6 @@ function Attachments({ botId, attachments }: { botId: string; attachments: Attac
   )
 }
 
-const OTHER = '__other__'
-
-function QuestionCard({ item, who, onAnswer }: { item: QuestionItem; who: string; onAnswer: (a: Answers) => Promise<void> }) {
-  const [picked, setPicked] = useState<Record<string, string[]>>({})
-  const [other, setOther] = useState<Record<string, string>>({})
-  const answerOf = (q: QuestionItem['questions'][number]) =>
-    (picked[q.question] ?? [])
-      .map((label) => (label === OTHER ? (other[q.question] ?? '').trim() : label))
-      .filter(Boolean)
-      .join(', ')
-  const complete = item.questions.every((q) => answerOf(q))
-  const toggle = (question: string, label: string, multi: boolean) =>
-    setPicked((cur) => {
-      const now = cur[question] ?? []
-      if (!multi) return { ...cur, [question]: [label] }
-      return { ...cur, [question]: now.includes(label) ? now.filter((l) => l !== label) : [...now, label] }
-    })
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!complete) return
-    void onAnswer(Object.fromEntries(item.questions.map((q) => [q.question, answerOf(q)])))
-  }
-
-  return (
-    <form className={`card approvalCard${item.state === 'pending' ? ' pending' : ''}`} onSubmit={submit}>
-      <div className="cardHead attention">
-        <Icon name="alert" size={16} strokeWidth={2.5} />
-        <span>{who} has a question</span>
-      </div>
-      {item.questions.map((q, qi) => {
-        const name = `${item.id}-${qi}`
-        const type = q.multiSelect ? 'checkbox' : 'radio'
-        const chosen = picked[q.question] ?? []
-        return (
-          <fieldset key={q.question} className="question" disabled={item.state !== 'pending'}>
-            <legend className="questionText">
-              <span className="chip">{q.header}</span> {q.question}
-            </legend>
-            {q.options.map((o) => (
-              <label key={o.label} className="option">
-                <input
-                  type={type}
-                  name={name}
-                  checked={chosen.includes(o.label) || item.answers?.[q.question]?.split(', ').includes(o.label) === true}
-                  onChange={() => toggle(q.question, o.label, q.multiSelect)}
-                />
-                <span>
-                  <span className="optionLabel">{o.label}</span>
-                  {o.description && <span className="optionDescription">{o.description}</span>}
-                </span>
-              </label>
-            ))}
-            {item.state === 'pending' && (
-              <label className="option">
-                <input
-                  type={type}
-                  name={name}
-                  checked={chosen.includes(OTHER)}
-                  onChange={() => toggle(q.question, OTHER, q.multiSelect)}
-                />
-                <input
-                  className="field"
-                  placeholder="Other"
-                  aria-label={`Other answer to: ${q.question}`}
-                  value={other[q.question] ?? ''}
-                  onFocus={() => !chosen.includes(OTHER) && toggle(q.question, OTHER, q.multiSelect)}
-                  onChange={(e) => setOther((cur) => ({ ...cur, [q.question]: e.target.value }))}
-                />
-              </label>
-            )}
-            {item.state === 'answered' && item.answers && <div className="cardOutcome">Answered: {item.answers[q.question]}</div>}
-          </fieldset>
-        )
-      })}
-      {item.state === 'pending' ? (
-        <div className="cardButtons">
-          <button className="primaryButton" type="submit" disabled={!complete}>
-            Send answers
-          </button>
-        </div>
-      ) : (
-        item.state === 'expired' && <div className="cardOutcome">No answer in time.</div>
-      )}
-    </form>
-  )
-}
-
-function ApprovalCard({ item, who, onDecide }: { item: ApprovalItem; who: string; onDecide: (d: 'allow' | 'deny') => void }) {
-  return (
-    <div className={`card approvalCard${item.state === 'pending' ? ' pending' : ''}`}>
-      <div className="cardHead attention">
-        <Icon name="alert" size={16} strokeWidth={2.5} />
-        <span>
-          {who} {item.plan ? 'has a plan for you' : 'needs your approval'}
-        </span>
-      </div>
-      <div className="approvalAction">{item.action}</div>
-      {item.detail && <div className="approvalDetail">{item.detail}</div>}
-      {item.body &&
-        (item.plan ? (
-          <pre className="approvalBody">{item.body}</pre>
-        ) : (
-          <details className="approvalInput">
-            <summary>Input</summary>
-            <pre className="approvalBody">{item.body}</pre>
-          </details>
-        ))}
-      {item.state === 'pending' ? (
-        <div className="cardButtons">
-          <button className="primaryButton" onClick={() => onDecide('allow')}>
-            Approve
-          </button>
-          <button className="secondaryButton" onClick={() => onDecide('deny')}>
-            {item.plan ? 'Keep planning' : 'Deny'}
-          </button>
-        </div>
-      ) : (
-        <div className="cardOutcome">{outcomeOf(item)}</div>
-      )}
-    </div>
-  )
-}
-
 type Props = {
   bot: BotView
   bots: BotView[]
@@ -275,6 +145,10 @@ type Props = {
   // The plan's usage limit; blocks is false when its reset time is unknown.
   limit: { text: string; blocks: boolean } | null
   panelOpen: boolean
+  // Behind the dashboard: laid out as before, so its scroll position holds, but not usable.
+  behind: boolean
+  // Set when the chat was opened from the dashboard.
+  onDashboard: (() => void) | null
   models: ModelCatalog
   onSend: (text: string, attachments: string[], model: NonNullable<Model> | null, effort: Effort | null) => Promise<void>
   onStop: () => Promise<void>
@@ -292,7 +166,7 @@ type Props = {
 const BOTTOM_SLACK_PX = 80
 
 export function ChatPane(props: Props) {
-  const { bot, bots, items, working, blocked, limit } = props
+  const { bot, bots, items, working, blocked, limit, behind } = props
   const [dropped, setDropped] = useState<{ files: File[]; n: number } | null>(null)
   const [dragging, setDragging] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
@@ -311,7 +185,7 @@ export function ChatPane(props: Props) {
   }, [bot.id, props.loading])
   useEffect(() => {
     const el = scroller.current
-    if (el && (atBottom.current || sentByUser)) el.scrollTop = el.scrollHeight
+    if (el && (atBottom.current || (sentByUser && !behind))) el.scrollTop = el.scrollHeight
   }, [bot.id, items.length, working, sentByUser])
 
   // Like Claude Code, a message sent mid-turn joins the session's queue. Only
@@ -336,8 +210,20 @@ export function ChatPane(props: Props) {
   }
 
   return (
-    <main className={`chat${dragging ? ' dropping' : ''}`} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <main
+      className={['chat', dragging && 'dropping', behind && 'behind', behind && props.panelOpen && 'besidePanel'].filter(Boolean).join(' ')}
+      inert={behind}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <header className="paneHead chatHead">
+        {props.onDashboard && (
+          <button id="back-to-dashboard" className="linkButton backLink" aria-label="Back to Dashboard" onClick={props.onDashboard}>
+            <Icon name="chevronLeft" size={16} />
+            <span>Dashboard</span>
+          </button>
+        )}
         <Avatar id={bot.template ?? bot.id} name={bot.name} src={bot.avatar} size={28} />
         <div className="chatTitle">
           <h2 className="chatName">{bot.name}</h2>
@@ -508,7 +394,7 @@ export function ChatPane(props: Props) {
 
       <div className="chatFoot">
         {tasks && <TaskCard key={tasks.id} item={tasks} working={working} />}
-        <Composer bot={bot} items={props.loading ? null : items} closed={closed} limit={limit} dropped={dropped} models={props.models} onSend={props.onSend} />
+        <Composer bot={bot} items={props.loading ? null : items} closed={closed} behind={behind} limit={limit} dropped={dropped} models={props.models} onSend={props.onSend} />
       </div>
     </main>
   )

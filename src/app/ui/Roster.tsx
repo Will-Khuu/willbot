@@ -26,6 +26,11 @@ type Props = {
   account: Account | undefined
   isUnread: (bot: BotView) => boolean
   onSelect: (id: string) => void
+  onItemChanged: () => void
+  dashboardOpen: boolean
+  // Decisions waiting for the user. Null until known.
+  decisions: number | null
+  onDashboard: () => void
   onReorder: (order: string[]) => void
   onPin: (id: string, pinned: boolean) => void
   marketplaceOpen: boolean
@@ -141,13 +146,28 @@ export function Roster(props: Props) {
         />
       </div>
 
-      <NeedsYou bots={bots} now={now} onSelect={props.onSelect} />
+      <button
+        id="dashboard-button"
+        className={`footRow dashboardRow${props.dashboardOpen ? ' selected' : ''}`}
+        aria-current={props.dashboardOpen ? 'page' : undefined}
+        aria-label={props.decisions ? `Dashboard, ${props.decisions} ${props.decisions === 1 ? 'needs' : 'need'} you` : 'Dashboard'}
+        title="Dashboard"
+        onClick={props.onDashboard}
+      >
+        <span className="footIcon">
+          <Icon name="dashboard" size={18} />
+        </span>
+        <span className="footLabel">Dashboard</span>
+        {props.decisions ? <span className="dashboardCount">{props.decisions}</span> : null}
+      </button>
+
+      {!props.dashboardOpen && <NeedsYou bots={bots} now={now} onSelect={props.onSelect} onChanged={props.onItemChanged} />}
 
       <ul className="employeeList">
         {shown.map((b) => {
           const line = preview(b, nameOf)
           const unread = isUnread(b)
-          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen && !props.marketplaceOpen
+          const current = b.id === selectedId && !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen && !props.marketplaceOpen && !props.dashboardOpen
           return (
             <li
               key={b.id}
