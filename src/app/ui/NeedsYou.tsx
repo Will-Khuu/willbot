@@ -14,9 +14,9 @@ const CardsSchema = z.array(z.object({
 
 type ListedItem = Item & { employee: string }
 type Card = { id: string; botId: string; ownerId: string; action: string }
-type Props = { bots: BotView[]; now: number; onSelect: (id: string) => void }
+type Props = { bots: BotView[]; now: number; onSelect: (id: string) => void; onChanged: () => void }
 
-export function NeedsYou({ bots, now, onSelect }: Props) {
+export function NeedsYou({ bots, now, onSelect, onChanged }: Props) {
   const [items, setItems] = useState<ListedItem[]>([])
   const [cards, setCards] = useState<Card[]>([])
   const [expanded, setExpanded] = useState(false)
@@ -56,6 +56,7 @@ export function NeedsYou({ bots, now, onSelect }: Props) {
       const updated = await response.json()
       setItems((current) => current.map((i) => i.id === item.id ? { ...i, ...updated } : i))
       setRevision((n) => n + 1)
+      onChanged()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {

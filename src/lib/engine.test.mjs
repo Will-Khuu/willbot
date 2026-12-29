@@ -345,7 +345,11 @@ test('only the user may accept a draft that did not pass', async () => {
   writer = drafts(BAD, BAD)
   const { id } = await settled((await engine.startTask(task())).id)
   assert.throws(() => engine.decideRun(id, 'accept', '', 'employee'), /Only the user/)
-  engine.decideRun(id, 'accept', '', 'user')
+  // A decision made on an older draft changes nothing.
+  const before = runStore.stepsOf(id)
+  for (const decision of ['accept', 'revise', 'cancel']) assert.throws(() => engine.decideRun(id, decision, 'Shorter', 'user', before.at(-2).id), /changed after you opened it/)
+  assert.deepEqual([runStore.getRun(id).status, runStore.stepsOf(id).length], ['waiting_human', before.length])
+  engine.decideRun(id, 'accept', '', 'user', before.at(-1).id)
   const run = await until('success', () => runStore.getRun(id).status === 'succeeded' && runStore.getRun(id))
   assert.equal(run.reason, 'accepted')
   assert.equal(fs.readFileSync(run.deliveredPath, 'utf8'), BAD)

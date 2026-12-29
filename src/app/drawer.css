@@ -1,0 +1,252 @@
+/* The drawer where one decision is made, over a dimmed page. */
+
+.drawerLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.drawerShade {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.drawer {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: max(45%, 480px);
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  border-left: 1px solid var(--hairline);
+  box-shadow: var(--shadow-pop);
+  animation: drawerIn var(--base) var(--ease);
+}
+
+.drawer:focus {
+  outline: none;
+}
+
+@keyframes drawerIn {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+.drawerHead {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.drawerBack {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.drawerBack:hover {
+  background: var(--surface-hover);
+}
+
+.drawerTitle {
+  flex: none;
+  padding: var(--space-5) var(--space-6) var(--space-3);
+}
+
+.drawerTitle h2 {
+  max-height: 5.2em;
+  overflow: auto;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.drawerKind {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--attention);
+}
+
+.drawerKind .overdue {
+  color: var(--danger);
+}
+
+.drawerScroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-1) var(--space-6) var(--space-6);
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+
+.drawerScroll > * {
+  flex: none;
+}
+
+.drawerScroll .card {
+  width: 100%;
+}
+
+.drawerScroll .approvalBody {
+  max-height: 50vh;
+}
+
+/* A long plan scrolls under its buttons. */
+.drawerScroll .cardButtons {
+  position: sticky;
+  bottom: calc(-1 * var(--space-6));
+  padding: var(--space-2) 0;
+  background: var(--surface-raised);
+}
+
+.drawerWho {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+}
+
+.drawerText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.drawerLink {
+  align-self: flex-start;
+  color: var(--link);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.drawerList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+ul.drawerList {
+  list-style: disc;
+}
+
+.drawerList.plain {
+  padding-left: 0;
+  list-style: none;
+}
+
+.drawerList summary {
+  color: var(--link);
+  font-size: var(--text-ui);
+  cursor: pointer;
+}
+
+.drawerWarning {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--attention-line);
+  border-radius: var(--radius-md);
+  background: var(--attention-soft);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.drawerDraft {
+  max-height: 55vh;
+  overflow: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.drawerDraft > .mutedText {
+  margin-bottom: var(--space-2);
+}
+
+.drawerFacts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--hairline);
+  font-size: var(--text-ui);
+}
+
+.drawerFacts > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.drawerFacts dt {
+  color: var(--muted);
+}
+
+.drawerFacts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.drawerBar {
+  flex: none;
+  max-height: 45vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.drawerPush {
+  margin-left: auto;
+}
+
+.drawerStop {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-ui);
+}
+
+@media (max-width: 899px) {
+  .drawer {
+    width: 100%;
+    border-left: 0;
+  }
+
+  .drawerTitle,
+  .drawerScroll,
+  .drawerBar {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+.drawerEffect {
+  font-size: var(--text-ui);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}

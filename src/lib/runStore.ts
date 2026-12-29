@@ -45,10 +45,16 @@ function db(): DatabaseSync {
   // Briefs and drafts are private. SQLite gives its side files the same mode.
   fs.closeSync(fs.openSync(file, 'a', 0o600))
   const open = new DatabaseSync(file)
-  open.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
-  const version = Number(open.prepare('PRAGMA user_version').get()?.user_version)
-  if (version === 0) open.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`)
-  if (version < 2) open.exec(`BEGIN IMMEDIATE; ${SUGGESTIONS} COMMIT;`)
+  try {
+    open.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
+    const version = Number(open.prepare('PRAGMA user_version').get()?.user_version)
+    if (version === 0) open.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`)
+    if (version < 2) open.exec(`BEGIN IMMEDIATE; ${SUGGESTIONS} COMMIT;`)
+  } catch (e) {
+    // Left open, Windows would not let anyone replace the file that can't be read.
+    open.close()
+    throw e
+  }
   g.__willbotRuns = open
   recoverOutcomes(open)
   return open
@@ -180,6 +186,39 @@ export function openRuns(): Run[] {
 export function unreportedRuns(): Run[] {
   return db().prepare("SELECT data FROM runs WHERE status NOT IN ('queued', 'running', 'waiting_child') AND json_extract(data, '$.reported') IS NOT status")
     .all().map(parseRun)
+}
+
+// A run with the time of the event that left it as it is. updatedAt can't say
+// that, because telling the requester changes it too.
+export type TimedRun = { run: Run; at: string }
+const timed = (types: string) => `SELECT data, coalesce((SELECT max(at) FROM events WHERE run_id = runs.id AND type IN (${types})), json_extract(data, '$.updatedAt')) AS at FROM runs`
+const parseTimed = (row: unknown): TimedRun => ({ run: parseRun(row), at: (row as { at: string }).at })
+
+// Every run that waits for the user, with when it asked.
+export function waitingRuns(): TimedRun[] {
+  return db().prepare(`${timed("'asked'")} WHERE status = 'waiting_human' ORDER BY created_at`).all().map(parseTimed)
+}
+
+// The user's own finished tasks, not the parts of them. Last finished first.
+export function finishedRuns(limit: number): TimedRun[] {
+  return db().prepare(`${timed("'finished'")} WHERE status = 'succeeded' AND json_extract(data, '$.parentRunId') IS NULL ORDER BY at DESC LIMIT ?`).all(limit).map(parseTimed)
+}
+
+export function failedRuns(since: string, limit: number): TimedRun[] {
+  return db().prepare(`SELECT * FROM (${timed("'finished', 'error'")} WHERE status = 'failed') WHERE at >= ? ORDER BY at DESC LIMIT ?`).all(since, limit).map(parseTimed)
+}
+
+// What the user decided about tasks, newest first. An answer to an employee's
+// question is saved as revise too. Cancelling leaves no step, so it isn't here.
+export function userDecisions(since: string, limit: number): { run: Run; decision: 'accept' | 'revise' | 'answer'; at: string }[] {
+  const rows = db().prepare(`
+    SELECT runs.data AS data, json_extract(steps.data, '$.result.decision') AS decision, json_extract(steps.data, '$.endedAt') AS at,
+      (SELECT json_extract(p.data, '$.result.kind') FROM steps p WHERE p.run_id = steps.run_id AND p.seq < steps.seq AND json_extract(p.data, '$.status') = 'done' ORDER BY p.seq DESC LIMIT 1) AS after
+    FROM steps JOIN runs ON runs.id = steps.run_id
+    WHERE json_extract(steps.data, '$.result.kind') = 'human' AND json_extract(steps.data, '$.result.by') = 'user' AND at >= ?
+    ORDER BY steps.seq DESC LIMIT ?
+  `).all(since, limit) as { data: string; decision: 'accept' | 'revise'; at: string; after: string | null }[]
+  return rows.map((r) => ({ run: parseRun(r), decision: r.decision === 'revise' && r.after === 'missing' ? 'answer' : r.decision, at: r.at }))
 }
 
 // Runs an employee asked for, did or reviewed, newest first.

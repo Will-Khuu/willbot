@@ -1,4 +1,5 @@
 import type { CatalogCard } from '@/lib/catalog'
+import type { DashboardData } from '@/lib/dashboard'
 import type { FileHit, Upload } from '@/lib/context'
 import type { EvalTestInput } from '@/lib/evals'
 import type { ImprovementsState } from '@/lib/improver'
@@ -7,6 +8,7 @@ import type { Precheck, Routine, RoutineRun, Schedule } from '@/lib/routines'
 import type { RoutineResult } from '@/lib/routineResults'
 import type { Problem } from '@/lib/trace'
 import type { HumanDecision, RunTrace, RunSummary } from '@/lib/runs'
+import type { Item, ItemPatch } from '@/lib/items'
 import type { Usage } from '@/lib/usage'
 import type { RecentFile } from '@/lib/workspace'
 import type { TelegramAction, TelegramSettings } from '@/lib/telegramCore'
@@ -71,6 +73,8 @@ export const api = {
   ) =>
     call<BotView>(`/api/bots/${id}`, { method: 'PATCH', json: patch }),
   capabilities: () => call<Capabilities>('/api/capabilities'),
+  dashboard: () => call<DashboardData>('/api/dashboard'),
+  patchItem: (id: string, patch: ItemPatch) => call<Item>(`/api/items/${encodeURIComponent(id)}`, { method: 'PATCH', json: patch }),
   usage: () => call<Usage | null>('/api/usage'),
   deleteBot: (id: string) => call<null>(`/api/bots/${id}`, { method: 'DELETE' }),
   chat: (id: string) => call<Chat>(`/api/chats/${id}`),
@@ -112,8 +116,9 @@ export const api = {
     call<EvalFile>(`/api/evals/${botId}?testId=${encodeURIComponent(testId)}`, { method: 'DELETE' }),
   runs: (botId: string) => call<RunSummary[]>(`/api/runs?botId=${encodeURIComponent(botId)}`),
   run: (id: string) => call<TraceView>(`/api/runs/${id}`),
-  decideRun: (id: string, decision: HumanDecision, note: string) =>
-    call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { decision, note } }),
+  // step is the last one the user saw, so a decision never lands on a newer draft.
+  decideRun: (id: string, decision: HumanDecision, note: string, step?: string) =>
+    call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { decision, note, step } }),
   saveTaskTest: (botId: string, runId: string) => call<EvalFile>(`/api/evals/${botId}`, { method: 'POST', json: { runId } }),
   improvements: (botId: string) => call<ImprovementsState>(`/api/improvements?botId=${encodeURIComponent(botId)}`),
   improve: (id: string, action: 'start' | 'dismiss') => call<{ ok: true }>(`/api/improvements/${id}`, { method: 'POST', json: { action } }),

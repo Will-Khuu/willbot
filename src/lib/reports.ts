@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { deliverText, keepEvidence, readArtifact } from './artifacts'
-import { checkBacklog, loadBacklog, pageOf, writeBacklog, type Loaded } from './backlog'
+import { checkBacklog, isOverdue, loadBacklog, pageOf, totalsOf, writeBacklog, type Loaded } from './backlog'
 import { evaluationOf } from './checks'
+import type { ReportPreview } from './dashboard'
 import { PAGES_DIR } from './marketplace'
 import type { Artifact, Evaluation, Run } from './runs'
 
@@ -50,13 +51,65 @@ const evidenceGone = { id: 'matches-the-export', title: 'Matches the export', by
 // Why this file may not reach the user, whoever approved it, or null.
 export function unreleasable(run: Pick<Run, 'brief'>, artifact: Artifact | null): string | null {
   const loaded = load(run)
-  if (!loaded) return null
-  if (!loaded.ok) return loaded.reasons.join(' ')
-  if (!artifact) return 'There is no report.'
+  return loaded && (problemsIn(loaded, artifact).join(' ') || null)
+}
+
+function problemsIn(loaded: Loaded, artifact: Artifact | null): string[] {
+  if (!loaded.ok) return loaded.reasons
+  if (!artifact) return ['There is no report.']
   try {
-    return checkBacklog(loaded.backlog, readArtifact(artifact)).findings.map((f) => f.problem).join(' ') || null
+    return checkBacklog(loaded.backlog, readArtifact(artifact)).findings.map((f) => f.problem)
   } catch (e) {
-    return (e as Error).message
+    return [(e as Error).message]
+  }
+}
+
+type Preview = { ok: true; preview: ReportPreview } | { ok: false; problem: string }
+// An export can be 50 MB and the dashboard asks every few seconds, so a result
+// stands until one of the files it came from changes in any way.
+const previews = new Map<string, { stamp: string; result: Preview }>()
+const MAX_PREVIEWS = 100
+
+// The main figures of a report that may be shown right now, or why there are none.
+// Null for any other task.
+export function reportPreview(run: Pick<Run, 'id' | 'brief'>, artifact: Artifact | null): Preview | null {
+  if (!run.brief.report) return null
+  const files = [...run.brief.sources, ...(artifact ? [artifact] : [])]
+  // Taken before reading, so a change during the read is seen next time.
+  let stamp: string
+  try {
+    stamp = files.map(stampOf).join('\n')
+  } catch {
+    return { ok: false, problem: 'A file this report needs is missing.' }
+  }
+  const known = previews.get(run.id)
+  if (known?.stamp === stamp) return known.result
+  const result = previewOf(run, artifact, files)
+  previews.delete(run.id)
+  previews.set(run.id, { stamp, result })
+  if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!)
+  return result
+}
+
+function stampOf({ path: file, sha256 }: Artifact): string {
+  const { size, mtimeNs, ctimeNs } = fs.statSync(file, { bigint: true })
+  return [file, sha256, size, mtimeNs, ctimeNs].join(' ')
+}
+
+function previewOf(run: Pick<Run, 'brief'>, artifact: Artifact | null, files: readonly Artifact[]): Preview {
+  const loaded = load(run)!
+  const [problem] = problemsIn(loaded, artifact)
+  if (!loaded.ok || problem) return { ok: false, problem: files.reduce((text, f) => text.replaceAll(f.path, f.name), problem ?? 'The export can no longer be used.') }
+  const { open, pulled, synthetic } = loaded.backlog
+  const overdue = open.filter(isOverdue)
+  const at = (stage: string) => totalsOf(overdue.filter((o) => o.stage === stage))
+  const { count, hours, unknown } = at('Ready')
+  return {
+    ok: true,
+    preview: {
+      overdue: overdue.length, ready: count, blocked: at('Blocked').count, inProgress: at('In progress').count,
+      readyHours: count > 0 && unknown.length === count ? null : hours, hoursUnknown: unknown.length, pulled, synthetic,
+    },
   }
 }
 

@@ -226,6 +226,7 @@ ul {
 }
 
 .columns {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -606,6 +607,28 @@ textarea.field {
   background: transparent;
   outline: none;
   font-size: var(--text-base);
+}
+
+.dashboardRow {
+  position: relative;
+  flex: none;
+  margin: 0 var(--space-2) var(--space-2);
+}
+
+.dashboardCount {
+  min-width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--attention-soft);
+  color: var(--attention);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .employeeList {
@@ -1050,9 +1073,29 @@ button.footRow:hover {
   background: var(--surface);
 }
 
+/* Behind the dashboard, at the size it had, so its scroll position holds. */
+.chat.behind {
+  position: absolute;
+  inset: 0 0 0 var(--sidebar-w);
+  visibility: hidden;
+}
+
+.chat.behind.besidePanel {
+  right: var(--panel-w);
+}
+
 .chat.dropping {
   outline: 2px dashed var(--accent);
   outline-offset: -8px;
+}
+
+.backLink {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  margin-right: var(--space-1);
 }
 
 .chatTitle {
@@ -1653,6 +1696,15 @@ button.footRow:hover {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.keptDraft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+  font-size: var(--text-ui);
+  color: var(--muted);
 }
 
 .pendingRow {
@@ -2876,11 +2928,29 @@ button.footRow:hover {
     max-width: 100vw;
     box-shadow: var(--shadow-pop);
   }
+
+  .chat.behind.besidePanel {
+    right: 0;
+  }
 }
 
 @media (max-width: 899px) {
   .sidebar {
     width: 72px;
+  }
+
+  .chat.behind {
+    left: 72px;
+  }
+
+  .dashboardCount {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    font-size: var(--text-xs);
   }
 
   .sidebarHead {
@@ -2946,6 +3016,13 @@ button.footRow:hover {
 
   .chatHead .iconButton {
     width: 32px;
+  }
+}
+
+/* No room for the label beside the header's buttons. */
+@media (max-width: 599px) {
+  .backLink span {
+    display: none;
   }
 }
 

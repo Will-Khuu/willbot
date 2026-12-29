@@ -16,13 +16,13 @@ export async function GET(_req: Request, { params }: IdParams) {
   return Response.json({ ...trace, draft: artifact && readArtifact(artifact), problems: checkTrace(trace, (id, ref) => id === ref || getBot(id)?.template === ref) })
 }
 
-const DecisionBody = z.strictObject({ decision: z.enum(HUMAN_DECISIONS), note: z.string().max(10_000) })
+const DecisionBody = z.strictObject({ decision: z.enum(HUMAN_DECISIONS), note: z.string().max(10_000), step: z.string().optional() })
 
 export async function POST(req: Request, { params }: IdParams) {
   const body = await parseBody(req, DecisionBody)
   if (body instanceof Response) return body
   try {
-    decideRun((await params).id, body.decision, body.note, 'user')
+    decideRun((await params).id, body.decision, body.note, 'user', body.step)
     return Response.json({ ok: true })
   } catch (e) {
     if (e instanceof TaskError) return error(409, e.message)

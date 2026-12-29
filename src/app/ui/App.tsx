@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { chatMarkdown } from '@/lib/chatlog'
+import { assignText, dropDrafts } from '@/lib/drafts'
 import { applyOrder } from '@/lib/roster'
 import type { Answers, BotView, Capabilities, ChatItem, Effort, MemoryEntry, Model, StreamEvent } from '@/lib/types'
 import type { Usage } from '@/lib/usage'
@@ -13,6 +14,9 @@ import { Plugins } from './Plugins'
 import { Marketplace } from './Marketplace'
 import { Handbook } from './Handbook'
 import { Phone } from './Phone'
+import { Dashboard } from './Dashboard'
+import { updateDrafts } from './drafts'
+import { useDashboard } from './useDashboard'
 import { useUnread } from './seen'
 import { limitNotice } from './UsageMeter'
 
@@ -39,11 +43,16 @@ export function App() {
   const [billingVar, setBillingVar] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelFocus, setPanelFocus] = useState<{ target: PanelTarget; n: number }>({ target: 'top', n: 0 })
-  const [settingsView, setSettingsView] = useState<'plugins' | 'phone' | 'handbook' | 'marketplace' | null>(null)
+  const [settingsView, setSettingsView] = useState<'plugins' | 'phone' | 'handbook' | 'marketplace' | 'dashboard' | null>(null)
   const pluginsOpen = settingsView === 'plugins'
   const phoneOpen = settingsView === 'phone'
   const handbookOpen = settingsView === 'handbook'
   const marketplaceOpen = settingsView === 'marketplace'
+  const dashboardOpen = settingsView === 'dashboard'
+  // The chat on screen was opened from the dashboard, so it offers a way back.
+  const [fromDashboard, setFromDashboard] = useState(false)
+  // Bumped to move focus when what had it is gone from the screen.
+  const [focusMove, setFocusMove] = useState<{ to: 'chat' | 'dashboard'; n: number }>({ to: 'chat', n: 0 })
   const [caps, setCaps] = useState<Capabilities | null>(null)
   const [user, setUser] = useState<string | null>(null)
   const [usage, setUsage] = useState<Usage | null>(null)
@@ -69,6 +78,8 @@ export function App() {
       setBots(await api.bots())
     } catch {}
   }, [])
+
+  const dashboard = useDashboard(bots, now)
 
   const refreshUsage = useCallback(async () => {
     try {
@@ -182,6 +193,29 @@ export function App() {
     return () => source.close()
   }, [selectedId, loadChat, refreshBots, refreshChat, refreshMemory, refreshUsage])
 
+  useEffect(() => {
+    if (focusMove.n === 0) return
+    if (focusMove.to === 'dashboard') return document.getElementById('dashboard-button')?.focus()
+    const composer = document.getElementById('composer')
+    composer?.focus()
+    // An employee who is paused or busy has a composer that can't take focus.
+    if (document.activeElement !== composer) document.getElementById('back-to-dashboard')?.focus()
+  }, [focusMove])
+
+  const selectBot = (id: string) => {
+    setSelectedId(id)
+    setSettingsView(null)
+    setFromDashboard(false)
+  }
+
+  const openFromDashboard = (id: string) => {
+    if (!bots.some((b) => b.id === id)) return
+    selectBot(id)
+    setFromDashboard(true)
+    setFocusMove((f) => ({ to: 'chat', n: f.n + 1 }))
+    if (!isWide()) setPanelOpen(false)
+  }
+
   const send = async (text: string, attachments: string[], model: NonNullable<Model> | null, effort: Effort | null) => {
     const id = selectedId
     try {
@@ -264,10 +298,13 @@ export function App() {
           user={user}
           isUnread={isUnread}
           onSelect={(id) => {
-            setSelectedId(id)
-            setSettingsView(null)
+            selectBot(id)
             if (!isWide()) setPanelOpen(false)
           }}
+          onItemChanged={() => void refreshBots()}
+          dashboardOpen={dashboardOpen}
+          decisions={dashboard.data?.decisions.length ?? null}
+          onDashboard={() => setSettingsView('dashboard')}
           account={caps && !('error' in caps) ? caps.account : undefined}
           onReorder={(order) => {
             setBots((cur) => applyOrder(cur, order))
@@ -280,19 +317,31 @@ export function App() {
           onPhone={() => setSettingsView('phone')}
           onHandbook={() => setSettingsView('handbook')}
         />
-        {marketplaceOpen ? (
+        {dashboardOpen ? (
+          <Dashboard
+            data={dashboard.data}
+            error={dashboard.error}
+            bots={bots}
+            now={now}
+            onRefresh={async () => {
+              await Promise.all([refreshBots(), dashboard.refresh()])
+            }}
+            onOpenChat={openFromDashboard}
+            onAssign={(id, text) => {
+              if (text) updateDrafts((cur) => assignText(cur, id, text))
+              openFromDashboard(id)
+            }}
+            onMarketplace={() => setSettingsView('marketplace')}
+          />
+        ) : marketplaceOpen ? (
           <Marketplace
             caps={caps}
             teamSize={bots.length}
             onHired={async (id) => {
               await refreshBots()
-              setSelectedId(id)
-              setSettingsView(null)
+              selectBot(id)
             }}
-            onOpen={(id) => {
-              setSelectedId(id)
-              setSettingsView(null)
-            }}
+            onOpen={selectBot}
             onBack={() => setSettingsView(null)}
           />
         ) : phoneOpen ? (
@@ -301,8 +350,19 @@ export function App() {
           <Handbook nameOf={nameOf} onBack={() => setSettingsView(null)} />
         ) : pluginsOpen ? (
           <Plugins caps={caps} nameOf={(id) => bots.find((b) => b.id === id)?.name ?? id} onBack={() => setSettingsView(null)} />
-        ) : bot ? (
+        ) : null}
+        {/* Its own slot, so the chat keeps its place while the dashboard is over it. */}
+        {settingsView && !dashboardOpen ? null : bot ? (
           <ChatPane
+            behind={dashboardOpen}
+            onDashboard={
+              fromDashboard
+                ? () => {
+                    setSettingsView('dashboard')
+                    setFocusMove((f) => ({ to: 'dashboard', n: f.n + 1 }))
+                  }
+                : null
+            }
             bot={bot}
             bots={bots}
             items={items ?? []}
@@ -323,15 +383,16 @@ export function App() {
             onTogglePanel={() => (panelOpen ? setPanelOpen(false) : openPanel('top'))}
             onDetails={() => openPanel('job')}
           />
-        ) : (
+        ) : dashboardOpen ? null : (
           <main className="chat" aria-busy="true" />
         )}
-        {bot && !settingsView && (
+        {/* Hidden, not gone, behind the dashboard: it can hold text that isn't saved yet. */}
+        {bot && (!settingsView || dashboardOpen) && (
           <Details
             bot={bot}
             memory={memory}
             caps={caps}
-            open={panelOpen}
+            open={panelOpen && !dashboardOpen}
             focus={panelFocus}
             activity={activity}
             routinesRev={routinesRev}
@@ -352,7 +413,9 @@ export function App() {
             onSaveRouter={(router) => run(patch({ router }))()}
             onDelete={async () => {
               await api.deleteBot(bot.id)
+              updateDrafts((cur) => dropDrafts(cur, bot.id))
               setSelectedId('chief')
+              setFromDashboard(false)
               await refreshBots()
             }}
           />
