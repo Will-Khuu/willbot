@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { chatMarkdown } from '@/lib/chatlog'
 import { assignText, dropDrafts } from '@/lib/drafts'
+import { isRetired } from '@/lib/employee'
 import { applyOrder } from '@/lib/roster'
 import type { Answers, BotView, Capabilities, ChatItem, Effort, MemoryEntry, Model, StreamEvent } from '@/lib/types'
 import type { Usage } from '@/lib/usage'
@@ -68,7 +69,10 @@ export function App() {
   const touch = (id: string) => changes.current.at.set(id, ++changes.current.n)
 
   const bot = bots.find((b) => b.id === selectedId) ?? null
-  const busy = bots.some((b) => b.status !== 'idle')
+  // bots also holds the retired ones, for their names and records.
+  const team = bots.filter((b) => !isRetired(b))
+  const retired = bots.filter(isRetired)
+  const busy = team.some((b) => b.status !== 'idle')
   const limit = limitNotice(usage, now)
   const isUnread = useUnread(bots, settingsView ? null : selectedId)
   const activity = `${items?.length ?? 0}:${items?.at(-1)?.id ?? ''}:${bot?.status ?? ''}`
@@ -288,7 +292,8 @@ export function App() {
       )}
       <div className={`columns${panelOpen && bot && !settingsView ? ' withPanel' : ''}`}>
         <Roster
-          bots={bots}
+          bots={team}
+          retired={retired}
           selectedId={selectedId}
           pluginsOpen={pluginsOpen}
           phoneOpen={phoneOpen}
@@ -336,7 +341,7 @@ export function App() {
         ) : marketplaceOpen ? (
           <Marketplace
             caps={caps}
-            teamSize={bots.length}
+            teamSize={team.length}
             onHired={async (id) => {
               await refreshBots()
               selectBot(id)
@@ -408,14 +413,15 @@ export function App() {
             onSaveExtraFolders={(extraFolders) => patch({ extraFolders })()}
             onSaveModel={(model) => run(patch({ model }))()}
             onSaveBrowser={(browser) => run(patch({ browser }))()}
-            team={bots}
+            team={team}
             onSaveManager={(managerId) => run(patch({ managerId }))()}
             onSaveRouter={(router) => run(patch({ router }))()}
-            onDelete={async () => {
-              await api.deleteBot(bot.id)
-              updateDrafts((cur) => dropDrafts(cur, bot.id))
-              setSelectedId('chief')
-              setFromDashboard(false)
+            onLeft={async (how) => {
+              if (how === 'deleted') {
+                updateDrafts((cur) => dropDrafts(cur, bot.id))
+                setSelectedId('chief')
+                setFromDashboard(false)
+              }
               await refreshBots()
             }}
           />

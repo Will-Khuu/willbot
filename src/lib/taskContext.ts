@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import { sha256 } from './artifacts'
+import { assertStamp } from './clientWorkspace'
 import { employeeBlock, qualityBar } from './employeeBlock'
 import { contractLines, contractOf } from './employee'
 import { runHeadless, type Loaded } from './headless'
@@ -17,7 +18,9 @@ const SORT_TIMEOUT_MS = 20_000
 
 export type Task = Pick<Brief, 'goal' | 'details' | 'playbook'>
 
-// Everything the author, the reviewer and the handbook remember right now.
+// Everything the author, the reviewer and the handbook remember right now. In a
+// client's workspace the store throws on a record that isn't that client's, so
+// all of these may be used before a model ever sorts them.
 export function currentNotes(author: Bot, reviewer: Bot | null): Note[] {
   const all = (of: Note['of'], entries: readonly { date: string; text: string }[]) => entries.map(({ date, text }) => ({ of, date, text, keep: true }))
   return [...all('user', readHandbook().aboutMe), ...all('author', readMemory(author.id)), ...(reviewer ? all('reviewer', readMemory(reviewer.id)) : [])]
@@ -50,7 +53,9 @@ export function applySort(notes: readonly Note[], answer: unknown): Note[] {
   return notes.map((n, i) => ({ ...n, keep: !out.has(i + 1) }))
 }
 
-// One small call. Any failure keeps every note.
+// One small call. It can only leave out notes it was given. Any failure keeps every
+// one of them, also in a client's workspace: they are all that client's own, so
+// keeping them shows nothing new, while dropping them could lose a needed fact.
 export async function sortNotes(task: Task, notes: readonly Note[]): Promise<{ notes: Note[]; costUsd: number }> {
   if (notes.length === 0) return { notes: [], costUsd: 0 }
   const out = await runHeadless(sortPrompt(task, notes), {
@@ -107,6 +112,8 @@ export const piece = (what: string, source: string, text: string, leftOut = fals
 export type StepContext = { append: string; skills: string[] | null; pieces: ContextPiece[] }
 
 export function stepContext(bot: Bot, author: Bot, brief: Brief): StepContext {
+  // Also reached by saved tests, which do a past task again without the engine.
+  assertStamp(brief.workspace)
   const isAuthor = bot.id === author.id
   const notes = brief.notes ?? currentNotes(author, isAuthor ? null : bot)
   const about = notes.filter((n) => n.of === 'user')

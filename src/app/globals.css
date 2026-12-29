@@ -2312,6 +2312,7 @@ button.footRow:hover {
 }
 
 .routineRuns li {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
 }

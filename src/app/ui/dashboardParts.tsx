@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from 'react'
 import type { DrawerTarget } from './DashboardDrawer'
+import { isRetired } from '@/lib/employee'
 import type { BotView } from '@/lib/types'
 import { Avatar } from './Avatar'
 import { Icon, type IconName } from './icons'
@@ -69,7 +70,7 @@ export function AssignMenu({ bots, onAssign }: { bots: BotView[]; onAssign: (bot
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const chief = bots.filter((b) => b.builtin === 'chief')
-  const people = [...chief, ...bots.filter((b) => b.builtin !== 'chief')]
+  const people = [...chief, ...bots.filter((b) => b.builtin !== 'chief' && !isRetired(b))]
 
   const items = () => [...(root.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])]
 

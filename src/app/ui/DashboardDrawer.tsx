@@ -37,6 +37,7 @@ const STATUS_WORDS: Record<RunStatus, string> = {
 }
 const NODE_WORDS: Record<Step['node'], string> = { draft: 'Draft', check: 'Checks', review: 'Review', child: 'Help', combine: 'Joined file', human: 'Your decision' }
 const GONE = 'This was already handled, here or elsewhere, for example from your phone.'
+const NEWER = 'This task changed after you opened it. Look at what is here now, then decide.'
 
 // What was typed but not sent, so closing the drawer loses nothing. Kept until the page is reloaded.
 const notes = new Map<string, string>()
@@ -100,10 +101,10 @@ function Drawer({ target, ...props }: BodyProps & { target: DrawerTarget }) {
           </p>
           <h2 id="drawer-title">{decision?.title ?? (target.kind === 'task' && target.title)}</h2>
         </div>
-        {target.kind === 'task' ? <RunBody {...props} runId={target.runId} title={target.title} chatId={null} />
+        {target.kind === 'task' ? <RunBody {...props} runId={target.runId} title={target.title} chatId={null} since={null} />
           : target.decision.kind === 'item' ? <ItemBody {...props} decision={target.decision} />
             : target.decision.key.startsWith('card:') ? <CardBody {...props} decision={target.decision} />
-              : <RunBody {...props} runId={target.decision.id} title={target.decision.title} chatId={target.decision.chatId} />}
+              : <RunBody {...props} runId={target.decision.id} title={target.decision.title} chatId={target.decision.chatId} since={target.decision.since} />}
       </div>
     </div>
   )
@@ -159,8 +160,9 @@ function useAct({ onChanged, onClose }: Pick<DrawerProps, 'onChanged' | 'onClose
 }
 
 // Reads the record behind a decision: on open, when the window gets focus again,
-// and when the decision leaves the queue. onReplace hears about every later read.
-function useRecord<T>(read: () => Promise<T>, gone: boolean, acting: { current: boolean }, onReplace?: (seen: T, fresh: T) => void) {
+// when the decision leaves the queue, and when it was asked anew (since). onReplace
+// hears about every later read.
+function useRecord<T>(read: () => Promise<T>, gone: boolean, since: string | null, acting: { current: boolean }, onReplace?: (seen: T, fresh: T) => void) {
   const [data, setData] = useState<T | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const shown = useRef<T | null>(null)
@@ -187,7 +189,7 @@ function useRecord<T>(read: () => Promise<T>, gone: boolean, acting: { current: 
 
   useEffect(() => {
     if (!acting.current) void latest.current()
-  }, [gone, acting])
+  }, [gone, since, acting])
   useEffect(() => {
     const onFocus = () => {
       if (!acting.current) void latest.current()
@@ -198,7 +200,7 @@ function useRecord<T>(read: () => Promise<T>, gone: boolean, acting: { current: 
       turn.current++
     }
   }, [acting])
-  return { data, failed, load, put }
+  return { data, failed, load }
 }
 
 function Loading({ failed, onRetry }: { failed: string | null; onRetry: () => void }) {
@@ -246,7 +248,7 @@ function CardBody({ decision, id, gone, bots, onOpenChat, ...rest }: BodyProps &
   const { data, failed, load } = useRecord(async () => {
     const { items } = await api.chat(decision.chatId)
     return { card: items.find((i): i is ApprovalItem | QuestionItem => (i.kind === 'approval' || i.kind === 'question') && i.id === decision.id) ?? null }
-  }, gone, acting)
+  }, gone, decision.since, acting)
   const card = data?.card
   const who = nameIn(bots, card?.botId ?? decision.botId)
   const off = busy || gone
@@ -332,17 +334,22 @@ function Who({ bots, id, more }: { bots: BotView[]; id: string; more: (string | 
   )
 }
 
-type RunBodyProps = BodyProps & { runId: string; title: string; chatId: string | null }
+type RunBodyProps = BodyProps & { runId: string; title: string; chatId: string | null; since: string | null }
 
-function RunBody({ id, runId, title, chatId, gone, bots, onOpenChat, ...rest }: RunBodyProps) {
+function RunBody({ id, runId, title, chatId, since, gone, bots, onOpenChat, ...rest }: RunBodyProps) {
   const { act, acting, busy, error, setError } = useAct(rest)
   const [notice, setNotice] = useState<string | null>(null)
   const [note, setNote] = useState(() => notes.get(id) ?? '')
   const [stopping, setStopping] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
-  const { data: view, failed, load, put } = useRecord(() => api.run(runId), gone, acting, (seen, fresh) => {
-    const stale = staleWords(seen, fresh)
-    if (stale) setNotice(stale)
+  // The question the user is looking at. A newer one has to be opened before it can be decided.
+  const [seen, setSeen] = useState<string | null>(null)
+  const { data: view, failed, load } = useRecord(() => api.run(runId), gone, since, acting, (before, fresh) => {
+    const stale = staleWords(before, fresh)
+    if (!stale) return
+    setNotice(stale)
+    setStopping(false)
+    setSeen((id) => id ?? before.run.ask?.id ?? null)
   })
 
   const talkTo = chatId ?? [view?.run.requesterId, view?.run.employeeId].find((b) => bots.some((x) => x.id === b)) ?? null
@@ -360,6 +367,8 @@ function RunBody({ id, runId, title, chatId, gone, bots, onOpenChat, ...rest }: 
 
   const offers = offersOf(view)
   const off = busy || gone
+  const ask = view.run.ask?.id ?? null
+  const isNewer = ask !== null && seen !== null && ask !== seen
   const type = (text: string) => {
     setNote(text)
     if (text) notes.set(id, text)
@@ -373,15 +382,7 @@ function RunBody({ id, runId, title, chatId, gone, bots, onOpenChat, ...rest }: 
     }
     setNotice(null)
     void act(async () => {
-      const fresh = await api.run(runId)
-      const stale = staleWords(view, fresh)
-      if (stale) {
-        put(fresh)
-        setStopping(false)
-        setNotice(`${stale} Your decision was not sent.`)
-        return false
-      }
-      await api.decideRun(runId, decision, decision === 'cancel' ? '' : note.trim(), fresh.steps.at(-1)?.id)
+      await api.decideRun(runId, ask ?? '', decision, decision === 'cancel' ? '' : note.trim())
       notes.delete(id)
       return true
     }, () => void load())
@@ -401,22 +402,30 @@ function RunBody({ id, runId, title, chatId, gone, bots, onOpenChat, ...rest }: 
         )}
       </div>
       <Bar
-        messages={[notice ?? (gone && !busy && GONE), error]}
+        messages={[isNewer ? NEWER : error ?? notice ?? (gone && !busy && GONE)]}
         onChat={onChat}
-        effect={offers.approve && !stopping && (
+        effect={offers.approve && !stopping && !isNewer && (
           <div className="drawerEffect">
             <strong>If you approve:</strong> {approveWords(view, bots)}
             {note.trim() && ' Your note is kept with the approval. It does not ask for changes.'}
           </div>
         )}
       >
-        {offers.cancel && !stopping && (
+        {offers.cancel && !stopping && !isNewer && (
           <button className="linkButton" disabled={off} onClick={() => setStopping(true)}>
             Cancel task
           </button>
         )}
         <span className="drawerPush" />
-        {offers.cancel && stopping ? (
+        {isNewer ? (
+          <button className="primaryButton" disabled={off} onClick={() => {
+            setSeen(ask)
+            setNotice(null)
+            setError(null)
+          }}>
+            Decide on this version
+          </button>
+        ) : offers.cancel && stopping ? (
           <div className="drawerStop" role="group" aria-label="Cancel this task?">
             <p>{cancelWords(view)}</p>
             <div className="row">

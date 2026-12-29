@@ -104,6 +104,7 @@ export type RunRecord = { run: Run; steps: Step[]; contact: BotId | null; at: st
 export type DashboardRecords = {
   bots: Pick<Bot, 'id' | 'name' | 'paused'>[]
   requests: LiveRequest[]
+  // The user's and employees' own reminders. What a task waits for is in waiting.
   items: Item[]
   routines: Routine[]
   waiting: RunRecord[]
@@ -122,16 +123,13 @@ export function buildDashboard(records: DashboardRecords, now: Date): DashboardD
   const { bots, items, waiting } = records
   const today = localToday(now)
   const chatOf = ({ run, contact }: RunRecord) => (contact && bots.some((b) => b.id === contact) ? contact : run.employeeId)
-  // An item that only announces a waiting task is that task, never a second row.
-  const linked = new Map(waiting.flatMap(({ run }) => (run.itemId ? [[run.itemId, items.find((i) => i.id === run.itemId)]] : [])))
-  const own = items.filter((i) => !linked.has(i.id))
   return {
     decisions: [
       ...records.requests.map((r) => requestRow(r, now)),
-      ...waiting.map((r) => runRow(r, chatOf(r), linked.get(r.run.itemId ?? '')?.due ?? null)),
-      ...own.filter((i) => i.status === 'needs_you').map(itemRow),
+      ...waiting.map((r) => runRow(r, chatOf(r))),
+      ...items.filter((i) => i.status === 'needs_you').map(itemRow),
     ].sort(byUrgency),
-    commitments: own.filter((i) => i.status === 'waiting').map((i) => commitment(i, today))
+    commitments: items.filter((i) => i.status === 'waiting').map((i) => commitment(i, today))
       .sort((a, b) => Number(b.isDue) - Number(a.isDue) || byDate(a.followUp, b.followUp) || compare(a.since, b.since)),
     deliverables: records.finished.map((r) => deliverable(r, chatOf(r))),
     work: workRows([...records.open, ...waiting, ...records.failed], bots, chatOf),
@@ -160,9 +158,9 @@ function itemRow({ id, botId, title, detail, due, link, createdAt }: Item): Deci
   return { key: `item:${id}`, kind: 'item', id, botId, chatId: botId, title, detail, due, since: createdAt, link: webLink(link) }
 }
 
-function runRow(record: RunRecord, chatId: BotId, due: string | null): Decision {
+function runRow(record: RunRecord, chatId: BotId): Decision {
   const { run, at } = record
-  return { key: `run:${run.id}`, id: run.id, botId: run.employeeId, chatId, title: run.brief.goal, due, since: at, link: null, ...whyWaiting(record) }
+  return { key: `run:${run.id}`, id: run.id, botId: run.employeeId, chatId, title: run.brief.goal, due: null, since: at, link: null, ...whyWaiting(record) }
 }
 
 function whyWaiting({ run, steps, report }: RunRecord): Pick<Decision, 'kind' | 'detail'> {

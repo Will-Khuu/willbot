@@ -1,11 +1,12 @@
 import fs from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
+import { currentStamp } from './clientWorkspace'
 import { dataPath } from './dataDir'
 import { SuggestionSchema, type Suggestion } from './improve'
-import { RunSchema, StepSchema, type Run, type RunEvent, type RunTrace, type Step } from './runs'
+import { NO_TOKENS, RunSchema, StepSchema, type HumanDecision, type Run, type RunAsk, type RunEvent, type RunTrace, type Step } from './runs'
 import type { BotId } from './types'
-import { recoverBrief, recoverHelp } from './workflow'
+import { latestArtifact, recoverBrief, recoverHelp } from './workflow'
 
 // Tracked tasks on disk. A step and the run it moves on are saved together, so
 // a crash leaves the records either before a change or after it, never between.
@@ -57,6 +58,7 @@ function db(): DatabaseSync {
   }
   g.__willbotRuns = open
   recoverOutcomes(open)
+  recoverAsks(open)
   return open
 }
 
@@ -82,6 +84,29 @@ function recoverOutcomes(open: DatabaseSync): void {
   })
 }
 
+// Tasks that already waited for the user when will-bot was updated have no ask yet.
+// The phone was told about them through their old item, so not again.
+function recoverAsks(open: DatabaseSync): void {
+  const rows = open.prepare("SELECT id FROM runs WHERE status = 'waiting_human' AND json_type(data, '$.ask') IS NOT 'object'").all() as { id: string }[]
+  if (rows.length === 0) return
+  together(() => {
+    for (const { id } of rows) {
+      try {
+        const asked = open.prepare("SELECT max(at) AS at FROM events WHERE run_id = ? AND type = 'asked'").get(id) as { at: string | null }
+        const run = savedRun(id)
+        // Another process may have opened the records at the same moment.
+        if (run?.status !== 'waiting_human' || run.ask) continue
+        putRun({ ...run, ask: newAsk(stepsOf(id), { at: asked.at ?? run.updatedAt, notice: null }) })
+      } catch (e) {
+        console.error('will-bot: could not read an old task record', id, e)
+      }
+    }
+  })
+}
+
+export const newAsk = (steps: readonly Step[], over: Partial<RunAsk> = {}): RunAsk =>
+  ({ id: randomUUID(), at: new Date().toISOString(), draft: latestArtifact(steps)?.sha256 ?? null, notice: 'pending', ...over })
+
 function recoverStep(open: DatabaseSync, id: string): void {
   const step = parseStep(open.prepare('SELECT data FROM steps WHERE id = ?').get(id))
   if (step.result?.kind !== 'child') return
@@ -91,8 +116,8 @@ function recoverStep(open: DatabaseSync, id: string): void {
 }
 
 function recoverRun(open: DatabaseSync, id: string): void {
-  const run = getRun(id)!
-  const parent = run.parentRunId ? getRun(run.parentRunId) : null
+  const run = savedRun(id)!
+  const parent = run.parentRunId ? savedRun(run.parentRunId) : null
   const before = parent ? stepsOf(parent.id).filter((s) => s.endedAt !== null && s.endedAt <= run.createdAt) : []
   open.prepare('UPDATE runs SET data = ? WHERE id = ?').run(JSON.stringify({ ...run, brief: recoverBrief(run.brief, parent, before) }), id)
 }
@@ -116,7 +141,15 @@ function together<T>(change: () => T): T {
 }
 
 type Row = { data: string }
-const parseRun = (row: unknown): Run => RunSchema.parse(JSON.parse((row as Row).data))
+const parseSaved = (row: unknown): Run => RunSchema.parse(JSON.parse((row as Row).data))
+// A task from another client's workspace is only ever seen as this. What it says
+// stays on disk, and no list, tool, review or dashboard can show it.
+const isForeign = (run: Run) => run.brief.workspace !== currentStamp()
+const parseRun = (row: unknown): Run => {
+  const run = parseSaved(row)
+  if (!isForeign(run)) return run
+  return { ...run, workflow: null, deliveredPath: null, brief: { ...run.brief, goal: 'A task from another client workspace', details: '', deliverable: 'hidden.md', playbook: null, sources: [], background: [], rules: { sections: [], limits: [] }, reviewGuide: '', criteria: [], notes: null, report: null } }
+}
 const parseStep = (row: unknown): Step => StepSchema.parse(JSON.parse((row as Row).data))
 
 function putRun(run: Run): void {
@@ -140,12 +173,19 @@ export function insertRun(run: Run): void {
   })
 }
 
+function savedRun(id: string): Run | null {
+  const row = db().prepare('SELECT data FROM runs WHERE id = ?').get(id)
+  return row ? parseSaved(row) : null
+}
+
 export function getRun(id: string): Run | null {
   const row = db().prepare('SELECT data FROM runs WHERE id = ?').get(id)
   return row ? parseRun(row) : null
 }
 
 export function stepsOf(runId: string): Step[] {
+  const run = savedRun(runId)
+  if (run && isForeign(run)) return []
   return db().prepare('SELECT data FROM steps WHERE run_id = ? ORDER BY seq').all(runId).map(parseStep)
 }
 
@@ -157,7 +197,7 @@ export function traceOf(id: string): RunTrace | null {
   return {
     run,
     steps: stepsOf(id),
-    events: events.map((e): RunEvent => ({ id: e.id, runId: e.run_id, stepId: e.step_id, at: e.at, type: e.type, data: JSON.parse(e.data) })),
+    events: (run.brief.workspace === currentStamp() ? events : []).map((e): RunEvent => ({ id: e.id, runId: e.run_id, stepId: e.step_id, at: e.at, type: e.type, data: JSON.parse(e.data) })),
     children: childrenOf(id).flatMap((c) => traceOf(c.id) ?? []),
   }
 }
@@ -227,14 +267,16 @@ export function runsOf(botId: BotId, limit = 30): Run[] {
     .all(botId, limit).map(parseRun)
 }
 
-export type RunPatch = Partial<Pick<Run, 'status' | 'reason' | 'deliveredPath' | 'reported' | 'itemId'>>
+export type RunPatch = Partial<Pick<Run, 'status' | 'reason' | 'deliveredPath' | 'reported' | 'ask' | 'itemId'>>
 
 function patchRun(id: string, patch: RunPatch): Run {
-  const run = getRun(id)
+  const run = savedRun(id)
   if (!run) throw new Error('That task was deleted.')
   const next = { ...run, ...patch, updatedAt: new Date().toISOString() }
+  // Whatever moves a task on also ends what it asked.
+  if (next.status !== 'waiting_human') next.ask = null
   putRun(next)
-  return next
+  return getRun(id)!
 }
 
 export function updateRun(id: string, patch: RunPatch, ...events: NewEvent[]): Run {
@@ -249,8 +291,7 @@ export function startStep(step: Omit<Step, 'id' | 'startedAt'>, ...events: NewEv
   return together(() => {
     const started: Step = { ...step, id: randomUUID(), startedAt: new Date().toISOString() }
     db().prepare('INSERT INTO steps (id, run_id, data) VALUES (?, ?, ?)').run(started.id, started.runId, JSON.stringify(started))
-    // An answer opens the run again, so the next outcome is news even if it is the same one.
-    patchRun(step.runId, step.node === 'human' ? { status: 'queued', reason: null, reported: null, itemId: null } : { status: 'running', reason: null })
+    patchRun(step.runId, { status: 'running', reason: null })
     putEvents(step.runId, [{ stepId: started.id, type: 'step_started', data: { node: step.node, attempt: step.attempt } }, ...events])
     return started
   })
@@ -272,22 +313,82 @@ export function endStep(id: string, end: StepEnd): Step | null {
   })
 }
 
+export type NewDecision = { decision: HumanDecision; note: string; by: 'user' | 'employee'; nodeId: string | null; attempt: number }
+
+// Takes one answer to what a task asked: the answer, who gave it, when, and what
+// the task does next are saved together. Null when that question isn't open any more.
+export function saveDecision(runId: string, askId: string, { decision, note, by, nodeId, attempt }: NewDecision): Run | null {
+  return together(() => {
+    const run = getRun(runId)
+    if (run?.status !== 'waiting_human' || run.ask?.id !== askId) return null
+    const decided = { ask: askId, draft: run.ask.draft, decision, note, by }
+    if (decision === 'cancel') {
+      // The user did this, so nobody needs telling.
+      const next = patchRun(runId, { status: 'cancelled', reason: 'cancelled', reported: 'cancelled' })
+      putEvents(runId, [{ type: 'decided', data: decided }, { type: 'finished', data: { status: 'cancelled' } }])
+      return next
+    }
+    const at = new Date().toISOString()
+    const step: Step = {
+      id: randomUUID(), runId, node: 'human', nodeId, attempt, status: 'done', employeeId: null, model: null, context: [], result: { kind: 'human', decision, note, by },
+      error: null, sessionId: null, costUsd: 0, tokens: NO_TOKENS, startedAt: at, endedAt: at,
+    }
+    db().prepare('INSERT INTO steps (id, run_id, data) VALUES (?, ?, ?)').run(step.id, runId, JSON.stringify(step))
+    putEvents(runId, [{ stepId: step.id, type: 'decided', data: decided }])
+    // The task goes on, so its next outcome is news even if it is the same one.
+    return patchRun(runId, { status: 'queued', reason: null, reported: null })
+  })
+}
+
+// The phone was told about this question. False when it was answered meanwhile.
+export function noticeSent(runId: string, askId: string): boolean {
+  return together(() => {
+    const run = getRun(runId)
+    if (run?.ask?.id !== askId) return false
+    patchRun(runId, { ask: { ...run.ask, notice: 'sent' } })
+    return true
+  })
+}
+
+// Tasks whose old tracked item is not closed yet.
+export function linkedRuns(): Run[] {
+  return db().prepare("SELECT data FROM runs WHERE json_extract(data, '$.itemId') IS NOT NULL").all().map(parseRun)
+}
+
+export function linkedItemIds(): Set<string> {
+  return new Set(db().prepare("SELECT json_extract(data, '$.itemId') AS id FROM runs WHERE json_extract(data, '$.itemId') IS NOT NULL").all().map((r) => String(r.id)))
+}
+
 export function addEvent(runId: string, event: NewEvent): void {
   putEvents(runId, [event])
 }
 
-export function deleteRuns(botId: BotId): string[] {
-  const ids = db().prepare('SELECT id FROM runs WHERE employee_id = ? OR requester_id = ?').all(botId, botId).map((r) => String(r.id))
-  for (const id of ids) db().prepare('DELETE FROM runs WHERE id = ?').run(id)
-  db().prepare('DELETE FROM suggestions WHERE employee_id = ?').run(botId)
-  return ids
+// Other employees' tasks that this one made a part of, or that made a part of its tasks.
+export function tasksTiedTo(botId: BotId): Run[] {
+  return db().prepare(`
+    WITH own AS (SELECT id, json_extract(data, '$.parentRunId') AS parent FROM runs WHERE employee_id = ?1)
+    SELECT data FROM runs WHERE employee_id <> ?1
+      AND (id IN (SELECT parent FROM own WHERE parent IS NOT NULL) OR json_extract(data, '$.parentRunId') IN (SELECT id FROM own))
+    ORDER BY created_at
+  `).all(botId).map(parseRun)
+}
+
+// Only the tasks it worked on. What it asked for or reviewed is someone else's work.
+export function deleteRuns(botId: BotId): void {
+  together(() => {
+    db().prepare('DELETE FROM runs WHERE employee_id = ?').run(botId)
+    db().prepare('DELETE FROM suggestions WHERE employee_id = ?').run(botId)
+  })
 }
 
 const parseSuggestion = (row: unknown): Suggestion => SuggestionSchema.parse(JSON.parse((row as Row).data))
 
+// Not drawn from another client's tasks.
+const isOwn = (s: Suggestion) => [...s.evidence, ...s.heldOut.map((h) => h.runId)].every((id) => (savedRun(id)?.brief.workspace ?? currentStamp()) === currentStamp())
+
 // Newest first.
 export function suggestionsOf(botId: BotId): Suggestion[] {
-  return db().prepare('SELECT data FROM suggestions WHERE employee_id = ? ORDER BY seq DESC').all(botId).map(parseSuggestion)
+  return db().prepare('SELECT data FROM suggestions WHERE employee_id = ? ORDER BY seq DESC').all(botId).map(parseSuggestion).filter(isOwn)
 }
 
 export function getSuggestion(id: string): Suggestion | null {
@@ -301,7 +402,7 @@ export function insertSuggestion(s: Suggestion): void {
 
 // Being written or tested, oldest first.
 export function openSuggestions(): Suggestion[] {
-  return db().prepare("SELECT data FROM suggestions WHERE json_extract(data, '$.status') IN ('writing', 'testing') ORDER BY seq").all().map(parseSuggestion)
+  return db().prepare("SELECT data FROM suggestions WHERE json_extract(data, '$.status') IN ('writing', 'testing') ORDER BY seq").all().map(parseSuggestion).filter(isOwn)
 }
 
 // Null when it was deleted meanwhile.

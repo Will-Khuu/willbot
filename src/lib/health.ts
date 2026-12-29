@@ -39,6 +39,8 @@ export type EmployeeSnapshot = {
   cards: readonly Extract<ChatItem, { kind: 'approval' | 'question' }>[]
   routines: readonly (Routine & { runs: readonly RoutineRun[] })[]
   items: readonly Item[]
+  // Tracked tasks that wait for the user, and since when.
+  asks: readonly { title: string; at: string }[]
   // Newest first.
   testRuns: readonly EvalRun[]
   corrections: readonly Correction[]
@@ -183,12 +185,13 @@ function checkCards(e: EmployeeSnapshot, now: Date, add: Add): void {
     add('cards', expired[0]!.at, `${expired.length} approvals or questions expired in the last 7 days without an answer.`,
       'Ask it to try again while you are here, or pair a phone on the Phone screen so its cards reach you.')
   }
-  const old = e.items.filter((i) => i.status === 'needs_you' && !within(i.updatedAt, now, WEEK_MS))
+  const old = [...e.items.filter((i) => i.status === 'needs_you').map((i) => ({ title: i.title, at: i.updatedAt })), ...e.asks]
+    .filter((i) => !within(i.at, now, WEEK_MS))
   if (old.length) {
-    const newest = Math.max(...old.map((i) => Date.parse(i.updatedAt)))
+    const newest = Math.max(...old.map((i) => Date.parse(i.at)))
     add('needs_you', new Date(newest + WEEK_MS).toISOString(),
       `${plural(old.length, 'item')} waiting on the user for more than 7 days: ${old.slice(0, 3).map((i) => JSON.stringify(i.title)).join(', ')}.`,
-      'Under Needs you, press Done or Dismiss on what no longer matters.')
+      'Under Needs you, answer or cancel the tasks, and press Done or Dismiss on what no longer matters.')
   }
 }
 

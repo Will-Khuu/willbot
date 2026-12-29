@@ -6,6 +6,10 @@ import type { Bot, BotId } from './types'
 // without a session. Its job, model and folders are on the employee itself, and
 // its playbooks and checklist in its skill folder.
 
+// Its records stay readable, but nothing may start for it. store.ts also shows a
+// retired employee as paused and leaves it out of the team.
+export const isRetired = (bot: Pick<Bot, 'retiredAt'>): boolean => Boolean(bot.retiredAt)
+
 export type Contract = { responsibilities: string[]; constraints: string[]; managerId: BotId | null }
 
 // Everyone reports to the Chief unless the user picked someone else.

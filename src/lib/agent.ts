@@ -28,6 +28,7 @@ import { keepSession, restoreSession } from './sessionFiles'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
 import { taskTools } from './assignTask'
+import { isRetired } from './employee'
 import { actorOf, ANSWER_TASK, ASSIGN_TASK, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { employeeBlock } from './employeeBlock'
 import { reportText } from './health'
@@ -55,12 +56,13 @@ import {
   rt,
   type LiveSession,
 } from './runtime'
+import { ownItems } from './asks'
 import { HOP_LIMIT_REASON, nextHops, splitTeam, taskPrompt, teammatePrompt } from './teammates'
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
 import { playbooksForRouter } from './skill'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
-  appendAboutMe, appendMemory, ensureFolder, getBot, listBots, listItems,
+  appendAboutMe, appendMemory, ensureFolder, getBot, listBots,
   newChat, openChat, resetWatchFires, readChat, readTimeline, setSessionId, upsertChatItem,
 } from './store'
 import { entryOf } from './marketplace'
@@ -158,6 +160,7 @@ function teammateTools(bot: Bot) {
           const ids = listBots().flatMap((b) => (b.id === bot.id ? [] : [b.id]))
           return fail(`No employee has the id ${JSON.stringify(to)}. Valid ids: ${ids.join(', ') || '(none)'}.`)
         }
+        if (isRetired(mate)) return fail(`${mate.name} is retired.`)
         if (mate.paused) return fail(`${mate.name} is paused: the user took over.`)
         // The chat route refuses the user's own messages in this state too.
         const owner = delegatedBy(mate.id)
@@ -527,7 +530,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   const decided = new Set<string>()
   const settle: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PostToolUse' || !decided.delete(input.tool_use_id)) return {}
-    const note = settleNote(listItems(), bot.id)
+    const note = settleNote(ownItems(), bot.id)
     return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } } : {}
   }
 
@@ -962,6 +965,7 @@ export async function sendUserMessage(
       error: `${billingVar} is set in your environment or Claude Code settings, so usage would be billed to the API, not your plan. Remove it and try again.`,
     }
   }
+  if (isRetired(bot)) return { ok: false, status: 409, error: `${bot.name} is retired. Restore it first.` }
   if (bot.paused) return { ok: false, status: 409, error: `${bot.name} is paused. Hand control back first.` }
   const owner = delegatedBy(bot.id)
   if (owner) return { ok: false, status: 409, error: `${bot.name} is working for ${getBot(owner)?.name ?? owner}.` }
@@ -1049,7 +1053,7 @@ async function deliver(
     : backAtMac ? `${macNote}\n\n${text}`
     : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
   // A slash command would take the note as its argument.
-  const note = from || fresh || text.startsWith('/') ? null : settleNote(listItems(), botId)
+  const note = from || fresh || text.startsWith('/') ? null : settleNote(ownItems(), botId)
   const prompt = [setAside && NEW_CONVERSATION_NOTE, message, note].filter(Boolean).join('\n\n')
   if (!live.push(userMessage(prompt, attachments))) {
     const error = "Couldn't deliver that message; please resend."
