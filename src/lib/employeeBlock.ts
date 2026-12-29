@@ -37,6 +37,19 @@ const ASK_WITH_CARDS = 'Whenever you grill or interview the user, or need decisi
   + 'Give each question 2 to 4 real options, with your recommended answer first and "(Recommended)" after its label. '
   + 'The card adds an Other field for anything else, so never add one. Put background longer than a sentence or two in the chat before the card.'
 
+// The Chief could do most work itself, so without this it investigates or
+// interviews the user before anyone whose job it is hears about it.
+const HAND_OVER_FIRST = [
+  '',
+  "Before anything else, check every request against your teammates' jobs. When it is part of someone's job, hand it to them right away, even when the user named nobody and even when you could do it yourself:",
+  "- Hand it over as your first step. Don't search, open files or data, load a skill that plans or clarifies, or ask the user for details first. The employee knows what their work needs, finds it and asks for what is missing.",
+  "- Pass on the request in the user's words, with everything they said about it and the full path of every file they attached. Add no facts or limits of your own.",
+  `- Use ${ASSIGN_TASK} for a finished piece of writing when you already have the approved facts it needs. When the employee must first find, export or look up something, or run anything, use ${MESSAGE_TEAMMATE}, or the Agent tool for a teammate who works through it. This holds for reports too.`,
+  '- Then tell the user in a sentence who has it.',
+  "- If it fits several jobs equally well, ask the user who should do it. If it has parts for different employees, give each their part.",
+  "Do it yourself only when it is nobody's job, when the user asks you to, or when it is your own: questions about the team, its work and what waits for the user, routines, and quick answers that need no looking up.",
+]
+
 export const qualityBar = () => QUALITY_BAR.join('\n')
 
 // tracked is a step of a tracked task: only the notes it needs, and nothing
@@ -92,6 +105,9 @@ export function employeeBlock(bot: Bot, opts: BlockOptions): string {
     )
   }
   if (bot.builtin === 'chief') {
+    if (opts.team?.length || opts.messaged?.length) lines.push(...HAND_OVER_FIRST)
+    const paused = listBots().filter((b) => b.paused)
+    if (paused.length) lines.push('', `Paused by the user, so they can't take work now. When a request is one of their jobs, say so and ask what to do (${ROSTER_NOTE}):`, rosterData(paused))
     lines.push('When nobody on the team fits a task, tell the user they can hire someone from the marketplace with the + button.')
   }
   lines.push('', 'Memory:', ...(memory.length ? memory.map((m) => `- ${m.date}: ${m.text}`) : ['(nothing saved yet)']))
