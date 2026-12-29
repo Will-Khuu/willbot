@@ -2,6 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## Next
+
+- New in the marketplace: **AMS Work Requests**. It asks you a few questions to make one JD Edwards work request, or turns an email or spreadsheet into several. You approve every row, then type your JD Edwards password in a terminal window to send them. Once JD Edwards may have received a file, it won't send that file again.
+
 ## 0.11.0
 
 - Your **Chief of Staff** now only hands out and manages work. It passes on your words and leaves how the work is done, and what kind of file you get, to the employee and its playbook. It asks you only the questions the employee has.

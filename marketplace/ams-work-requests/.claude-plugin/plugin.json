@@ -1,0 +1,5 @@
+{
+  "name": "ams-work-requests",
+  "description": "Creates JD Edwards work requests for AMS (Asset Management Solutions) from a CSV. A person checks the rows and types the login for each send in a terminal window.",
+  "version": "1.0.0"
+}

@@ -7,6 +7,8 @@
   { "goal": "Build a report of overdue work orders from the attached JD Edwards export.", "file": "overdue.md", "expect": ["ams-reporting"] },
   { "goal": "From this exported file, summarise open purchase orders by supplier.", "file": "orders.md", "expect": ["ams-reporting"] },
   { "goal": "Which assets had the most downtime last quarter? The JDE export is attached. Write it up for the plant manager.", "file": "downtime.md", "expect": ["ams-reporting"] },
+  { "goal": "Turn this email about three broken pumps into JD Edwards work requests.", "file": "work-requests.csv", "expect": ["ams-work-requests"] },
+  { "goal": "The guard on the packing line is loose. Get a work request ready for it.", "file": "work-requests.csv", "expect": ["ams-work-requests"] },
   { "goal": "Draft a thank-you email to Dana, who interviewed me on Tuesday. My notes are attached.", "file": "thanks.md", "expect": ["followup-drafter"] },
   { "goal": "It has been two weeks since I applied at Northwind. Write a short check-in email to the recruiter.", "file": "check-in.md", "expect": ["followup-drafter"] },
   { "goal": "Write likely questions and good answers for my interview for a planner job, from the job description and my resume.", "file": "prep.md", "expect": ["interview-coach"] },
