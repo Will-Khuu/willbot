@@ -352,7 +352,7 @@ function startHandoff(botId: BotId, write: (signal: AbortSignal) => Promise<stri
       const file = saveHandoff(bot, text)
       setHandoff(botId, file)
       const detail = { input: file, output: truncate(text) }
-      save(botId, { kind: 'activity', id: newId(), botId, label: 'This conversation got long, so the next message starts a fresh one from a handoff', detail, at: now() })
+      save(botId, { kind: 'activity', id: newId(), botId, label: 'This chat got long. Your next message starts fresh from a handoff.', notice: true, detail, at: now() })
     })
     .catch((e: unknown) => {
       if (!ctrl.signal.aborted) console.error('will-bot: could not write a handoff', e)

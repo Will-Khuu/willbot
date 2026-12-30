@@ -128,7 +128,7 @@ test('a long conversation hands its work to the next one', async () => {
   assert.equal(files().length, 1)
   const file = path.join(dir(), files()[0])
   assert.equal(fs.readFileSync(file, 'utf8').trim(), HANDOFF)
-  assert.ok(store.readChat(BOT).items.some((i) => i.kind === 'activity' && i.detail?.input === file))
+  assert.ok(store.readChat(BOT).items.some((i) => i.kind === 'activity' && i.notice && i.detail?.input === file))
 
   tokens = 1_000
   send('Now price pump C')
