@@ -18,6 +18,7 @@ import { Icon, type IconName } from './icons'
 type Row =
   | { kind: 'item'; item: Exclude<ChatItem, { kind: 'activity' | 'tasks' | 'route' }> }
   | { kind: 'activity'; id: string; botId: string; entries: ActivityItem[] }
+  | { kind: 'notice'; id: string; item: ActivityItem }
   | { kind: 'divider'; id: string; at: string }
 
 function toRows(items: ChatItem[]): Row[] {
@@ -29,6 +30,7 @@ function toRows(items: ChatItem[]): Row[] {
     prevAt = item.at
     const last = rows.at(-1)
     if (item.kind !== 'activity') rows.push({ kind: 'item', item })
+    else if (item.notice) rows.push({ kind: 'notice', id: item.id, item })
     else if (last?.kind === 'activity' && last.botId === item.botId) last.entries.push(item)
     else rows.push({ kind: 'activity', id: item.id, botId: item.botId, entries: [item] })
   }
@@ -319,6 +321,13 @@ export function ChatPane(props: Props) {
             if (row.kind === 'activity') {
               const who = row.botId === bot.id ? null : nameOf(row.botId)
               return <Steps key={row.id} id={row.id} entries={row.entries} who={who} />
+            }
+            if (row.kind === 'notice') {
+              return (
+                <ul key={row.id} className="activityList">
+                  <ActivityLine item={row.item} />
+                </ul>
+              )
             }
             const item = row.item
             switch (item.kind) {

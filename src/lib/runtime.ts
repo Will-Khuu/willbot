@@ -66,6 +66,8 @@ export type LiveSession = {
   // The user's Stop: interrupts the turn and drops messages queued behind it.
   // False when nothing was running.
   stop: () => Promise<boolean>
+  // Set once the conversation has grown too long: writes the handoff for the next one.
+  handOff?: (signal: AbortSignal) => Promise<string | null>
 }
 
 export type ApprovalOutcome = 'allowed' | 'denied' | 'expired'
@@ -97,6 +99,8 @@ type Runtime = {
   subscribers: Map<BotId, Set<(e: StreamEvent) => void>>
   // Messages accepted but not yet in the session's inbox (being routed), one controller each.
   sending: Map<BotId, Set<AbortController>>
+  // Handoffs being written. The next message waits for its employee's.
+  handoffs: Map<BotId, Promise<void>>
   // Each employee's sends run in order, so routes and messages never reorder.
   sendTail: Map<BotId, Promise<void>>
   // Teammate messages since the employee's last message from the user or a routine.
@@ -142,12 +146,14 @@ export const rt: Runtime = (g.__willbotSessions ??= {
   decisions: new Map(),
   subscribers: new Map(),
   sending: new Map(),
+  handoffs: new Map(),
   sendTail: new Map(),
   hops: new Map(),
   tasks: new Map(),
 })
 // A runtime kept across an HMR from before these fields existed.
 rt.sending ??= new Map()
+rt.handoffs ??= new Map()
 rt.sendTail ??= new Map()
 rt.hops ??= new Map()
 rt.tasks ??= new Map()

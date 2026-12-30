@@ -107,7 +107,7 @@ Approvals and questions are announced, but you answer them on the screen. Code a
 
 Every chat is kept, and nothing is summarized. An employee can search all of its chats, so you can mention something from an old one. Messages from routines, teammates and your phone go to the chat that is open.
 
-A chat that grows very long still continues with a clean start on its own, in the same chat.
+A chat that grows very long starts fresh on its own, in the same chat. Past 250,000 tokens (or 150,000 on a model that holds only 200,000), the employee finishes its reply and then writes a handoff: what you asked for, what is done and decided, what is left, and where the files are. Your next message starts a new conversation that reads it first. The chat shows a line when this happens; open it to read the handoff. The file is in `.will-bot/handoffs/` in the employee's working folder, and you can correct it before you send your next message. If the handoff can't be written, the employee starts fresh without it and searches the old chat when it needs to.
 
 ## Ordering employees
 
@@ -432,6 +432,7 @@ If you work for more than one client, give each its own data folder, made for th
 - `data/routine-runs.json` holds each routine's last 20 runs.
 - `data/migrations.json` lists the one-time updates will-bot has made to your data.
 - `data/telegram.json` holds the Telegram bot token, the paired chat and the card settings.
+- `<working folder>/.will-bot/handoffs/` holds the handoffs an employee wrote when a chat grew too long.
 - `<working folder>/.will-bot/attachments/` holds the files you attach. will-bot never deletes them.
 
 ## Safety
