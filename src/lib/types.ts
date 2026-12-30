@@ -60,7 +60,6 @@ export type BotView = Bot & {
 }
 
 export const ApprovalStateSchema = z.enum(['pending', 'allowed', 'denied', 'expired'])
-export type ApprovalState = z.infer<typeof ApprovalStateSchema>
 
 export const ChatItemSchema = z.discriminatedUnion('kind', [
   z.object({

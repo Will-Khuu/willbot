@@ -333,7 +333,6 @@ export async function sendApprovalCard(
 export async function sendQuestionCard(id: string, actorName: string, questions: Question[]): Promise<void> {
   const s = await waitUntilAway(id)
   if (!s || s.chatId === null) return
-  const { config } = readConfig()
   // Decisions live in this process's memory, and only the lock holder polls, so only it can answer taps.
   if (!holdSchedulerLock()) return
   const unavailable = !isDecisionPending(id) || state().cards.has(id)

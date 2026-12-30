@@ -4,3 +4,4 @@ data
 next-env.d.ts
 tsconfig.tsbuildinfo
 .notifier
+.DS_Store

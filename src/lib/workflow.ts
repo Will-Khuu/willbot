@@ -216,9 +216,6 @@ function holds(when: When, run: Route, steps: readonly Step[], step: Step, since
   }
 }
 
-const isDone = (s: Step) => s.status === 'done'
-const isBroken = (s: Step) => s.status === 'error' || s.status === 'interrupted'
-
 // Tries of one step before a technical failure ends the run. Never counts as a draft.
 const MAX_TRIES = 3
 
