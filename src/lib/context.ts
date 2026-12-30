@@ -5,6 +5,7 @@ export const MAX_ATTACHMENTS = 10
 const OWN_DIR = '.will-bot'
 // Relative to the employee's working folder.
 export const ATTACHMENTS_DIR = `${OWN_DIR}/attachments`
+export const HANDOFFS_DIR = `${OWN_DIR}/handoffs`
 
 const MIMES: Record<string, string> = {
   png: 'image/png',

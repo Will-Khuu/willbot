@@ -144,6 +144,8 @@ export const ChatSchema = z.object({
   id: z.string().optional(),
   botId: z.string(),
   sessionId: z.string().nullable(),
+  // The file the next conversation carries on from, until it has answered.
+  handoff: z.string().optional(),
   items: z.array(ChatItemSchema),
 })
 export type Chat = z.infer<typeof ChatSchema>

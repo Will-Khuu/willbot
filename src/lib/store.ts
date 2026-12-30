@@ -266,7 +266,12 @@ export function upsertChatItem(id: BotId, item: ChatItem): void {
 export function setSessionId(id: BotId, sessionId: string | null): void {
   const chat = readChat(id)
   if (chat.sessionId === sessionId) return
-  writeChat({ ...chat, sessionId })
+  // A conversation that has answered has read its handoff.
+  writeChat({ ...chat, sessionId, handoff: sessionId ? undefined : chat.handoff })
+}
+
+export function setHandoff(id: BotId, file: string): void {
+  writeChat({ ...readChat(id), handoff: file })
 }
 
 // The chat an employee is in is chats/<employee>.json. Its other chats are

@@ -23,7 +23,8 @@ import { lastLine, searchChat } from './chatlog'
 import { classify } from './classify'
 import { learningTools } from './learning'
 import { isImageMime, promptText, type Attachment } from './context'
-import { contextTokens, outgrown } from './contextSize'
+import { contextTokens, outgrown, windowOf } from './contextSize'
+import { handoffNote, requestHandoff, saveHandoff } from './handoff'
 import { keepSession, restoreSession } from './sessionFiles'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
@@ -63,7 +64,7 @@ import { playbooksForRouter } from './skill'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
   appendAboutMe, appendMemory, ensureFolder, getBot, listBots,
-  newChat, openChat, resetWatchFires, readChat, readTimeline, setSessionId, upsertChatItem,
+  newChat, openChat, resetWatchFires, readChat, readTimeline, setHandoff, setSessionId, upsertChatItem,
 } from './store'
 import { entryOf } from './marketplace'
 import { playbookReminder, sessionPlugins } from './pluginOptions'
@@ -320,7 +321,11 @@ function dispatch(live: LiveSession, event: SessionEvent): void {
     publish(live.botId, { type: 'status' })
     for (const id of new Set([...before.delegated.values(), ...live.state.delegated.values()])) publish(id, { type: 'status' })
   }
-  if (shouldRecycle(live.state)) return closeLive(live)
+  if (shouldRecycle(live.state)) {
+    closeLive(live)
+    if (live.handOff) startHandoff(live.botId, live.handOff)
+    return
+  }
   if (isQuiet(live.state)) {
     live.idleTimer ??= setTimeout(() => {
       if (isQuiet(live.state)) closeLive(live)
@@ -329,6 +334,49 @@ function dispatch(live: LiveSession, event: SessionEvent): void {
     clearTimeout(live.idleTimer)
     live.idleTimer = null
   }
+}
+
+// Counts as work, so the employee shows as working and Stop ends it. Without a
+// handoff the next message starts fresh with only a note to search the old chat.
+function startHandoff(botId: BotId, write: (signal: AbortSignal) => Promise<string | null>): void {
+  const active = () => {
+    const bot = getBot(botId)
+    return !bot || bot.paused || isRetired(bot) ? null : bot
+  }
+  if (!active()) return
+  const { done, ctrl } = startSending(botId)
+  const work = write(ctrl.signal)
+    .then((text) => {
+      const bot = active()
+      if (!text || !bot || ctrl.signal.aborted) return
+      const file = saveHandoff(bot, text)
+      setHandoff(botId, file)
+      const detail = { input: file, output: truncate(text) }
+      save(botId, { kind: 'activity', id: newId(), botId, label: 'This conversation got long, so the next message starts a fresh one from a handoff', detail, at: now() })
+    })
+    .catch((e: unknown) => {
+      if (!ctrl.signal.aborted) console.error('will-bot: could not write a handoff', e)
+    })
+    .finally(() => {
+      if (rt.handoffs.get(botId) === work) rt.handoffs.delete(botId)
+      done()
+    })
+  rt.handoffs.set(botId, work)
+}
+
+// Marks work on an employee's next turn, for its status and for Stop.
+function startSending(botId: BotId): { ctrl: AbortController; done: () => void } {
+  const ctrl = new AbortController()
+  let sending = rt.sending.get(botId)
+  if (!sending) rt.sending.set(botId, (sending = new Set()))
+  sending.add(ctrl)
+  publish(botId, { type: 'status' })
+  const done = () => {
+    sending.delete(ctrl)
+    if (sending.size === 0 && rt.sending.get(botId) === sending) rt.sending.delete(botId)
+    publish(botId, { type: 'status' })
+  }
+  return { ctrl, done }
 }
 
 function closeLive(live: LiveSession): void {
@@ -416,6 +464,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   if (conversation) quietly(() => restoreSession(bot.id, conversation!))
   // The conversation's size at the last top-level model call.
   let context = 0
+  let contextModel = ''
   const push = (message: SDKUserMessage): boolean => {
     if (!inbox.push(message)) return false
     if (message.uuid) pushed.add(message.uuid)
@@ -652,7 +701,10 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       unanswered = []
     }
     if (msg.type === 'assistant') {
-      if (!msg.error && msg.parent_tool_use_id === null) context = contextTokens(msg.message.usage)
+      if (!msg.error && msg.parent_tool_use_id === null) {
+        context = contextTokens(msg.message.usage)
+        contextModel = msg.message.model
+      }
       if (msg.error) {
         if (msg.error === 'rate_limit') {
           noteLimitError(msg.message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n'))
@@ -719,8 +771,13 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       }
       const stopped = live.state.interrupted
       dispatch(live, { type: 'result' })
-      if (start !== 'routine' && outgrown(context) && readChat(bot.id).sessionId !== null) {
+      if (start !== 'routine' && outgrown(context, windowOf(msg.modelUsage, contextModel)) && readChat(bot.id).sessionId !== null) {
         setSessionId(bot.id, null)
+        live.handOff = (signal) => {
+          // The old server object belongs to the session that is closing.
+          const mcpServers = { ...options.mcpServers, willbot: willbotServer(bot, managed, confirm) }
+          return requestHandoff({ ...options, mcpServers, model: live.model ?? bot.model ?? undefined }, msg.session_id, signal)
+        }
         dispatch(live, { type: 'edited' })
       }
       // stopBot already said "Stopped."
@@ -1017,6 +1074,12 @@ async function deliver(
     if (!bot || bot.paused || signal.aborted) return
   }
   if (route) save(botId, { kind: 'route', id: newId(), botId, ...route, at: now() })
+  const handoff = rt.handoffs.get(botId)
+  if (handoff) {
+    await handoff
+    bot = getBot(botId)
+    if (!bot || bot.paused || signal.aborted) return
+  }
   // The session may have closed during the awaits above (recycled, idle, or a Stop).
   let live = rt.sessions.get(botId)
   const routineSession = fresh === true && !usable(live)
@@ -1042,6 +1105,7 @@ async function deliver(
     )
     if (!usable(live) || signal.aborted) return
   }
+  const freshNote = setAside ? (handoffNote(readChat(botId).handoff, SEARCH_HISTORY) ?? NEW_CONVERSATION_NOTE) : null
   const phoneNote = '[The user sent this from their phone. They may not be at the computer. '
     + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
     + "Don't include other work in progress unless they ask.]"
@@ -1054,7 +1118,7 @@ async function deliver(
     : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
   // A slash command would take the note as its argument.
   const note = from || fresh || text.startsWith('/') ? null : settleNote(ownItems(), botId)
-  const prompt = [setAside && NEW_CONVERSATION_NOTE, message, note].filter(Boolean).join('\n\n')
+  const prompt = [freshNote, message, note].filter(Boolean).join('\n\n')
   if (!live.push(userMessage(prompt, attachments))) {
     const error = "Couldn't deliver that message; please resend."
     save(botId, { kind: 'error', id: newId(), text: error, at: now() })
@@ -1109,11 +1173,7 @@ export function sendMessage(
     ...(opts.phone ? { phone: true as const } : {}),
     at: now(),
   })
-  const ctrl = new AbortController()
-  let sending = rt.sending.get(bot.id)
-  if (!sending) rt.sending.set(bot.id, (sending = new Set()))
-  sending.add(ctrl)
-  publish(bot.id, { type: 'status' })
+  const { ctrl, done } = startSending(bot.id)
   const tail = (rt.sendTail.get(bot.id) ?? Promise.resolve())
     .then(() => deliver(bot.id, text, attachments, pick, prior, ctrl.signal, opts))
     .catch((e: unknown) => {
@@ -1123,10 +1183,8 @@ export function sendMessage(
       if (notifyPhone) void sendPhoneError(bot.name, error)
     })
     .finally(() => {
-      sending.delete(ctrl)
-      if (sending.size === 0 && rt.sending.get(bot.id) === sending) rt.sending.delete(bot.id)
       if (rt.sendTail.get(bot.id) === tail) rt.sendTail.delete(bot.id)
-      publish(bot.id, { type: 'status' })
+      done()
     })
   rt.sendTail.set(bot.id, tail)
 }
