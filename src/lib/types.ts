@@ -88,6 +88,8 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     id: z.string(),
     botId: z.string(),
     label: z.string(),
+    // Something the user should see, so the chat doesn't fold it into the steps.
+    notice: z.literal(true).optional(),
     // The tool input and its result, each truncated to 4,000 characters.
     detail: z.object({ input: z.string(), output: z.string().optional(), isError: z.boolean().optional() }).optional(),
     at: z.string(),
@@ -143,6 +145,8 @@ export const ChatSchema = z.object({
   id: z.string().optional(),
   botId: z.string(),
   sessionId: z.string().nullable(),
+  // The file the next conversation carries on from, until it has answered.
+  handoff: z.string().optional(),
   items: z.array(ChatItemSchema),
 })
 export type Chat = z.infer<typeof ChatSchema>
