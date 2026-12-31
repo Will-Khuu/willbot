@@ -2,8 +2,11 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
-## 0.12.1
+## 0.13.0
 
+- Long chats now start fresh on their own, because employees work less well the longer a chat gets. When one gets very long, the employee finishes its reply and writes itself a handoff: what you asked for, what is done and what is left. Your next message starts fresh from that, in the same chat.
+- A line in the chat tells you when this happens. Click it to read the handoff. It is also saved in the employee's folder, so you can correct it before your next message.
+- If you write while the handoff is being made, your message waits for it. **Stop** ends the wait.
 - **AMS Work Requests** now needs only your CSV template and the JD Edwards connection to start. It no longer asks about the environment, permissions or how you use each field.
 
 ## 0.12.0
