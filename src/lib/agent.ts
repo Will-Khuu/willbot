@@ -41,7 +41,7 @@ import { plansDir, readFileInside } from './folders'
 import { notify } from './notify'
 import { closeCard, sendApprovalCard, sendPhoneMessage, sendQuestionCard } from './telegram'
 import { parseQuestions } from './questions'
-import { abortSignalOf, ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools'
+import { ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools'
 import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, resolvePlaybook, type Alias, type Route } from './router'
 import {
   hopsOf,
@@ -63,13 +63,13 @@ import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry
 import { playbooksForRouter } from './skill'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import {
-  appendAboutMe, appendMemory, ensureFolder, getBot, listBots,
+  appendAboutMe, appendMemory, getBot, listBots,
   newChat, openChat, resetWatchFires, readChat, readTimeline, setHandoff, setSessionId, upsertChatItem,
 } from './store'
 import { entryOf } from './marketplace'
 import { playbookReminder, sessionPlugins } from './pluginOptions'
 import { botFolders, findAttachments } from './workspace'
-import { MODELS, type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
+import { type ActivityItem, type ApprovalItem, type Bot, type BotId, type ChatItem, type Effort, type Model, type Question, type QuestionItem, type RouteItem, type TasksItem } from './types'
 
 const CONNECT_WAIT_MS = 12_000
 // How long a delegation waits for a teammate busy in its own chat. The hook's

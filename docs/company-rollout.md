@@ -205,7 +205,7 @@ The user opens Terminal and pastes one line:
 curl -fsSL https://raw.githubusercontent.com/Will-Khuu/willbot/release/install.sh | bash
 ```
 
-It works once the `release` branch exists (see Releasing). It then:
+It then:
 
 1. Asks for Apple's developer tools if they are missing. The user clicks Install.
 2. Downloads the current release and its own copy of Node, and builds it.
