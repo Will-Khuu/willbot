@@ -7,4 +7,4 @@
 
 **Check:** the answer comes from the files, not from memory.
 
-**Reply:** the answer first, then the date, the environment and a link to the batch's folder.
+**Reply:** the answer first, then the date, the server and a link to the batch's folder.

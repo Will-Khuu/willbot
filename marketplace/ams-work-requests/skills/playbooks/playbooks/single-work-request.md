@@ -14,7 +14,7 @@ The user wants one work request. Walk them through it with question cards, a few
 3. **Act on the answers first.** If someone could get hurt, follow "Safety first" in `SKILL.md` before the next card. If they don't know the number, ask for the name, the place or the tag on the machine, and look for it in the context file and earlier batches. If it still isn't clear, say that JDE needs the number and who could know it, and stop there. Never send without it.
 4. **Round 2, the details.** Ask what is still open, on one card:
    - **What exactly did you see?** Offer 2 or 3 likely descriptions that fit their answers. Never put a detail in the work request that they didn't choose or type.
-   - **Which type is it?** Put the one that fits their answers and the context file first, and say in a few words what each type means at AMS.
+   - **Which type is it?** Put the one that fits their answers and the context file first, and say in a few words what each type means. The meanings are in the `ams-work-requests:jde-work-requests` skill.
    - **When was it noticed?** Offer today and yesterday, with their dates.
    - **Who is the contact?** Offer the usual contact from the context file and "No contact", if the template lets it be blank.
 5. **Round 3, only if needed.** Ask about any other column the template requires, or an answer that was unclear or contradicts another one. Don't ask about optional columns one by one.
@@ -24,4 +24,4 @@ The user wants one work request. Walk them through it with question cards, a few
 
 **Check:** every value in the row came from the user, their source or the context file, and no question was asked twice.
 
-**Reply:** while asking, only the card, with one line before it if something needs explaining. After the send, whether it was created and in which environment, the work request number if JDE gave one, or the reason it was rejected.
+**Reply:** while asking, only the card, with one line before it if something needs explaining. After the send, whether it was created, the work request number if JDE gave one, or the reason it was rejected.

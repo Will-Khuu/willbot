@@ -23,6 +23,18 @@ What AMS confirmed in `.agents/work-request-context.md` beats this page. The orc
 | Problem | Up to 80 characters. What was seen, where and since when |
 | Dates | `YYYY-MM-DD`. JDE converts them |
 
+## What the types mean
+
+Use these unless the context file says otherwise. Don't ask the user to define them.
+
+| Type | Use it when |
+|---|---|
+| `Reactive` | It has stopped or can't wait. It needs fixing now |
+| `Corrective` | It still works but needs a repair that can be planned |
+| `EHS` | Environment, health or safety: someone could get hurt, or something harmful could escape |
+
+Unless the context file says otherwise, the contact is the person reporting the fault, and the date is the day it was noticed.
+
 ## Writing the CSV
 
 - Write it with code, using Python's `csv` module and `encoding="utf-8"`, so commas and quotes inside a text can't move it to another column.

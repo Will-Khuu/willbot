@@ -40,7 +40,7 @@ async function setUp(t, reply) {
   })
   await new Promise((done) => { server.listen(0, '127.0.0.1', done) })
   t.after(() => { server.close(); fs.rmSync(folder, { recursive: true, force: true }) })
-  const settings = { ais_url: `http://127.0.0.1:${server.address().port}`, environment: 'test', orchestration: 'MAKE_WR', allow_http: true }
+  const settings = { ais_url: `http://127.0.0.1:${server.address().port}`, orchestration: 'MAKE_WR', allow_http: true }
   const save = (s) => fs.writeFileSync(path.join(folder, 'jde_settings.json'), JSON.stringify(s))
   save(settings)
   fs.writeFileSync(path.join(folder, 'wr.csv'), CSV)
@@ -84,11 +84,11 @@ test('without a terminal it sends nothing', { skip }, async (t) => {
   assert.equal(s.marked(), false)
 })
 
-test('the settings must name the environment and may not hold a password', { skip }, async (t) => {
+test('settings from an older version still work, and may not hold a password', { skip }, async (t) => {
   const s = await setUp(t, [200, {}])
-  assert.match(await s.cli(), /Settings are fine\. MAKE_WR on .* \(test\)/)
-  s.save({ ...s.settings, environment: '' })
-  assert.match(await s.cli(), /environment must say/)
+  assert.match(await s.cli(), /Settings are fine\. MAKE_WR on /)
+  s.save({ ...s.settings, environment: 'development' })
+  assert.match(await s.cli(), /Settings are fine/)
   s.save({ ...s.settings, password: 'x' })
   assert.match(await s.cli(), /Never put a password in it/)
 })

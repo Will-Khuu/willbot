@@ -14,7 +14,7 @@ role: judgment and prose
    - **Up to 5 rows: one card, with the rows inside the question.** Options: Send, Change something, Don't send. Don't mark one as recommended. Write the question like this, with every column that has a value:
 
      ```
-     Create 1 work request in DEVELOPMENT on <server>?
+     Create 1 work request on <server>?
 
      1. Reactive, equipment *70412
      Description: Feed pump will not start
@@ -23,7 +23,7 @@ role: judgment and prose
      Contact: none
      ```
 
-   - **More than 5 rows: no card.** End your turn with a message that holds the number of rows, the server, the environment and a table of every row, and asks the user to reply "send" or say what to change. Over 20 rows, also link the file.
+   - **More than 5 rows: no card.** End your turn with a message that holds the number of rows, the server and a table of every row, and asks the user to reply "send" or say what to change. Over 20 rows, also link the file.
    - Either way, name the texts you shortened and the faults you left out.
 8. **Act on the answer.** Any change means a new file, then back to step 5, and a new approval.
 9. **Say that a login window is about to open,** and that they should check the rows there and type the JDE password only there. Closing the window sends nothing.
@@ -40,4 +40,4 @@ role: judgment and prose
 
 **Check:** the approval card or message held every row, they match the file exactly, one window was opened, and every row has a result.
 
-**Reply:** how many were created, skipped and rejected, and in which environment. Then a table of each row with JDE's status and reason, the work request number if JDE gave one, and what you need for the rejected rows.
+**Reply:** how many were created, skipped and rejected. Then a table of each row with JDE's status and reason, the work request number if JDE gave one, and what you need for the rejected rows.
