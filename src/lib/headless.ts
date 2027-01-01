@@ -13,6 +13,8 @@ import { parseLimitError } from './usage'
 // with. Tests and tracked tasks both use it.
 
 export function employeeOptions(bot: Bot, cwd: string) {
+  // These runs have none of the checks that keep it in its folder.
+  if (bot.drive) throw new Error(`${bot.name} works only in its own chat.`)
   return {
     systemPrompt: { type: 'preset', preset: 'claude_code', append: employeeBlock(bot, { canRemember: false }), snapshot: false },
     settingSources: ['user', 'project', 'local'],

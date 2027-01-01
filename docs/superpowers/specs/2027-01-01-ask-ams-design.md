@@ -1,6 +1,6 @@
 # Ask AMS
 
-Status: waiting for William's review. Nothing is built.
+Status: approved and built on 2027-01-01, not released. What changed while building is under "What the build added".
 
 ## Goal
 
@@ -34,14 +34,14 @@ The rules live in code, in a new `src/lib/driveLock.ts`, and run in the existing
 
 | Call | Rule |
 | --- | --- |
-| Drive `search_files` | Rewritten to `'<folder id>' in ancestors and (<query>)`. Refused if its quotes or brackets don't balance, because such a query could escape the brackets. |
+| Drive `search_files` | Rewritten to `'<folder id>' in ancestors and (<query>)`. Refused if its quotes or brackets don't balance, or if it has anything but plain query terms. On the real connector, `a') or (b` did escape the brackets and returned files from all of Drive. |
 | Drive `read_file_content` | Allowed only for a file that a locked search returned in this session. |
 | Drive `get_file_metadata` | The same, plus the folder itself, to show its name. |
-| Ask AMS's own playbooks | Readable. |
+| Ask AMS's own playbooks, and long Drive results that Claude Code saved to a file | Readable. |
 | Question cards and the task list | Allowed. |
 | Everything else | Refused, including tools added later. |
 
-"Everything else" covers other Drive tools, other connectors, web, shell, local files, attachments, browser, subagents, routines, memory and messages to teammates.
+"Everything else" covers other Drive tools, other connectors, web, shell, local files, attachments, browser, subagents, routines, memory and messages to teammates. The one exception is a reply to a teammate who asked, or to the user's own phone.
 
 - **Subfolders** are included.
 - **Link format:** only `https://drive.google.com/.../folders/<id>` is accepted. My Drive and whole shared drives are refused.
@@ -61,11 +61,19 @@ The user's Google sign-in can see more than this folder. The lock limits Ask AMS
 - `src/lib/agent.ts`: applies the lock and the short tool list.
 - `src/app/ui/Details.tsx`: the **Drive folder** field. Settings that don't apply, such as Browser and extra folders, are hidden.
 
-If a locked employee's marketplace entry is missing or broken, it can't start. It must never start unlocked.
+The lock is stored on the employee at hire, so it also holds when the marketplace entry is missing or broken.
 
-## Prove first
+## What the build added
 
-The design depends on these, and none has been tested. Check them with the real connector before building the rest. If 1, 2 or 3 fails, stop and go back to William.
+- **`@path` in a message** makes Claude Code read that local file without a tool call. Ask AMS's messages are sent so that this doesn't happen, and attachments are refused.
+- **Tracked tasks and training tests** start sessions without the lock, so Ask AMS can't be given them.
+- **Changing the folder** also clears the conversations behind past chats. Their text stays readable.
+- **Long chats** start fresh without a written handoff.
+- **Shortcuts** in the folder are never opened.
+
+## Proved first
+
+Checked with the real connector on 2027-01-01. All four hold, except that shared drives are untested, because the connected account has none.
 
 1. will-bot can rewrite a connector search before it runs.
 2. `ancestors` finds files in subfolders and in shared drives, and nothing outside.

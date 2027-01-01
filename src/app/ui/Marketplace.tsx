@@ -186,7 +186,11 @@ function CardPage({ card, caps, full, hiring, onHire, onOpen }: CardPageProps) {
           {browser ? 'Can use a browser.' : 'No browser.'}{' '}
           {router ? 'Picks a model for each task.' : model ? `Always uses ${MODEL_LABELS[model]}.` : 'Uses your default model.'}
         </p>
-        <p className="mutedText">Like every employee, it can run commands and change files on this computer. You can change these settings after hiring.</p>
+        <p className="mutedText">
+          {card.driveLock
+            ? 'Works only from one Google Drive folder, which you pick after hiring. It can\'t run commands, open files on this computer or use your other accounts.'
+            : 'Like every employee, it can run commands and change files on this computer. You can change these settings after hiring.'}
+        </p>
       </section>
     </>
   )

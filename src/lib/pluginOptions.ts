@@ -11,10 +11,11 @@ export function readRule(dir: string, platform: NodeJS.Platform = process.platfo
 }
 
 // The kit for everyone, plus a marketplace employee's own plugin. They load
-// from will-bot's files for this session only; nothing is installed.
-export function sessionPlugins(bot: Pick<Bot, 'template'>) {
+// from will-bot's files for this session only; nothing is installed. The kit is
+// about working with others and files, so a locked employee goes without it.
+export function sessionPlugins(bot: Pick<Bot, 'template'> & Partial<Pick<Bot, 'drive'>>) {
   const entry = entryOf(bot)
-  const dirs = [KIT_DIR, ...(entry ? [entry.dir] : [])]
+  const dirs = [...(bot.drive ? [] : [KIT_DIR]), ...(entry ? [entry.dir] : [])]
   return {
     plugins: dirs.map((dir) => ({ type: 'local' as const, path: dir })),
     allowedTools: dirs.map((dir) => readRule(dir)),

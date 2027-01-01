@@ -1,4 +1,5 @@
 import { ASSIGN_TASK, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, SEARCH_HISTORY } from './guard'
+import { LOCK_PROMPT } from './driveLock'
 import { handbookPrompt } from './handbook'
 import { HR_PROMPT, isHr } from './hr'
 import { entryOf } from './marketplace'
@@ -59,11 +60,29 @@ const HAND_OVER_FIRST = [
 
 export const qualityBar = () => QUALITY_BAR.join('\n')
 
+// No handbook, memory or team: a locked employee has one source.
+function lockedBlock(bot: Bot): string {
+  const entry = entryOf(bot)
+  return [
+    `You are ${bot.name}, one employee in will-bot; the user talks to you through its chat UI.`,
+    `Your job: ${bot.job}`,
+    ...(entry ? [`Your first chat with the user opened with this message from you: ${JSON.stringify(entry.welcome)}`] : []),
+    '',
+    ...contractLines(bot, contractOf(bot, listBots(), entry), (id) => getBot(id)?.name),
+    bot.drive?.folder
+      ? `Your Drive folder's id is ${bot.drive.folder}. will-bot limits every search to it, so leave it out of your queries.`
+      : 'The user has not set your Drive folder yet. They do it in your details panel, under Drive folder.',
+    '',
+    LOCK_PROMPT,
+  ].join('\n')
+}
+
 // tracked is a step of a tracked task: only the notes it needs, and nothing
 // about installing plugins, because a step can't run commands.
 type BlockOptions = { canRemember: boolean; team?: Bot[]; messaged?: Bot[]; tracked?: { memory: MemoryEntry[]; aboutMe: MemoryEntry[] } }
 
 export function employeeBlock(bot: Bot, opts: BlockOptions): string {
+  if (bot.drive) return lockedBlock(bot)
   const entry = entryOf(bot)
   const { tracked } = opts
   const memory = tracked?.memory ?? readMemory(bot.id)

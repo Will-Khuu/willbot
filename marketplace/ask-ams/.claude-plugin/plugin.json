@@ -1,0 +1,5 @@
+{
+  "name": "ask-ams",
+  "description": "Answers questions about AMS (Asset Management Solutions) from one Google Drive folder, with a link to every file it used.",
+  "version": "1.0.0"
+}

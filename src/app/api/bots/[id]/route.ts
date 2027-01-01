@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { applyModel, changeFolder, closeSession, markChiefStale, markStale } from '@/lib/agent'
+import { applyModel, changeDriveFolder, changeFolder, closeSession, markChiefStale, markStale } from '@/lib/agent'
+import { parseFolderLink } from '@/lib/driveLock'
 import { ExtraFoldersSchema, FolderPathSchema } from '@/lib/folders'
 import { isRetired, managerProblem } from '@/lib/employee'
 import { error, findBot, parseBody, type IdParams } from '@/lib/http'
@@ -20,6 +21,8 @@ const PatchBot = z
     router: z.boolean().optional(),
     pinned: z.boolean().optional(),
     managerId: z.string().nullable().optional(),
+    // The link of the one Drive folder a locked employee works from.
+    driveLink: z.string().max(500).optional(),
   })
   .strict()
 
@@ -27,14 +30,24 @@ export async function PATCH(req: Request, { params }: IdParams) {
   const bot = findBot((await params).id)
   if (bot instanceof Response) return bot
   if (isRetired(bot)) return error(409, `${bot.name} is retired. Restore it first.`)
-  const body = await parseBody(req, PatchBot)
-  if (body instanceof Response) return body
+  const parsed = await parseBody(req, PatchBot)
+  if (parsed instanceof Response) return parsed
+  const { driveLink, ...body } = parsed
+  if (bot.drive && (body.browser || body.extraFolders?.length)) return error(400, `${bot.name} can only use its Drive folder.`)
+  let drive = bot.drive
+  if (driveLink !== undefined) {
+    if (!bot.drive) return error(400, `${bot.name} has no Drive folder setting.`)
+    const link = parseFolderLink(driveLink)
+    if ('problem' in link) return error(400, link.problem)
+    drive = { folder: link.id }
+  }
   const problem = body.managerId === undefined ? null : managerProblem(listBots(), bot, body.managerId)
   if (problem) return error(400, problem)
-  const updated = updateBot(bot.id, body)
+  const updated = updateBot(bot.id, { ...body, drive })
   // Take over: the guard sees paused from here on, then the session closes.
   if (body.paused) await closeSession(bot.id)
   if (body.folder !== undefined && body.folder !== bot.folder) await changeFolder(bot.id)
+  if (drive?.folder !== bot.drive?.folder) await changeDriveFolder(bot.id)
   if (body.model !== undefined) await applyModel(bot.id, body.model)
   // Router off: back to the configured model at once. Router on takes effect with the next message.
   else if (body.router === false && bot.router && updated) await applyModel(bot.id, updated.model)
