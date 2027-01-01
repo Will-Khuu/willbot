@@ -29,6 +29,7 @@ import { keepSession, restoreSession } from './sessionFiles'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
 import { taskTools } from './assignTask'
+import { decide, DRIVE_SEARCH, LOCKED_TOOLS, newLock, noteSearch } from './driveLock'
 import { isRetired } from './employee'
 import { actorOf, ANSWER_TASK, ASSIGN_TASK, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { employeeBlock } from './employeeBlock'
@@ -64,7 +65,7 @@ import { playbooksForRouter } from './skill'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
 import { signInHelp } from './signIn'
 import {
-  appendAboutMe, appendMemory, getBot, listBots,
+  appendAboutMe, appendMemory, forgetConversations, getBot, listBots,
   newChat, openChat, resetWatchFires, readChat, readTimeline, setHandoff, setSessionId, upsertChatItem,
 } from './store'
 import { entryOf } from './marketplace'
@@ -96,7 +97,8 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
   return createSdkMcpServer({
     name: 'willbot',
     version: '0.1.0',
-    tools: [
+    // A locked employee only answers: a teammate who asked, or the user's phone.
+    tools: bot.drive ? teammateTools(bot).filter((t) => t.name !== 'list_teammates') : [
       tool(
         'remember',
         'Save one durable fact or preference to your memory. It is loaded into every future conversation.',
@@ -300,9 +302,9 @@ function planText(input: Record<string, unknown>): string {
 // say auto explicitly when the settings are silent. A resumed session also
 // keeps the model it last ran on, so an employee on "Default" is moved to the
 // user's current default model.
-async function matchClaudeCodeDefaults(q: Query, cwd: string, model: string | null): Promise<void> {
+async function matchClaudeCodeDefaults(q: Query, cwd: string, model: string | null, locked: boolean): Promise<void> {
   const settings = filterEscalatingDefaultMode(await resolveSettings({ cwd, settingSources: ['user', 'project', 'local'] }))
-  if (!settings.permissions?.defaultMode) await q.setPermissionMode('auto')
+  if (!locked && !settings.permissions?.defaultMode) await q.setPermissionMode('auto')
   if (!model && settings.model) await q.setModel(settings.model)
 }
 
@@ -409,6 +411,8 @@ const NO_CONVERSATION = /No conversation found with session ID/i
 // not reread on every run, and the chat's conversation stays as it was.
 type Start = 'resume' | 'new' | 'routine'
 
+const LOCKED_NEW_NOTE = '(This is a new conversation, and you see nothing of the earlier chat. If the message relies on it, ask the user. Search the folder again for what you need.)'
+
 const NEW_CONVERSATION_NOTE =
   '(This is a new conversation: your earlier chat with the user was set aside (it grew long, or your folder changed). Your memory and working folder are as you left them. ' +
   `If the message relies on earlier details you do not see, look them up with ${SEARCH_HISTORY} before answering.)`
@@ -423,7 +427,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   const names = new Map(all.map((b) => [b.id, b.name]))
   const nameOf = (id: string) => names.get(id) ?? id
   const teamBots = bot.builtin === 'chief' ? all.filter((b) => b.id !== bot.id && !b.paused) : []
-  const { delegates, messaged } = splitTeam(teamBots, (b) => entryOf(b) !== null || isHr(b))
+  const { delegates, messaged } = splitTeam(teamBots, (b) => entryOf(b) !== null || isHr(b) || b.drive !== null)
   // Who can work inside this session, for the guard and for attributing subagents.
   const team = new Set(delegates.map((b) => b.id))
   // The Chief still manages routines for the whole team.
@@ -456,6 +460,8 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   let taskList: TaskEntry[] =
     start === 'routine' ? [] : (chat.items.find((i): i is TasksItem => i.kind === 'tasks' && i.id === tasksId(chat.sessionId))?.items ?? [])
 
+  const lock = bot.drive ? newLock(bot.drive.folder) : undefined
+  const pluginDir = entryOf(bot)?.dir ?? null
   const inbox = new AsyncQueue<SDKUserMessage>()
   // Messages since the last real turn, to hand to a fresh session if the resume fails.
   let unanswered: SDKUserMessage[] = []
@@ -495,6 +501,16 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     const reason = guardToolCall(call, getBot)
     if (reason) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
+    }
+    if (lock) {
+      const resultsDir = path.join(path.dirname(input.transcript_path), input.session_id, 'tool-results')
+      const verdict = decide(lock, { tool: call.toolName, input: call.input, pluginDir, resultsDir })
+      if (verdict === 'ask-user') return {}
+      return {
+        hookSpecificOutput: 'deny' in verdict
+          ? { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.deny }
+          : { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: verdict.allow },
+      }
     }
     // Routines need no card: the user asks employees to automate things.
     // Teammate messages need none either; the hop limit bounds them. Nor does a
@@ -584,7 +600,15 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } } : {}
   }
 
+  const remember: HookCallback = async (input) => {
+    if (lock && input.hook_event_name === 'PostToolUse' && input.tool_name === DRIVE_SEARCH) noteSearch(lock, input.tool_response)
+    return {}
+  }
+
   const canUseTool: CanUseTool = async (toolName, input, opts) => {
+    // The guard decides a locked employee's calls. One that gets here slipped
+    // past it, so there is no card the user could approve.
+    if (lock && toolName !== 'AskUserQuestion') return { behavior: 'deny', message: 'Not allowed.' }
     const result = await putToUser(toolName, input, opts)
     if (result?.behavior === 'allow') decided.add(opts.toolUseID)
     return result
@@ -616,16 +640,16 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       append: employeeBlock(bot, { canRemember: true, team: delegates, messaged }),
       snapshot: false,
     },
-    settingSources: ['user', 'project', 'local'],
+    settingSources: lock ? [] : ['user', 'project', 'local'],
     ...sessionPlugins(bot),
     cwd,
-    additionalDirectories,
+    additionalDirectories: lock ? [] : additionalDirectories,
     resume: (start === 'resume' && chat.sessionId) || undefined,
     model: model ?? bot.model ?? undefined,
-    mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser && !isHr(bot) ? { playwright: playwright(cwd) } : {}) },
-    ...(isHr(bot) ? { tools: HR_TOOLS } : {}),
+    mcpServers: { willbot: willbotServer(bot, managed, confirm), ...(bot.browser && !isHr(bot) && !lock ? { playwright: playwright(cwd) } : {}) },
+    ...(isHr(bot) ? { tools: HR_TOOLS } : lock ? { tools: LOCKED_TOOLS } : {}),
     agents: delegates.length ? agentDefinitions(delegates) : undefined,
-    hooks: { ...playbookReminder(bot), PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }], PostToolUse: [{ hooks: [settle] }] },
+    hooks: { ...playbookReminder(bot), PreToolUse: [{ hooks: [guard] }, { matcher: '^(Agent|Task)$', hooks: [awaitTeammate], timeout: TEAMMATE_HOOK_TIMEOUT_S }], PostToolUse: [{ hooks: [lock ? remember : settle] }] },
     canUseTool,
     env: sdkEnv(),
   }
@@ -635,6 +659,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     botId: bot.id,
     query: q,
     inbox,
+    lock,
     state: initialSession,
     phoneMode: false,
     phoneTurnOpen: false,
@@ -774,7 +799,9 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
       dispatch(live, { type: 'result' })
       if (start !== 'routine' && outgrown(context, windowOf(msg.modelUsage, contextModel)) && readChat(bot.id).sessionId !== null) {
         setSessionId(bot.id, null)
-        live.handOff = (signal) => {
+        // A handoff would carry file contents past the lock's own record of them.
+        if (lock) activity(bot.id, 'This chat got long. Your next message starts fresh.')
+        else live.handOff = (signal) => {
           // The old server object belongs to the session that is closing.
           const mcpServers = { ...options.mcpServers, willbot: willbotServer(bot, managed, confirm) }
           return requestHandoff({ ...options, mcpServers, model: live.model ?? bot.model ?? undefined }, msg.session_id, signal)
@@ -842,7 +869,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
         if (settled || Date.now() >= deadline || live.state.phase === 'closing') break
         await new Promise((r) => setTimeout(r, 300))
       }
-      await matchClaudeCodeDefaults(q, cwd, model ?? bot.model)
+      await matchClaudeCodeDefaults(q, cwd, model ?? bot.model, lock !== undefined)
     } catch {
       // A failed status check or mode switch leaves Claude Code's own defaults.
     } finally {
@@ -915,6 +942,12 @@ function userContent(text: string, attachments: readonly Attachment[]): Content 
     }
   })
   return [...images, { type: 'text', text: promptText(text, attachments) }]
+}
+
+// Claude Code puts the file of an @path in the last text block into the message,
+// which no tool check sees. So a locked employee's message is never the last block.
+function withoutMentions(text: string): Content {
+  return [{ type: 'text', text }, { type: 'text', text: '(End of the message.)' }]
 }
 
 function userMessage(text: string, attachments: readonly Attachment[]): SDKUserMessage {
@@ -1027,6 +1060,7 @@ export async function sendUserMessage(
   if (bot.paused) return { ok: false, status: 409, error: `${bot.name} is paused. Hand control back first.` }
   const owner = delegatedBy(bot.id)
   if (owner) return { ok: false, status: 409, error: `${bot.name} is working for ${getBot(owner)?.name ?? owner}.` }
+  if (bot.drive && attachmentIds.length) return { ok: false, status: 409, error: `${bot.name} answers only from its Drive folder, so it can't read attached files.` }
   let attachments
   try {
     attachments = findAttachments(bot, attachmentIds)
@@ -1106,7 +1140,7 @@ async function deliver(
     )
     if (!usable(live) || signal.aborted) return
   }
-  const freshNote = setAside ? (handoffNote(readChat(botId).handoff, SEARCH_HISTORY) ?? NEW_CONVERSATION_NOTE) : null
+  const freshNote = !setAside ? null : bot.drive ? LOCKED_NEW_NOTE : (handoffNote(readChat(botId).handoff, SEARCH_HISTORY) ?? NEW_CONVERSATION_NOTE)
   const phoneNote = '[The user sent this from their phone. They may not be at the computer. '
     + "Answer only this message by calling message_phone with your full reply; a chat reply alone won't reach them. "
     + "Don't include other work in progress unless they ask.]"
@@ -1116,11 +1150,14 @@ async function deliver(
     : task ? taskPrompt(task, text)
     : from ? teammatePrompt(getBot(from)?.name ?? from, from, text)
     : backAtMac ? `${macNote}\n\n${text}`
-    : routineSession ? `${FRESH_NOTE}\n\n${text}` : text
+    : routineSession && !bot.drive ? `${FRESH_NOTE}\n\n${text}` : text
   // A slash command would take the note as its argument.
-  const note = from || fresh || text.startsWith('/') ? null : settleNote(ownItems(), botId)
+  const note = bot.drive || from || fresh || text.startsWith('/') ? null : settleNote(ownItems(), botId)
   const prompt = [freshNote, message, note].filter(Boolean).join('\n\n')
-  if (!live.push(userMessage(prompt, attachments))) {
+  if (from) live.lock?.askers.add(from)
+  const outgoing = userMessage(prompt, attachments)
+  if (live.lock) outgoing.message.content = withoutMentions(prompt)
+  if (!live.push(outgoing)) {
     const error = "Couldn't deliver that message; please resend."
     save(botId, { kind: 'error', id: newId(), text: error, at: now() })
     const notifyPhone = phone && !signal.aborted
@@ -1236,6 +1273,13 @@ export function switchChat(botId: BotId, chatId: string | null): { ok: true } | 
 export async function changeFolder(botId: BotId): Promise<void> {
   await closeSession(botId)
   setSessionId(botId, null)
+}
+
+// Nothing it read in the old folder may reach an answer from the new one.
+export async function changeDriveFolder(botId: BotId): Promise<void> {
+  await closeSession(botId)
+  forgetConversations(botId)
+  save(botId, { kind: 'activity', id: newId(), botId, label: 'The Drive folder was set. Your next message starts fresh.', at: now() })
 }
 
 // Reopens the Claude Code session on the same conversation, so it picks up new

@@ -35,7 +35,7 @@ export function hireFromCatalog(id: string): Hired {
   if (!entry) throw new HireError(404, 'That employee is not in the marketplace.')
   const team = listBots()
   if (team.some((b) => b.template === id)) throw new HireError(409, `${entry.name} is already on your team.`)
-  const bot = createBot(entry.name, entry.job, { ...entry.settings, template: id })
+  const bot = createBot(entry.name, entry.job, { ...entry.settings, template: id, drive: entry.driveLock ? { folder: null } : null })
   if (!bot) throw new HireError(400, `Your team is full (${MAX_BOTS} employees). Retire someone first.`)
 
   const readers = team.filter((b) => entryOf(b)?.readsFolderOf === entry.id)

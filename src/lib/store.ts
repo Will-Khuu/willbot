@@ -81,6 +81,7 @@ function newBot(seed: Seed, createdAt: string): Bot {
     paused: false,
     retiredAt: null,
     pinned: false,
+    drive: null,
     createdAt,
   }
 }
@@ -166,7 +167,7 @@ export function getBot(id: BotId): Bot | null {
   return bot ? asShown(bot) : null
 }
 
-export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'template'>>
+export type BotSettings = Partial<Pick<Bot, 'model' | 'browser' | 'router' | 'template' | 'drive'>>
 
 // Returns null when the team is full.
 export function createBot(name: string, job: string, settings: BotSettings = {}): Bot | null {
@@ -178,7 +179,7 @@ export function createBot(name: string, job: string, settings: BotSettings = {})
   return bot
 }
 
-export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned' | 'managerId'>>
+export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned' | 'managerId' | 'drive'>>
 
 function changeBot(id: BotId, patch: Partial<Bot>): Bot | null {
   const bots = readBots()
@@ -272,6 +273,19 @@ export function setSessionId(id: BotId, sessionId: string | null): void {
 
 export function setHandoff(id: BotId, file: string): void {
   writeChat({ ...readChat(id), handoff: file })
+}
+
+// Every chat stays readable, but the next message in any of them starts a new
+// conversation that knows nothing of what was said.
+export function forgetConversations(id: BotId): void {
+  const forget = ({ handoff: _handoff, ...chat }: Chat): Chat => ({ ...chat, sessionId: null })
+  writeChat(forget(readChat(id)))
+  const dir = dataPath('chats', id)
+  if (!fs.existsSync(dir)) return
+  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+    const file = path.join(dir, name)
+    writeAtomic(file, JSON.stringify(forget(ChatSchema.parse(JSON.parse(readText(file)!))), null, 2) + '\n')
+  }
 }
 
 // The chat an employee is in is chats/<employee>.json. Its other chats are

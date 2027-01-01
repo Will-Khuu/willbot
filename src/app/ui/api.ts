@@ -70,6 +70,7 @@ export const api = {
       router?: boolean
       pinned?: boolean
       managerId?: string | null
+      driveLink?: string
     },
   ) =>
     call<BotView>(`/api/bots/${id}`, { method: 'PATCH', json: patch }),

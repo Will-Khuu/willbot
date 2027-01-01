@@ -28,6 +28,8 @@ export const EntrySchema = z.strictObject({
   // Accounts, by the name Claude shows for the connector ("Gmail").
   connectors: z.array(z.strictObject({ name: z.string().min(1), why: z.string().min(1), required: z.boolean() })),
   routines: z.array(RoutineInputSchema),
+  // Works only from one Google Drive folder, which the user picks after hiring.
+  driveLock: z.boolean().default(false),
   // Another entry whose working folder this employee reads.
   readsFolderOf: z.string().optional(),
   // False hides it from the gallery; people who hired it keep it.

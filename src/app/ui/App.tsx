@@ -259,7 +259,7 @@ export function App() {
     await refreshChat(selectedId)
   }
 
-  const patch = (body: { folder?: string; extraFolders?: string[]; model?: Model; browser?: boolean; router?: boolean; managerId?: string | null }) => async () => {
+  const patch = (body: { folder?: string; extraFolders?: string[]; model?: Model; browser?: boolean; router?: boolean; managerId?: string | null; driveLink?: string }) => async () => {
     await api.patchBot(selectedId, body)
     await refreshBots()
   }
@@ -410,6 +410,7 @@ export function App() {
             }}
             onSaveMemory={saveMemory}
             onSaveFolder={(folder) => patch({ folder })()}
+            onSaveDriveLink={(driveLink) => patch({ driveLink })()}
             onSaveExtraFolders={(extraFolders) => patch({ extraFolders })()}
             onSaveModel={(model) => run(patch({ model }))()}
             onSaveBrowser={(browser) => run(patch({ browser }))()}
