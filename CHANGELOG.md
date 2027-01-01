@@ -2,6 +2,11 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.13.1
+
+- Installing will-bot now opens the Claude sign-in when an old login on the computer has reached its time limit. Before, it skipped the sign-in and employees couldn't answer.
+- When an employee can't reach Claude because of the sign-in, the chat now gives you one line to paste that signs you in again. You don't need to install anything else.
+
 ## 0.13.0
 
 - Long chats now start fresh on their own, because employees work less well the longer a chat gets. When one gets very long, the employee finishes its reply and writes itself a handoff: what you asked for, what is done and what is left. Your next message starts fresh from that, in the same chat.

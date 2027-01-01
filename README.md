@@ -51,6 +51,22 @@ Employees can run commands and change files on your computer. Read each approval
 
 ### If something goes wrong
 
+If an employee says it can't authenticate, sign in to Claude again. will-bot comes with its own Claude Code, so there is nothing else to install.
+
+On Windows, in PowerShell:
+
+```powershell
+& "$env:USERPROFILE\.will-bot\will-bot.cmd" sign-in
+```
+
+On a Mac, in Terminal:
+
+```bash
+~/.will-bot/will-bot sign-in
+```
+
+For anything else:
+
 Paste the install line again. That repairs an install and keeps your chats. If that doesn't help, send these two files to whoever gave you will-bot. Look through them first, in case they hold anything private.
 
 | | Files |

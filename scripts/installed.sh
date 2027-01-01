@@ -166,14 +166,15 @@ update() {
 
 # Claude Code comes with will-bot. It keeps the sign-in in the Mac's keychain.
 sign_in() {
-  local claude="$CURRENT/node_modules/@anthropic-ai/claude-agent-sdk-darwin-$ARCH/claude"
-  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
-  "$claude" auth status >/dev/null 2>&1 && return
+  # The install script itself arrives on stdin, so read the keyboard directly.
+  "$CURRENT/.node/bin/node" "$CURRENT/scripts/sign-in.mjs" \
+    "$CURRENT/node_modules/@anthropic-ai/claude-agent-sdk-darwin-$ARCH/claude" "$@" < /dev/tty
+}
+
+sign_in_again() {
+  sign_in again || fail "Not signed in to Claude. Run this again to retry."
   echo
-  echo "Sign in to Claude with your company account. Your browser will open."
-  # The script itself arrives on stdin, so read the keyboard directly.
-  "$claude" auth login < /dev/tty || true
-  "$claude" auth status >/dev/null 2>&1 || fail "Not signed in to Claude yet. Paste the install line again to finish."
+  echo "Signed in to Claude."
 }
 
 # Employees use git, and Apple's stand-in for it only opens an install window.
@@ -246,7 +247,7 @@ setup() {
   # Installing again is also how someone retries a release that failed before.
   : > "$BAD"
   point_current_at "$latest"
-  sign_in
+  sign_in || fail "Not signed in to Claude yet. Paste the install line again to finish."
   service start
   wait_until_up "$latest" || fail "will-bot did not start. Send William this file: $HOME/Library/Logs/$WILLBOT_LABEL.log"
   start_updater
@@ -272,7 +273,8 @@ uninstall() {
 case "${1:-}" in
   setup | update | uninstall) "$1" ;;
   prepare | build) "$1" "$2" ;;
+  sign-in) sign_in_again ;;
   status) service status; echo "release = $(running_release)" ;;
   logs) service logs; echo "--- updates"; tail -n 20 "$UPDATE_LOG" ;;
-  *) echo "Usage: will-bot update | status | logs | uninstall" >&2; exit 2 ;;
+  *) echo "Usage: will-bot update | sign-in | status | logs | uninstall" >&2; exit 2 ;;
 esac

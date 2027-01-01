@@ -14,6 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { gitFolder, powershellArgs, powershellEnv } from '../src/lib/windows.ts'
+import { signIn } from './sign-in.mjs'
 import downloads from './windows-downloads.json' with { type: 'json' }
 
 const REPO = 'Will-Khuu/willbot'
@@ -351,26 +352,14 @@ async function run() {
 }
 
 // Claude Code comes with will-bot, so the sign-in works before anything else is installed.
-function signIn(release) {
-  if (process.env.WILLBOT_SKIP_SIGN_IN) return
+function signInTo(release, options) {
   const claude = path.join(RELEASES, release, 'node_modules', '@anthropic-ai', `claude-agent-sdk-win32-${process.arch}`, 'claude.exe')
-  const env = toolEnv()
-  delete env.ANTHROPIC_API_KEY
-  delete env.ANTHROPIC_AUTH_TOKEN
-  const signedIn = () => {
-    try {
-      execFileSync(claude, ['auth', 'status'], { env, stdio: 'ignore' })
-      return true
-    } catch {
-      return false
-    }
-  }
-  if (signedIn()) return
-  console.log('\nSign in to Claude with your company account. Your browser will open.')
-  try {
-    execFileSync(claude, ['auth', 'login'], { env, stdio: 'inherit' })
-  } catch {}
-  if (!signedIn()) throw new Explained('Not signed in to Claude yet. Paste the install line again to finish.')
+  return signIn(claude, { ...options, env: toolEnv() })
+}
+
+function signInAgain() {
+  if (!signInTo(readText(CURRENT), { again: true })) throw new Explained('Not signed in to Claude. Run this again to retry.')
+  console.log('\nSigned in to Claude.')
 }
 
 function startAtLogin() {
@@ -405,7 +394,7 @@ async function setup() {
   writeFile(CURRENT, latest)
   writeFile(SETTINGS, JSON.stringify(settings, null, 2))
   writeCommands()
-  signIn(latest)
+  if (!process.env.WILLBOT_SKIP_SIGN_IN && !signInTo(latest)) throw new Explained('Not signed in to Claude yet. Paste the install line again to finish.')
   startAtLogin()
   launch()
   if (!(await waitUntilUp(latest))) throw new Explained(`will-bot did not start. Send William this file: ${SERVER_LOG}`)
@@ -443,10 +432,10 @@ async function uninstall() {
   console.log(`will-bot is removed. Your chats and employees' files are still in ${settings.WILLBOT_DATA}`)
 }
 
-const commands = { setup, build, run, status, logs, update: requestUpdate, uninstall }
+const commands = { setup, build, run, status, logs, update: requestUpdate, 'sign-in': signInAgain, uninstall }
 const [name, ...args] = process.argv.slice(2)
 if (!Object.hasOwn(commands, name ?? '')) {
-  console.error('Usage: will-bot start | update | status | logs | uninstall')
+  console.error('Usage: will-bot start | update | sign-in | status | logs | uninstall')
   process.exit(2)
 }
 try {
