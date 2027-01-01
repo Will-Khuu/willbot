@@ -62,6 +62,7 @@ import { HOP_LIMIT_REASON, nextHops, splitTeam, taskPrompt, teammatePrompt } fro
 import { applyTaskCall, parseTaskCall, TASK_TOOLS, type TaskCall, type TaskEntry } from './tasks'
 import { playbooksForRouter } from './skill'
 import { initialSession, isQuiet, isWorking, reduce, shouldRecycle, type SessionEvent } from './session'
+import { signInHelp } from './signIn'
 import {
   appendAboutMe, appendMemory, getBot, listBots,
   newChat, openChat, resetWatchFires, readChat, readTimeline, setHandoff, setSessionId, upsertChatItem,
@@ -663,7 +664,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
   const fail = (text: string) => {
     noteLimitError(text)
     const hint = /authenticat|oauth|log ?in/i.test(text)
-      ? '\nLog in with your Claude plan: run `claude` in a terminal, then /login, and try again.'
+      ? `\n${signInHelp()}`
       : ''
     save(bot.id, { kind: 'error', id: newId(), text: text + hint, at: now() })
   }
