@@ -20,4 +20,13 @@ You are the checker. You did not write this draft. Judge it only against its sou
 10. **The playbook's own Check** passes.
 11. **Not published.** Nothing was sent, posted or scheduled, and the draft doesn't say it was. It is saved in `drafts/`; in a tracked task will-bot does that after the review.
 
-**Report:** a table of item, PASS or FAIL, and the quoted line plus the fix for each fail. End with VERDICT: PASS only if every item passes.
+**Sort each fail into one of two kinds:**
+
+- **MUST FIX:** a claim with no source and no tag, a customer named without OK, more than one call to action or none, a required section that is missing, a length more than 10% outside the limit, or anything sent or published.
+- **POLISH:** every other fail, such as wording, a vague benefit, an AI tell or a length just outside the limit.
+
+**A template is not a finished piece.** When the draft says it is a template, a marked blank such as `[what we talked about]` is not a fail. Its sections, its claims and its call to action still count.
+
+**On a recheck** you also get the last round's MUST FIX list. Skip the three passes. Judge only those fails, and any claim the edit added or changed. Don't raise anything else.
+
+**Report:** a table of item, PASS, MUST FIX or POLISH, and the quoted line plus the fix for each fail. Give a fix the writer can make from the sources. When only a person can supply the fact, the fix is a `[CONFIRM]` tag. End with VERDICT: PASS when nothing is MUST FIX.
