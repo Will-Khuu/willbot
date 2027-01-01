@@ -2,6 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.13.3
+
+- **Talk** and **Dictate** no longer cut you off when you stop to think. They now wait until you have been quiet for five seconds. Talk then sends your message, and Dictate stops and leaves your words in the box.
+
 ## 0.13.2
 
 - **AMS Marketing** now fixes its own drafts. When its checker finds a problem, it corrects it and checks again without asking you, then gives you the finished drafts.
