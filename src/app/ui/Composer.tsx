@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { folderName, insertMention, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mentionAt, type FileHit } from '@/lib/context'
 import { asideCount, draftOf, editDraft, landUpload, restoreDraft, sentDraft, type DraftFile } from '@/lib/drafts'
 import { isRetired } from '@/lib/employee'
-import { speechProblem, type Listening } from '@/lib/talk'
+import { speechProblem, untilPause, type Listening } from '@/lib/talk'
 import type { BotView, ChatItem, Effort, Model, ModelCatalog } from '@/lib/types'
 import { api } from './api'
 import { updateDrafts, useDrafts } from './drafts'
@@ -112,7 +112,7 @@ export function Composer({ bot, items, closed, behind, limit, dropped, models, o
     const before = draft.trimEnd()
     let heard = ''
     setNote(null)
-    dictation.current = listen({
+    dictation.current = untilPause(listen)({
       onText: (text) => {
         heard = text
         setDraft(before && heard ? `${before} ${heard.trimStart()}` : before || heard)

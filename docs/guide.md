@@ -98,8 +98,8 @@ AMS Reporting gets other employees' requests only as messages, never as tracked 
 
 Both use your browser's speech recognition, so open will-bot in Chrome, Edge or Safari and allow the microphone. The browser may send your audio to its maker to turn it into text.
 
-- **Dictate** (the microphone) types what you say into the message box, after anything already there. Click it again to stop. Typing or sending also stops it.
-- **Talk** (the sound wave, shown while the box is empty) is a spoken conversation. Speak, and will-bot sends your message when you pause for a second and a half. It reads the reply aloud and then listens again. **Talk now** cuts off the reply. The x ends the conversation, and so does a minute of silence.
+- **Dictate** (the microphone) types what you say into the message box, after anything already there. It stops when you are quiet for five seconds, or when you click it again, type or send.
+- **Talk** (the sound wave, shown while the box is empty) is a spoken conversation. Speak, and will-bot sends your message when you pause for five seconds. It reads the reply aloud and then listens again. **Talk now** cuts off the reply. The x ends the conversation, and so does a minute of silence.
 
 Approvals and questions are announced, but you answer them on the screen. Code and tables are not read aloud. Talk uses your computer's voices. On a Mac, you can download better ones in System Settings under Accessibility.
 
