@@ -2,6 +2,12 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.13.3
+
+- **AMS Marketing** now comes with a fact sheet of AMS's products, taken from amseam.com, so it asks you less and tags fewer claims `[CONFIRM]`.
+- It reads the facts, the checker's rules and an example before it writes, so fewer drafts fail the check.
+- The examples are placeholders. Attach a real email, post, blog or product sheet and say "use this as an example", and it follows yours instead.
+
 ## 0.13.2
 
 - **AMS Marketing** now fixes its own drafts. When its checker finds a problem, it corrects it and checks again without asking you, then gives you the finished drafts.
