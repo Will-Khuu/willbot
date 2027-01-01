@@ -1718,6 +1718,53 @@ test('the Chief passes a backlog report on instead of asking what it needs', asy
   assert.equal(runStore.runsOf(employeeId).length, 0)
 })
 
+test('the user confirms the rules of a pull once, and only then it can be used', async () => {
+  const { backlogTools } = await import('./backlogTools.ts')
+  const task = (over = {}) => backlogTask('verified', { report: { ...REQUEST, site: 'Mill 2' }, ...over })
+  const { employeeId, sources: [csv, guide] } = task()
+  await assert.rejects(engine.startTask(task()), /has not confirmed/)
+  const stages = { Ready: 'Ready', Blocked: 'Blocked', 'In progress': 'In progress', Planning: 'Planning', Completed: 'Closed', Cancelled: 'Closed' }
+  const rules = {
+    pull: REQUEST.pull, environment: REQUEST.environment, site: 'Mill 2', dates: 'YYYY-MM-DD', only: [], crewOptional: false,
+    columns: { id: 'id', asset: 'asset', work: 'work', crew: 'crew', priority: 'priority', stage: 'stage', blocker: 'blocker', opened: 'opened', due: 'due', hours: 'remaining_hours' },
+    statuses: Object.entries(stages).map(([code, stage]) => ({ code, meaning: code, stage })), priorities: ['P1', 'P2', 'P3'].map((code) => ({ code, meaning: code })),
+  }
+  const cards = []
+  let answer = 'deny'
+  const propose = (over = {}) => {
+    const [[, , , run]] = backlogTools(store.getBot(employeeId), async (card) => (cards.push(card), { behavior: answer, message: 'The user denied this action.' }))
+    return run({ csv, guide, rules: { ...rules, ...over }, sources: ['Work order manual, section 3'], assumed: ['Planning is not in the manual.'] }, {})
+  }
+  // What doesn't fit never reaches the user.
+  assert.equal((await propose({ statuses: rules.statuses.slice(1) })).isError, true)
+  assert.equal(cards.length, 0)
+  assert.equal((await propose()).isError, true)
+  assert.match(cards[0].body, /^NOT IN THE DOCUMENTATION[^]*Planning is not in the manual[^]*Work order manual, section 3$/)
+  assert.equal(cards[0].review, true)
+  await assert.rejects(engine.startTask(task()), /has not confirmed/)
+
+  answer = 'allow'
+  assert.match((await propose()).content[0].text, /Saved as confirmed-/)
+  reviewer = perfect
+  writer = editing()
+  const run = await settled((await engine.startTask(task())).id)
+  assert.deepEqual([run.status, run.reason], ['succeeded', 'passed'])
+  assert.match(delivery(run), /\| Outstanding \| 14 \| 84 \|/)
+  // The same rules again change nothing. Other rules end what was made with the old ones.
+  const before = store.readBacklogRules()
+  await propose()
+  assert.deepEqual(store.readBacklogRules(), before)
+  assert.equal(engine.releasedDraft(runStore.getRun(run.id), runStore.stepsOf(run.id)) === null, false)
+  await propose({ crewOptional: true })
+  assert.equal(store.readBacklogRules().length, 1)
+  assert.equal(engine.releasedDraft(runStore.getRun(run.id), runStore.stepsOf(run.id)), null)
+})
+
+test('only an employee with the backlog report can propose its rules', async () => {
+  const { backlogTools } = await import('./backlogTools.ts')
+  assert.deepEqual(backlogTools(writerBot, async () => ({ behavior: 'allow' })), [])
+})
+
 test('a backlog task that leaves something out is refused, and other reports work as before', async () => {
   const start = (over) => engine.startTask(backlogTask('partial', over))
   await assert.rejects(start({ report: undefined, playbook: 'work-order-backlog.md' }), /needs report/)

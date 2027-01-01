@@ -29,6 +29,7 @@ import { keepSession, restoreSession } from './sessionFiles'
 import { CARD_MAX, detailInput, detailOutput, truncate } from './detail'
 import { billingOverride, sdkEnv } from './env'
 import { taskTools } from './assignTask'
+import { BACKLOG_ACTIVITY, backlogTools } from './backlogTools'
 import { isRetired } from './employee'
 import { actorOf, ANSWER_TASK, ASSIGN_TASK, guardToolCall, isDelegation, ITEM_TOOLS, UPDATE_ITEM, LIST_TEAMMATES, MESSAGE_PHONE, MESSAGE_TEAMMATE, REMEMBER, ROUTINE_TOOLS, SEARCH_HISTORY } from './guard'
 import { employeeBlock } from './employeeBlock'
@@ -128,6 +129,7 @@ function willbotServer(bot: Bot, managed: ReadonlySet<BotId>, confirm: CardConfi
       ...teammateTools(bot),
       ...routineTools(bot, managed, confirm),
       ...itemTools(bot),
+      ...backlogTools(bot, confirm),
       ...learningTools(bot),
     ],
   })
@@ -273,6 +275,7 @@ const ACTIVITY: Record<string, (input: Record<string, unknown>, nameOf: (id: str
   mcp__willbot__run_my_tests: () => 'Ran its saved tests',
   ...ROUTINE_ACTIVITY,
   ...ITEM_ACTIVITY,
+  ...BACKLOG_ACTIVITY,
 }
 
 // mcp__claude_ai_Google_Drive__search_files -> "Google Drive: search_files"
@@ -532,7 +535,7 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
 
   async function approve(
     actor: BotId,
-    card: Pick<ApprovalItem, 'action' | 'detail' | 'body' | 'plan'>,
+    card: Pick<ApprovalItem, 'action' | 'detail' | 'body' | 'plan' | 'review'>,
     input: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<PermissionResult> {
@@ -541,7 +544,8 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     const item: ApprovalItem = { kind: 'approval', id, botId: actor, ...card, body, state: 'pending', at: now() }
     save(bot.id, item)
     void notify(nameOf(actor), `Needs your approval: ${card.action}`)
-    void sendApprovalCard(id, nameOf(actor), card).catch(() => {})
+    // A phone message can leave out or cut the body, so what has to be read is decided in will-bot.
+    if (!card.review) void sendApprovalCard(id, nameOf(actor), card).catch(() => {})
     const state = await outcome
     void closeCard(id, state === 'allowed' ? 'Approved' : state === 'denied' ? 'Denied' : 'Expired').catch(() => {})
     save(bot.id, { ...item, state }, true)

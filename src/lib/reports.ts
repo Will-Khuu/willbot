@@ -1,11 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { deliverText, keepEvidence, readArtifact } from './artifacts'
-import { checkBacklog, isOverdue, loadBacklog, pageOf, totalsOf, writeBacklog, type Loaded } from './backlog'
+import { checkBacklog, isOverdue, loadBacklog, mappingFor, pageOf, totalsOf, writeBacklog, type Loaded } from './backlog'
 import { evaluationOf } from './checks'
 import type { ReportPreview } from './dashboard'
 import { PAGES_DIR } from './marketplace'
 import type { Artifact, Evaluation, Run } from './runs'
+import { readBacklogRules } from './store'
 
 // Reports whose numbers code works out. The export is read again from the task's
 // own copy every time, so nothing saved earlier can stand in for it.
@@ -16,7 +17,7 @@ function load(run: Pick<Run, 'brief'>): Loaded | null {
   const { report, sources } = run.brief
   if (!report) return null
   try {
-    return loadBacklog(report, sources.map((s) => ({ name: s.name, text: readArtifact(s) })))
+    return loadBacklog(report, sources.map((s) => ({ name: s.name, text: readArtifact(s) })), readBacklogRules())
   } catch (e) {
     return { ok: false, reasons: [`The task's copy of the export can't be used: ${(e as Error).message}`] }
   }
@@ -26,7 +27,7 @@ function load(run: Pick<Run, 'brief'>): Loaded | null {
 export function holdReasons(run: Pick<Run, 'brief'>): string[] | null {
   const loaded = load(run)
   if (!loaded || loaded.ok) return null
-  return [...loaded.reasons, 'Nothing was calculated. This task keeps the files it was given, so start a new one once the export is right.']
+  return [...loaded.reasons, 'Nothing was calculated. This task keeps the files it was given, so start a new one once this is fixed.']
 }
 
 // What a model gets to see: the calculated report instead of the export.
@@ -66,7 +67,7 @@ function problemsIn(loaded: Loaded, artifact: Artifact | null): string[] {
 
 type Preview = { ok: true; preview: ReportPreview } | { ok: false; problem: string }
 // An export can be 50 MB and the dashboard asks every few seconds, so a result
-// stands until one of the files it came from changes in any way.
+// stands until its rules or one of the files it came from change in any way.
 const previews = new Map<string, { stamp: string; result: Preview }>()
 const MAX_PREVIEWS = 100
 
@@ -78,7 +79,7 @@ export function reportPreview(run: Pick<Run, 'id' | 'brief'>, artifact: Artifact
   // Taken before reading, so a change during the read is seen next time.
   let stamp: string
   try {
-    stamp = files.map(stampOf).join('\n')
+    stamp = [mappingFor(run.brief.report, readBacklogRules())?.version, ...files.map(stampOf)].join('\n')
   } catch {
     return { ok: false, problem: 'A file this report needs is missing.' }
   }

@@ -212,7 +212,9 @@ To have the Reviewer use another checklist than `verify.md` for one playbook, pu
 
 ### Reports that will-bot calculates
 
-A playbook with `report: work-order-backlog` at the top makes a report whose numbers come from will-bot's own code. AMS Reporting has one, for the maintenance work order backlog. For now it knows only a made-up example pull. A real pull needs its columns and codes confirmed first, in `src/lib/backlog.ts`.
+A playbook with `report: work-order-backlog` at the top makes a report whose numbers come from will-bot's own code. AMS Reporting has one, for the maintenance work order backlog. A real pull needs its rules confirmed first: what its columns and codes mean, and which records belong in the report.
+
+You do that once for each pull, environment and site. AMS Reporting drafts the rules from your documentation, for example in Google Drive, and will-bot tries them on a real export. Then a card shows you every status with its meaning and number of orders, one order to compare with JDE, where each rule comes from, and anything the documentation didn't say. Only your **Approve** saves them, in `data/backlog-rules.json`. The card isn't sent to your phone, where you couldn't read all of it. When rules change, tasks that started with the old ones can't be used any more, so start a new report.
 
 1. **The export is checked first.** It needs one CSV and its `_guide.md` from the same pull, and the guide must say that the row count matches the count from JDE. The pull, environment, pull time, columns and rows must agree too. If anything is off, the task waits for you with the reason and shows no totals. Sending it back checks the same files again. For a better export, start a new task.
 2. **will-bot writes the report.** The employee may only put the follow-ups in order and add a short note to each. The export itself never goes into a prompt.

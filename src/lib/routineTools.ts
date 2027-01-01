@@ -31,7 +31,7 @@ const PRECHECK_HELP = [
 ].join(' ')
 
 export type CardConfirm = (
-  card: { action: string; detail: string | null; body: string | null },
+  card: { action: string; detail: string | null; body: string | null; review?: true },
   signal: AbortSignal,
 ) => Promise<PermissionResult>
 

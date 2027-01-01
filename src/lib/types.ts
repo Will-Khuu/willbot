@@ -104,6 +104,8 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     // Preformatted text: the plan for ExitPlanMode, else the raw input when Claude Code sent no title.
     body: z.string().nullable().default(null),
     plan: z.boolean().default(false),
+    // The body is what the user decides on, so it shows without a click and is never cut short.
+    review: z.literal(true).optional(),
     state: ApprovalStateSchema,
     at: z.string(),
   }),

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { combineDraft, deliver, deliverableProblem, freezeSources, MAX_EXPORT_BYTES, readArtifact, removeRunFiles } from './artifacts'
 import { save, sendMessage } from './agent'
 import { contactFor } from './asks'
-import { isDate, rulesFor } from './backlog'
+import { isDate, mappingFor } from './backlog'
 import { currentStamp, workspaceProblem } from './clientWorkspace'
 import { draftModel, playbookFile, standardsFor, workflowFor } from './brief'
 import { checkDraft, reportKind } from './checks'
@@ -25,7 +25,7 @@ import { currentUsage, publish, rt } from './runtime'
 import { listPlaybooks, playbooksForRouter, readOrEmpty } from './skill'
 import { currentNotes, sortNotes } from './taskContext'
 import { runDraft, runReview, type Helping, type StepDone, type StepWatch } from './step'
-import { getBot, holdSchedulerLock, listBots, readItems, saveItems } from './store'
+import { getBot, holdSchedulerLock, listBots, readBacklogRules, readItems, saveItems } from './store'
 import { isOpen, patchItem } from './items'
 import type { Bot, BotId } from './types'
 import { limitBlocks } from './usage'
@@ -106,7 +106,9 @@ function reportFor(bot: Bot, playbook: string | null, { requesterId, report, sou
   if (!isDate(report.cutoff)) throw new TaskError('Give the cutoff as a real date, such as 2026-12-28.')
   if (!deliverable.endsWith('.md')) throw new TaskError('This report is a Markdown file, so its name must end in .md.')
   if (new Set(sources.map((s) => path.dirname(s))).size > 1) throw new TaskError('The CSV and its guide must come from the same folder.')
-  return { ...report, kind, rules: rulesFor(report) ?? 'none' }
+  const rules = mappingFor(report, readBacklogRules())
+  if (!rules) throw new TaskError(`The user has not confirmed what the columns and codes of ${report.pull} mean for ${report.site} in ${report.environment}. Set that up once with the Backlog rules playbook, then start this again.`)
+  return { ...report, kind, rules: rules.version }
 }
 
 async function pickPlaybook(bot: Bot, task: NewTask): Promise<string | null> {

@@ -10,6 +10,7 @@
 5. **Test the settings** by running the script with `--folder "<your working folder>"` and nothing else. It lists the approved pulls and doesn't contact JDE.
 6. **Start `.agents/jde-context.md`** if it doesn't exist, with these headings: Approvals, Pulls, Columns, Definitions, Expected counts, Open questions. Fill in only what the user confirmed.
 7. **Explain the login window:** for each pull, a terminal window opens and the user types their JDE password there, never in chat. Offer the first pull, with the Request a pull playbook.
+8. **If the user wants the work order backlog,** follow the Backlog rules playbook once the first export of work orders is there. It is part of setting up, so later reports don't ask about it.
 
 **Check:** `jde_settings.json` is valid JSON with no password and only names the user approved, and you started no pull the user didn't ask for.
 

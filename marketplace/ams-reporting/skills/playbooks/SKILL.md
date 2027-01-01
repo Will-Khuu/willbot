@@ -63,6 +63,7 @@ If `jde_settings.json` is missing, use the Set up playbook first. A question tha
 | An export just finished, or "what's in this data?" | `playbooks/check-an-export.md` |
 | One question with a short answer, such as a count or a lookup | `playbooks/quick-answer.md` |
 | The work order backlog: open, overdue, ready or blocked maintenance orders, or which can be scheduled | `playbooks/work-order-backlog.md` |
+| What the columns and codes of a work order pull mean, before the first backlog report or when a code changed | `playbooks/backlog-rules.md` |
 | Any other report, summary, dashboard or list for someone to read | `playbooks/build-a-report.md` |
 | The same report on newer data, or what changed between two exports | `playbooks/refresh-and-compare.md` |
 | No approved pull has the data: a new orchestration or more columns | `playbooks/design-a-pull.md` |
