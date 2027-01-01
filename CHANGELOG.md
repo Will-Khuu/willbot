@@ -2,6 +2,12 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.13.2
+
+- **AMS Marketing** now fixes its own drafts. When its checker finds a problem, it corrects it and checks again without asking you, then gives you the finished drafts.
+- Only serious problems, such as a claim without a source or a missing section, can hold a draft back. Each piece of a kit passes by itself, so one weak piece no longer fails the rest.
+- What only you can supply, such as a booth number, is tagged in the draft and listed once at the end.
+
 ## 0.13.1
 
 - Installing will-bot now opens the Claude sign-in when an old login on the computer has reached its time limit. Before, it skipped the sign-in and employees couldn't answer.
