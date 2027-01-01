@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { workspaceProblem } from './clientWorkspace'
 import { ANSWER_TASK, ASSIGN_TASK } from './guard'
 import { hopsOf } from './runtime'
-import { candidate, routeTask, takesTasks } from './routing'
+import { candidate, routeTask, takesTasks, worksInChat } from './routing'
 import { listBots } from './store'
 import { HOP_LIMIT_REASON, nextHops } from './teammates'
 import type { Bot } from './types'
@@ -60,7 +60,7 @@ export function taskTools(bot: Bot) {
           let employeeId = to ?? (report && reportPlaybook(bot) ? bot.id : undefined)
           let routed: string | undefined
           if (employeeId === undefined) {
-            const { route } = await routeTask({ goal, details, deliverable }, listBots().filter((b) => b.id !== bot.id && takesTasks(b)).map(candidate))
+            const { route } = await routeTask({ goal, details, deliverable }, listBots().filter((b) => b.id !== bot.id && (takesTasks(b) || worksInChat(b))).map(candidate))
             if (!route) return text("Not started: will-bot couldn't work out who should do this. Ask the user who, then call this again with their id in to.", true)
             if (!route.to) return text(unsure(route.fits, route.reason))
             employeeId = route.to.id

@@ -19,6 +19,7 @@ One line installs will-bot, starts it every time you log in and keeps it up to d
 - Windows 10 (version 1809 or later), Windows 11, or macOS 13 or later
 - A paid Claude plan, on your own account
 - About 3 GB of free space
+- For AMS Reporting and AMS Work Requests only: [Python](https://www.python.org/downloads/) 3.8 or later. will-bot doesn't install it
 
 ### Windows
 

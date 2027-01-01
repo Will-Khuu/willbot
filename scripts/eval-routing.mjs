@@ -21,12 +21,12 @@ registerHooks({
 })
 const { listBots } = await import('../src/lib/store.ts')
 const { hireFromCatalog } = await import('../src/lib/hire.ts')
-const { candidate, routeTask, takesTasks } = await import('../src/lib/routing.ts')
+const { candidate, routeTask, takesTasks, worksInChat } = await import('../src/lib/routing.ts')
 
 listBots()
 for (const id of ['ams-marketing', 'ams-reporting', 'ams-work-requests', 'application-tracker', 'followup-drafter', 'interview-coach', 'job-scout', 'reviewer']) hireFromCatalog(id)
 const bots = listBots()
-const team = bots.filter(takesTasks).map(candidate)
+const team = bots.filter((b) => takesTasks(b) || worksInChat(b)).map(candidate)
 const kindOf = (id) => bots.find((b) => b.id === id).template ?? id
 
 const cases = JSON.parse(fs.readFileSync('scripts/fixtures/routing/tasks.json', 'utf8'))

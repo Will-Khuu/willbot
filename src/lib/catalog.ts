@@ -30,6 +30,9 @@ export const EntrySchema = z.strictObject({
   routines: z.array(RoutineInputSchema),
   // Works only from one Google Drive folder, which the user picks after hiring.
   driveLock: z.boolean().default(false),
+  // Needs commands or a login window, which a tracked task has not, so other
+  // employees message it. A report that will-bot calculates still runs as a task.
+  worksInChat: z.boolean().default(false),
   // Another entry whose working folder this employee reads.
   readsFolderOf: z.string().optional(),
   // False hides it from the gallery; people who hired it keep it.

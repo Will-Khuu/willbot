@@ -1714,21 +1714,32 @@ test('the Chief passes a backlog report on instead of asking what it needs', asy
   picked = 'work-order-backlog.md'
   const { said, isError } = await assign('chief', { to: employeeId, playbook: undefined, deliverable: 'backlog.md', sources, report: REQUEST })
   assert.ok(isError)
-  assert.match(said, /starts this report itself\. Send it the user's request with message_teammate/)
+  assert.match(said, /works in its own chat.*Send it the user's request with message_teammate/)
   assert.equal(runStore.runsOf(employeeId).length, 0)
 })
 
-test('a backlog task that leaves something out is refused, and other reports work as before', async () => {
+test('any other JDE report goes to AMS Reporting as a message, because a task has no commands', async () => {
+  const { employeeId, sources } = backlogTask('verified')
+  const own = { to: employeeId, playbook: undefined, deliverable: 'suppliers.md', sources }
+  picked = 'build-a-report.md'
+  for (const from of ['chief', writerBot.id]) {
+    const { said, isError } = await assign(from, own)
+    assert.ok(isError, from)
+    assert.match(said, /AMS Reporting works in its own chat.*message_teammate/)
+  }
+  // Nobody was named, and will-bot works out that it is AMS Reporting's job.
+  router = () => ({ reason: 'It reports on JDE.', fits: [employeeId] })
+  assert.match((await assign('chief', { ...own, to: undefined })).said, /message_teammate/)
+  assert.ok(calls.some((c) => c.role === 'route' && c.prompt.includes('AMS Reporting')))
+  assert.equal(runStore.runsOf(employeeId).length, 0)
+  assert.deepEqual(roles().filter((r) => r !== 'route'), [])
+})
+
+test('a backlog task that leaves something out is refused', async () => {
   const start = (over) => engine.startTask(backlogTask('partial', over))
-  await assert.rejects(start({ report: undefined, playbook: 'work-order-backlog.md' }), /needs report/)
+  await assert.rejects(start({ report: undefined, playbook: 'work-order-backlog.md' }), /works in its own chat/)
   await assert.rejects(start({ report: { ...REQUEST, cutoff: '2026-02-30' } }), /real date/)
   await assert.rejects(start({ deliverable: 'backlog.txt' }), /\.md/)
-  reviewer = perfect
-  writer = drafts('A report.')
-  const { id } = await settled((await start({ report: undefined, playbook: 'build-a-report.md', sources: [SOURCE] })).id)
-  const run = runStore.getRun(id)
-  assert.deepEqual([run.status, run.brief.report], ['succeeded', null])
-  assert.ok(run.brief.criteria.some((c) => c.id === 'numbers-match'))
 })
 
 test('a saved test of a backlog report is held to the export too', async () => {
