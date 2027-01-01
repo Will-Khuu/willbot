@@ -1362,6 +1362,11 @@ button.footRow:hover {
   overflow-wrap: anywhere;
 }
 
+/* All of it is being approved, so none of it may hide behind a scroll. */
+.approvalBody.reviewBody {
+  max-height: none;
+}
+
 .cardButtons {
   display: flex;
   gap: var(--space-2);

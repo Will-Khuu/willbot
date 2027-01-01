@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { assertOwnFolders, stampText, unstampText, WorkspaceError } from './clientWorkspace'
+import { BacklogRulesSchema, type BacklogRules, type Mapping } from './backlog'
 import { dataPath } from './dataDir'
 import { publish } from './runtime'
 import { assertItemCaps, ItemsFileSchema, newItem, patchItem, prune, type Item, type ItemInput, type ItemPatch } from './items'
@@ -37,6 +38,7 @@ export { MAX_BOTS }
 
 const BOTS_FILE = dataPath('bots.json')
 const USAGE_FILE = dataPath('usage.json')
+const BACKLOG_RULES_FILE = dataPath('backlog-rules.json')
 const ITEMS_FILE = dataPath('items.json')
 const ROUTINES_FILE = dataPath('routines.json')
 const RUN_HISTORY_FILE = dataPath('routine-runs.json')
@@ -643,6 +645,28 @@ export function holdSchedulerLock(): boolean {
   if (Number.isInteger(holder) && holder > 0 && alive(holder)) return false
   writeAtomic(SCHEDULER_LOCK, `${process.pid}\n`)
   return true
+}
+
+// Backlog rules the user confirmed, one set per pull, environment and site. The
+// version comes from what they say, so the same rules always have the same one.
+const SavedRulesSchema = z.array(z.object({ rules: BacklogRulesSchema, confirmedAt: z.string(), sources: z.array(z.string()), assumed: z.array(z.string()) }))
+
+function savedRules(): z.infer<typeof SavedRulesSchema> {
+  const raw = readText(BACKLOG_RULES_FILE)
+  return raw === null ? [] : SavedRulesSchema.parse(JSON.parse(raw))
+}
+
+const mappingOf = (rules: BacklogRules): Mapping =>
+  ({ ...rules, version: `confirmed-${createHash('sha256').update(JSON.stringify(rules)).digest('hex').slice(0, 8)}`, synthetic: false })
+
+export const readBacklogRules = (): Mapping[] => savedRules().map((s) => mappingOf(s.rules))
+
+export function saveBacklogRules(rules: BacklogRules, sources: string[], assumed: string[], now: Date = new Date()): Mapping {
+  const others = savedRules().filter(({ rules: r }) => r.pull !== rules.pull || r.environment !== rules.environment || r.site !== rules.site)
+  // Parsed first, so the version is the one a later read gives.
+  const next = SavedRulesSchema.parse([...others, { rules, confirmedAt: now.toISOString(), sources, assumed }])
+  writeAtomic(BACKLOG_RULES_FILE, JSON.stringify(next, null, 2) + '\n')
+  return mappingOf(next.at(-1)!.rules)
 }
 
 export function readItems(): Item[] {

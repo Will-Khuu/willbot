@@ -136,8 +136,8 @@ export function ApprovalCard({ item, who, onDecide, busy = false, open = false }
       <div className="approvalAction">{item.action}</div>
       {item.detail && <div className="approvalDetail">{item.detail}</div>}
       {item.body &&
-        (item.plan ? (
-          <pre className="approvalBody">{item.body}</pre>
+        (item.plan || item.review ? (
+          <pre className={item.review ? 'approvalBody reviewBody' : 'approvalBody'}>{item.body}</pre>
         ) : (
           <details className="approvalInput" open={open}>
             <summary>Input</summary>

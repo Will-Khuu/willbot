@@ -8,6 +8,7 @@ export const MESSAGE_TEAMMATE = 'mcp__willbot__message_teammate'
 export const MESSAGE_PHONE = 'mcp__willbot__message_phone'
 export const ASSIGN_TASK = 'mcp__willbot__assign_task'
 export const ANSWER_TASK = 'mcp__willbot__answer_task'
+export const PROPOSE_BACKLOG_RULES = 'mcp__willbot__propose_backlog_rules'
 export const LIST_ROUTINES = 'mcp__willbot__list_routines'
 export const CREATE_ROUTINE = 'mcp__willbot__create_routine'
 export const UPDATE_ROUTINE = 'mcp__willbot__update_routine'
@@ -87,6 +88,9 @@ export function guardToolCall(call: ToolCall, lookup: (id: BotId) => Employee | 
   }
   if (ROUTINE_TOOLS.has(call.toolName) && call.agentId) {
     return 'Only the employee the user is talking to can manage routines, not a subagent.'
+  }
+  if (call.toolName === PROPOSE_BACKLOG_RULES && call.agentId) {
+    return 'Only the employee the user is talking to can propose backlog rules, not a subagent.'
   }
   return null
 }
