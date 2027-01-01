@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { MODELS, type BotView, type Capabilities, type MemoryEntry, type Model } from '@/lib/types'
 import { MODEL_LABELS } from '@/lib/router'
 import { api } from './api'
+import { DriveFolder } from './DriveFolder'
 import { Icon } from './icons'
 import { Improvements } from './Improvements'
 import { Routines } from './Routines'
@@ -31,6 +32,7 @@ type Props = {
   onSaveJob: (job: string) => Promise<void>
   onSaveMemory: (entries: MemoryEntry[]) => Promise<void>
   onSaveFolder: (folder: string) => Promise<void>
+  onSaveDriveLink: (link: string) => Promise<void>
   onSaveExtraFolders: (folders: string[]) => Promise<void>
   onSaveModel: (model: Model) => Promise<void>
   onSaveBrowser: (browser: boolean) => Promise<void>
@@ -174,7 +176,7 @@ export function Details(props: Props) {
   }
 
   const names = caps && !('error' in caps) ? caps.models : {}
-  const tools = caps && [...setupChips(caps, bot.id), ...(bot.browser && !isHr(bot) ? ['Browser'] : []), 'Memory']
+  const tools = bot.drive ? ['Google Drive, one folder'] : caps && [...setupChips(caps, bot.id), ...(bot.browser && !isHr(bot) ? ['Browser'] : []), 'Memory']
 
   // Only what can be read. Nothing here can start or change anything of a retired employee.
   if (isRetired(bot)) {
@@ -236,6 +238,8 @@ export function Details(props: Props) {
       <div className="panelScroll" ref={scroller}>
         <Screen bot={bot} activity={props.activity} now={props.now} />
 
+        {bot.drive && <DriveFolder key={bot.id} name={bot.name} folder={bot.drive.folder} onSave={props.onSaveDriveLink} />}
+
         <Routines bot={bot} rev={props.routinesRev} />
 
         <section className="panelSection" ref={jobRef} aria-labelledby="job-label">
@@ -290,7 +294,7 @@ export function Details(props: Props) {
           )}
         </section>
 
-        <section className="panelSection" aria-labelledby="memory-label">
+        {!bot.drive && <section className="panelSection" aria-labelledby="memory-label">
           <h3 className="sectionLabel" id="memory-label">
             Memory
           </h3>
@@ -367,13 +371,15 @@ export function Details(props: Props) {
               Add
             </button>
           </form>
-        </section>
+        </section>}
 
-        <Tasks bot={bot} onTestSaved={() => setTestsSaved((n) => n + 1)} />
-
-        <Improvements bot={bot} />
-
-        <Tests key={testsSaved} bot={bot} />
+        {!bot.drive && (
+          <>
+            <Tasks bot={bot} onTestSaved={() => setTestsSaved((n) => n + 1)} />
+            <Improvements bot={bot} />
+            <Tests key={testsSaved} bot={bot} />
+          </>
+        )}
 
         <section className="panelSection" ref={settingsRef} aria-labelledby="settings-label">
           <h3 className="sectionLabel" id="settings-label">
@@ -423,7 +429,7 @@ export function Details(props: Props) {
               <span>Pick the model per task (pstack table)</span>
               <input type="checkbox" role="switch" checked={bot.router} onChange={(e) => void props.onSaveRouter(e.target.checked)} />
             </label>
-            {!isHr(bot) && (
+            {!isHr(bot) && !bot.drive && (
               <label className="toggle">
                 <span>Browser (Playwright, headless)</span>
                 <input type="checkbox" role="switch" checked={bot.browser} onChange={(e) => void props.onSaveBrowser(e.target.checked)} />
@@ -432,7 +438,7 @@ export function Details(props: Props) {
           </div>
         </section>
 
-        <section className="panelSection" aria-labelledby="folders-label">
+        {!bot.drive && <section className="panelSection" aria-labelledby="folders-label">
           <h3 className="sectionLabel" id="folders-label">
             Folders
           </h3>
@@ -486,7 +492,7 @@ export function Details(props: Props) {
             </button>
           </div>
           {folderError && <p className="formError">{folderError}</p>}
-        </section>
+        </section>}
 
         <section className="panelSection" aria-labelledby="tools-label">
           <h3 className="sectionLabel" id="tools-label">
@@ -513,8 +519,9 @@ export function Details(props: Props) {
             Autonomy
           </h3>
           <p className="detailText small">
-            Runs with your Claude Code permissions and settings, exactly like a Claude Code session. When Claude Code would
-            ask you, the question shows up in this chat.
+            {bot.drive
+              ? 'Can only search and read its Drive folder. will-bot refuses everything else, so it never asks you for approval.'
+              : 'Runs with your Claude Code permissions and settings, exactly like a Claude Code session. When Claude Code would ask you, the question shows up in this chat.'}
           </p>
           {bot.builtin !== 'chief' && <RetireEmployee key={bot.id} bot={bot} onLeft={onLeft} />}
         </section>

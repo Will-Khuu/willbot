@@ -7,7 +7,7 @@ const { checkEntry } = await loadLib('catalogCheck.ts')
 
 // People already have employees with these ids. Retire one with "listed": false;
 // never delete or rename its folder.
-const PERMANENT = ['ams-marketing', 'ams-reporting', 'ams-work-requests', 'application-tracker', 'followup-drafter', 'interview-coach', 'job-scout', 'reviewer']
+const PERMANENT = ['ams-marketing', 'ams-reporting', 'ams-work-requests', 'application-tracker', 'ask-ams', 'followup-drafter', 'interview-coach', 'job-scout', 'reviewer']
 
 test('every employee ever published is still in the catalog', () => {
   const ids = entryIds()

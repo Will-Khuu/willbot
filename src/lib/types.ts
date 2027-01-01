@@ -38,6 +38,9 @@ export const StoredBotSchema = z.object({
   builtin: z.literal('chief').nullable(),
   // Who it reports to. Null means the Chief.
   managerId: z.string().nullable().default(null),
+  // Set at hire for an employee that may use only one Google Drive folder. It is
+  // kept here, not read from the marketplace, so the lock outlives its entry.
+  drive: z.object({ folder: z.string().nullable() }).nullable().default(null),
   createdAt: z.string(),
 })
 export type Bot = Required<z.infer<typeof StoredBotSchema>>

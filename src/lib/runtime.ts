@@ -1,3 +1,4 @@
+import type { DriveLock } from './driveLock'
 import type { ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -66,6 +67,8 @@ export type LiveSession = {
   // The user's Stop: interrupts the turn and drops messages queued behind it.
   // False when nothing was running.
   stop: () => Promise<boolean>
+  // Only for an employee that may use one Drive folder.
+  lock?: DriveLock
   // Set once the conversation has grown too long: writes the handoff for the next one.
   handOff?: (signal: AbortSignal) => Promise<string | null>
 }
