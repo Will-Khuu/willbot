@@ -173,7 +173,7 @@ test('a draft, a blocked report and a question are exactly three decisions', asy
   const byId = Object.fromEntries(data.decisions.map((d) => [d.id, d]))
   assert.equal(byId[draft.id].kind, 'draft')
   assert.equal(byId[report.id].kind, 'blocked')
-  assert.match(byId[report.id].detail, /not proven complete/)
+  assert.match(byId[report.id].detail, /may be missing records/)
   assert.deepEqual([byId[asked].title, byId[asked].kind, byId[asked].botId, byId[asked].chatId], ['Which site?', 'question', writerBot.id, 'chief'])
   const going = data.work.find((w) => w.runId === id)
   assert.deepEqual([going.status, going.line], ['running', 'Writing draft 1'])
@@ -276,11 +276,11 @@ test('unknown hours stay unknown', async () => {
 test('an export or draft that does not hold up gives no figures', async () => {
   const good = await finishedReport()
   const draft = artifactOf(good)
-  for (const label of ['partial', 'unchecked', 'wrong-count']) {
+  for (const label of ['partial', 'wrong-count']) {
     const held = await run(backlog({ status: STATUS[label] }))
     const got = reportPreview(held, draft)
     assert.equal(got.ok, false, label)
-    assert.match(got.problem, /not proven complete/)
+    assert.match(got.problem, /may be missing records/)
   }
   const file = path.join(tmp, 'other.md')
   const text = fs.readFileSync(draft.path, 'utf8').replace('| Overdue | 5 |', '| Overdue | 6 |')

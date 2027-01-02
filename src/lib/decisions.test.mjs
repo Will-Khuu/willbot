@@ -562,8 +562,8 @@ async function refused(id) {
   assert.deepEqual([decisions.map((d) => [d.id, d.kind]), deliverables], [[[id, 'blocked']], []])
 }
 
-test('a report from an unverified export can be approved by nobody', async () => {
-  for (const label of ['partial', 'unchecked', 'wrong-count']) {
+test('a report from an incomplete export can be approved by nobody', async () => {
+  for (const label of ['partial', 'wrong-count']) {
     const { id } = await run(backlog({ status: STATUS[label] }))
     await refused(id)
     await answer(id, 'cancel')

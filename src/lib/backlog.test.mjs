@@ -49,9 +49,19 @@ test('the verified export gives the expected totals and orders', () => {
   assert.equal(checkBacklog(backlog, report).pass, true)
 })
 
-for (const label of ['partial', 'wrong-count', 'unchecked']) {
-  test(`the ${label} export is held, though its CSV is the same`, () => held(exportPair({ status: STATUS[label] }), /not proven complete/))
+for (const label of ['partial', 'wrong-count']) {
+  test(`the ${label} export is held, though its CSV is the same`, () => held(exportPair({ status: STATUS[label] }), /may be missing records/))
 }
+
+test('an export without a count from JDE gives the same report, and says so', () => {
+  const report = (status) => writeBacklog(good(exportPair({ status })))
+  const [checked, unchecked] = [report(STATUS.verified), report(STATUS.unchecked)]
+  const source = (text) => text.split('\n').filter((l) => l.includes('Completeness')).join()
+  assert.match(source(checked), /matches the expected count, 16 records/)
+  assert.match(source(unchecked), /no sign of missing records, 16 records\. Not compared with a count from JDE/)
+  const rest = (text) => text.split('\n').filter((l) => !l.includes('Completeness'))
+  assert.deepEqual(rest(unchecked), rest(checked))
+})
 
 test("the real exporter's files are read the same way", (t) => {
   const python = ['python3', 'python', 'py'].find((p) => spawnSync(p, ['-c', 'import runpy']).status === 0)
@@ -62,8 +72,8 @@ test("the real exporter's files are read the same way", (t) => {
     const dir = path.join(root, label, 'jde_data')
     return fs.readdirSync(dir).filter((f) => f.startsWith('MOCK_')).map((name) => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8') }))
   }
-  assert.equal(good(files('verified')).open.length, 14)
-  for (const label of ['partial', 'wrong-count', 'unchecked']) held(files(label), /not proven complete/)
+  for (const label of ['verified', 'unchecked']) assert.equal(good(files(label)).open.length, 14)
+  for (const label of ['partial', 'wrong-count']) held(files(label), /may be missing records/)
   fs.rmSync(path.dirname(root), { recursive: true, force: true })
 })
 
@@ -81,7 +91,7 @@ test('a missing, mismatched or unclear guide is held', () => {
   held(line('# MOCK_WORK_ORDERS', '# OTHER'), /not for the pull/)
   held(line('| crew |', '| team |'), /columns in the guide and the CSV differ/)
   held(line('`MOCK_WORK_ORDERS_20261228_060000.csv`', '`../../secret.csv`'), /different CSV file/)
-  held(line(STATUS.verified, `${STATUS.verified}, mostly`), /not proven complete/)
+  held(line(STATUS.verified, `${STATUS.verified}, mostly`), /may be missing records/)
 })
 
 test('a pull, site or rules nobody confirmed are held', () => {
@@ -330,5 +340,5 @@ test('a draft that does not fit the export is refused, with every unknown code a
 test('the user sees what each rule does, also on an export whose count was not checked', () => {
   const trial = tryRules(M30, exportPair({ csv: JDE, status: STATUS.unchecked }))
   assert.ok(trial.ok, trial.reasons?.join(' '))
-  for (const line of ['MA = Approved (2)', 'MB = Waiting on parts (1)', 'Planning: no code', 'Left out: M31 (1)', 'That gives 4 orders: 3 open, 1 closed.', '1 overdue, 1 without a date', 'not proven complete', 'WO 1: Replace seal. Ready, priority 1, crew MECH.', 'Opened 2026-12-01, due 2026-12-21, no hours given.']) assert.ok(trial.text.includes(line), `${line}\n${trial.text}`)
+  for (const line of ['MA = Approved (2)', 'MB = Waiting on parts (1)', 'Planning: no code', 'Left out: M31 (1)', 'That gives 4 orders: 3 open, 1 closed.', '1 overdue, 1 without a date', 'WO 1: Replace seal. Ready, priority 1, crew MECH.', 'Opened 2026-12-01, due 2026-12-21, no hours given.']) assert.ok(trial.text.includes(line), `${line}\n${trial.text}`)
 })
