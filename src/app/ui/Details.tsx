@@ -36,6 +36,7 @@ type Props = {
   onSaveExtraFolders: (folders: string[]) => Promise<void>
   onSaveModel: (model: Model) => Promise<void>
   onSaveBrowser: (browser: boolean) => Promise<void>
+  onSaveHidden: (hidden: boolean) => Promise<void>
   onSaveRouter: (router: boolean) => Promise<void>
   team: readonly BotView[]
   onSaveManager: (managerId: string | null) => Promise<void>
@@ -433,6 +434,12 @@ export function Details(props: Props) {
               <label className="toggle">
                 <span>Browser (Playwright, headless)</span>
                 <input type="checkbox" role="switch" checked={bot.browser} onChange={(e) => void props.onSaveBrowser(e.target.checked)} />
+              </label>
+            )}
+            {bot.builtin !== 'chief' && (
+              <label className="toggle">
+                <span>Hide from the sidebar (keeps working)</span>
+                <input type="checkbox" role="switch" checked={bot.hidden} onChange={(e) => void props.onSaveHidden(e.target.checked)} />
               </label>
             )}
           </div>

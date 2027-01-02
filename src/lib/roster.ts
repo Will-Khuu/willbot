@@ -1,10 +1,15 @@
-import type { Bot, BotId } from './types'
+import type { Bot, BotId, BotView } from './types'
 
 type Row = Pick<Bot, 'id' | 'pinned'>
 
 // Pinned employees come first; each group keeps the order the user gave it.
 export function rosterOrder<T extends Row>(bots: readonly T[]): T[] {
   return [...bots.filter((b) => b.pinned), ...bots.filter((b) => !b.pinned)]
+}
+
+// A hidden employee is listed with the team only while it has something for the user.
+export function inSidebar(bot: Pick<BotView, 'hidden' | 'needs'>, unread: boolean): boolean {
+  return !bot.hidden || bot.needs > 0 || unread
 }
 
 // The team's order after dropping one employee just before or after another.

@@ -69,6 +69,7 @@ export const api = {
       browser?: boolean
       router?: boolean
       pinned?: boolean
+      hidden?: boolean
       managerId?: string | null
       driveLink?: string
     },

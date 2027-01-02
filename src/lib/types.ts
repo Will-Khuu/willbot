@@ -35,6 +35,8 @@ export const StoredBotSchema = z.object({
   retiredAt: z.string().nullable().default(null),
   // Kept at the top of the roster.
   pinned: z.boolean().default(false),
+  // Works as always, but is listed apart from the team in the sidebar. Dr Egg is unless the user shows him.
+  hidden: z.boolean().optional(),
   builtin: z.literal('chief').nullable(),
   // Who it reports to. Null means the Chief.
   managerId: z.string().nullable().default(null),

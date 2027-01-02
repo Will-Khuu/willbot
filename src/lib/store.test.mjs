@@ -49,6 +49,17 @@ test('an employee saved before pinning reads as unpinned, and a pin is kept', ()
   assert.deepEqual(store.listBots().filter((b) => b.pinned).map((b) => b.id), ['builder'])
 })
 
+test('Dr Egg starts hidden, also for a team saved before hiding, and a choice is kept', () => {
+  const hidden = () => store.listBots().filter((b) => b.hidden).map((b) => b.id)
+  assert.deepEqual(hidden(), ['egg'])
+  const saved = JSON.parse(fs.readFileSync(botsFile, 'utf8'))
+  fs.writeFileSync(botsFile, JSON.stringify(saved.map(({ hidden, ...bot }) => bot)))
+  assert.deepEqual(hidden(), ['egg'])
+  store.updateBot('egg', { hidden: false })
+  store.updateBot('builder', { hidden: true })
+  assert.deepEqual(hidden(), ['builder'])
+})
+
 test('a fact about the user lands in the handbook once', () => {
   store.appendAboutMe('Prefers  short replies.', 'chief')
   assert.deepEqual(store.readHandbook().aboutMe.map((e) => e.text), ['Prefers short replies.'])

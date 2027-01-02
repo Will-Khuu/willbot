@@ -46,7 +46,7 @@ One line installs will-bot, starts it every time you log in and keeps it up to d
 
 ### Start using it
 
-will-bot opens at http://127.0.0.1:3000 when it's ready. Bookmark that page. You start with four employees: Chief of Staff, Research Bot, Builder Bot and Dr Egg. Pick one and send it a message.
+will-bot opens at http://127.0.0.1:3000 when it's ready. Bookmark that page. You start with four employees: Chief of Staff, Research Bot, Builder Bot and Dr Egg, who works in the background under **Hidden**. Pick one and send it a message.
 
 Employees can run commands and change files on your computer. Read each approval card before you approve it.
 

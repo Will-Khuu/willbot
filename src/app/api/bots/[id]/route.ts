@@ -20,6 +20,7 @@ const PatchBot = z
     browser: z.boolean().optional(),
     router: z.boolean().optional(),
     pinned: z.boolean().optional(),
+    hidden: z.boolean().optional(),
     managerId: z.string().nullable().optional(),
     // The link of the one Drive folder a locked employee works from.
     driveLink: z.string().max(500).optional(),
@@ -41,6 +42,7 @@ export async function PATCH(req: Request, { params }: IdParams) {
     if ('problem' in link) return error(400, link.problem)
     drive = { folder: link.id }
   }
+  if (body.hidden && bot.builtin === 'chief') return error(400, "The Chief of Staff can't be hidden.")
   const problem = body.managerId === undefined ? null : managerProblem(listBots(), bot, body.managerId)
   if (problem) return error(400, problem)
   const updated = updateBot(bot.id, { ...body, drive })
@@ -54,9 +56,9 @@ export async function PATCH(req: Request, { params }: IdParams) {
   // Extra folders keep the session's project, so the conversation resumes.
   const reopen = [body.name, body.job, body.browser, body.extraFolders, body.managerId].some((v) => v !== undefined)
   if (reopen) markStale(bot.id)
-  // A pin only moves the roster row, so the Chief's session can stay open.
-  const pinOnly = Object.keys(body).every((k) => k === 'pinned')
-  if (bot.builtin !== 'chief' && !pinOnly) markChiefStale()
+  // These only move the roster row, so the Chief's session can stay open.
+  const rowOnly = Object.keys(body).every((k) => k === 'pinned' || k === 'hidden')
+  if (bot.builtin !== 'chief' && !rowOnly) markChiefStale()
   return Response.json(updated)
 }
 
