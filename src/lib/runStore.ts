@@ -239,9 +239,9 @@ export function waitingRuns(): TimedRun[] {
   return db().prepare(`${timed("'asked'")} WHERE status = 'waiting_human' ORDER BY created_at`).all().map(parseTimed)
 }
 
-// The user's own finished tasks, not the parts of them. Last finished first.
+// The user's own finished tasks, not the parts of them or those they cleared. Last finished first.
 export function finishedRuns(limit: number): TimedRun[] {
-  return db().prepare(`${timed("'finished'")} WHERE status = 'succeeded' AND json_extract(data, '$.parentRunId') IS NULL ORDER BY at DESC LIMIT ?`).all(limit).map(parseTimed)
+  return db().prepare(`${timed("'finished'")} WHERE status = 'succeeded' AND json_extract(data, '$.parentRunId') IS NULL AND json_extract(data, '$.clearedAt') IS NULL ORDER BY at DESC LIMIT ?`).all(limit).map(parseTimed)
 }
 
 export function failedRuns(since: string, limit: number): TimedRun[] {
@@ -267,7 +267,7 @@ export function runsOf(botId: BotId, limit = 30): Run[] {
     .all(botId, limit).map(parseRun)
 }
 
-export type RunPatch = Partial<Pick<Run, 'status' | 'reason' | 'deliveredPath' | 'reported' | 'ask' | 'itemId'>>
+export type RunPatch = Partial<Pick<Run, 'status' | 'reason' | 'deliveredPath' | 'reported' | 'ask' | 'itemId' | 'clearedAt'>>
 
 function patchRun(id: string, patch: RunPatch): Run {
   const run = savedRun(id)

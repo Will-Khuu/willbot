@@ -76,6 +76,8 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     from: z.string().optional(),
     // How many messages in a row nobody but employees sent. Absent after the user's.
     hops: z.number().int().optional(),
+    // The employee whose chat the work started in, when that is another one.
+    origin: z.string().optional(),
     phone: z.literal(true).optional(),
     at: z.string(),
   }),

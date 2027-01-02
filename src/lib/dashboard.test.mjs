@@ -117,9 +117,9 @@ function copy(from, over = {}, event = { type: 'asked' }) {
   return runStore.getRun(id)
 }
 
-function ask(kind, botId, ownerId, card) {
-  const { id } = awaitDecision({ kind, botId, ownerId, ...(kind === 'question' ? { questions: card.questions } : {}) }, new AbortController().signal)
-  if (card) store.upsertChatItem(ownerId, { kind, id, botId, state: 'pending', at: new Date().toISOString(), ...(kind === 'question' ? { answers: null } : { body: 'SECRET INPUT' }), ...card })
+function ask(kind, botId, chatId, card) {
+  const { id } = awaitDecision({ kind, botId, ownerId: botId, chatId, ...(kind === 'question' ? { questions: card.questions } : {}) }, new AbortController().signal)
+  if (card) store.upsertChatItem(chatId, { kind, id, botId, state: 'pending', at: new Date().toISOString(), ...(kind === 'question' ? { answers: null } : { body: 'SECRET INPUT' }), ...card })
   return id
 }
 const question = (text) => ({ question: text, header: 'Pick', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false })

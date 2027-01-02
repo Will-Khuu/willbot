@@ -127,6 +127,7 @@ export const api = {
   // ask is the question that was on screen, so a decision never lands on a newer draft.
   decideRun: (id: string, ask: string, decision: HumanDecision, note: string) =>
     call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { ask, decision, note } }),
+  clearRun: (id: string) => call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { clear: true } }),
   stopRun: (id: string) => call<{ ok: true }>(`/api/runs/${id}`, { method: 'POST', json: { stop: true } }),
   saveTaskTest: (botId: string, runId: string) => call<EvalFile>(`/api/evals/${botId}`, { method: 'POST', json: { runId } }),
   improvements: (botId: string) => call<ImprovementsState>(`/api/improvements?botId=${encodeURIComponent(botId)}`),

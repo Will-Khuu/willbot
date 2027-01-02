@@ -203,7 +203,7 @@ export async function startTask(task: NewTask): Promise<Run> {
   const run: Run = {
     id, taskId: parent?.taskId ?? id, parentRunId: parent?.id ?? null, parentStepId: task.parentStepId ?? null, requesterId: task.requesterId, employeeId: bot.id, reviewerId: reviewer?.id ?? null,
     status: 'queued', reason: null, brief, workflow, maxAttempts: task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS, budgetUsd: task.budgetUsd ?? DEFAULT_BUDGET_USD,
-    deliveredPath: null, reported: null, ask: null, itemId: null, createdAt: at, updatedAt: at,
+    deliveredPath: null, reported: null, ask: null, itemId: null, clearedAt: null, createdAt: at, updatedAt: at,
   }
   insertRun(run)
   if (task.routed !== undefined) addEvent(id, { type: 'routed', data: { to: bot.id, reason: task.routed } })

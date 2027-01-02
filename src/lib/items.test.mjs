@@ -180,7 +180,7 @@ test('blocked follow-ups wait without changing bookkeeping', async () => {
   assert.equal(store.readItems()[0].checkBackAt, waiting.checkBackAt)
   store.updateBot('builder', { paused: false })
   const controller = new AbortController()
-  const decision = runtime.awaitDecision({ kind: 'approval', botId: 'builder', ownerId: 'builder' }, controller.signal)
+  const decision = runtime.awaitDecision({ kind: 'approval', botId: 'builder', ownerId: 'builder', chatId: 'builder' }, controller.signal)
   await scheduler.tick(now)
   assert.equal(delivered.length, 0)
   controller.abort()

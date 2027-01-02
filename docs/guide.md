@@ -324,7 +324,7 @@ Click **Dashboard** at the top of the sidebar to see everything in one place:
 
 - **Needs you:** drafts to approve, questions to answer, approvals, and reports that are blocked. The number beside Dashboard counts these and nothing else.
 - **Waiting on others:** what someone outside the team owes you. **Draft reminder** puts a message in the employee's chat for you to check. It isn't sent until you send it.
-- **Ready to use:** the latest 20 finished files. A backlog report shows its totals only while its export still passes the check.
+- **Ready to use:** the latest 20 finished files. **X** takes one off this list; its file and its task stay. A backlog report shows its totals only while its export still passes the check.
 - **Team activity:** what employees are working on, and the next routines.
 
 A decision opens beside the page, with the draft, its checks and what happens if you approve. If the task changed after you opened it, your decision isn't applied and you see the new version first. If the page says it couldn't refresh, what you see may be out of date.
@@ -332,7 +332,7 @@ A decision opens beside the page, with the draft, its checks and what happens if
 ## Needs you
 
 The roster starts with **Needs you** when there are open decisions or tracked items. Approval and question
-cards come first; select one to open the employee's chat. Items waiting on you follow, with overdue items
+cards come first; select one to open the chat it is in. Items waiting on you follow, with overdue items
 first, then due dates, then newest. The first eight show initially; **+ n more** expands the list.
 **Done** completes an item and **Dismiss** drops it. **Waiting on others** starts collapsed.
 
@@ -384,6 +384,8 @@ An employee's steps are folded into one line in the chat, for example "3 steps".
 - **Approvals.** When Claude Code would ask you before a tool call, the chat shows a card worded like Claude Code's own prompt, with the tool input underneath. Approve runs it once. Deny tells the employee you said no.
 - **Questions.** When an employee uses AskUserQuestion, the chat shows each question with its options: buttons, or checkboxes for multi-select, plus an Other field. Send answers returns them to the session. Multi-select answers are joined with commas.
 - **Plans.** When an employee leaves plan mode, the card shows the plan. Approve lets it start. Keep planning sends it back to plan more.
+
+A card shows in the chat where you gave the work. If you asked the Chief of Staff and it passed the work on, the employee's approvals and questions come up in the Chief's chat, under that employee's name, and your answer goes straight to the employee. It also sends its result back to the employee who passed the work on. The employee's own chat only notes what was asked and answered. Write to the employee directly and its cards are in its own chat again.
 
 Employees also use question cards whenever they grill or interview you, with the recommended answer first.
 

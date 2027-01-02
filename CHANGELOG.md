@@ -2,6 +2,11 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.17.0
+
+- When the **Chief of Staff** passes your request on, the employee's questions and approvals now show in the Chief's chat. Answer them there, and the employee carries on. Results come back to the Chief's chat too.
+- **Ready to use** on the dashboard has an X on each item, to take it off the list. The file stays where it is.
+
 ## 0.16.0
 
 - **Dr Egg** now works in the background. He keeps checking the team every week, and shows up in the sidebar only when he has something to tell you. Find him any time under **Hidden** at the end of the list.

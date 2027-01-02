@@ -9,13 +9,13 @@ import { Icon } from './icons'
 
 const ListedItemsSchema = z.array(ItemSchema.extend({ employee: z.string() }))
 const CardsSchema = z.array(z.object({
-  id: z.string(), botId: z.string(), ownerId: z.string(), action: z.string(),
+  id: z.string(), botId: z.string(), chatId: z.string(), action: z.string(),
 }))
 
 const TasksSchema = z.array(z.object({ runId: z.string(), botId: z.string(), title: z.string(), employee: z.string() }))
 
 type ListedItem = Item & { employee: string }
-type Card = { id: string; botId: string; ownerId: string; action: string }
+type Card = { id: string; botId: string; chatId: string; action: string }
 type Task = z.infer<typeof TasksSchema>[number]
 type Props = { bots: BotView[]; now: number; onSelect: (id: string) => void; onChanged: () => void }
 
@@ -110,7 +110,7 @@ export function NeedsYou({ bots, now, onSelect, onChanged }: Props) {
       {error && <p className="formError" role="alert">{error}</p>}
       <ul>
         {cards.map((card) => <li key={card.id}>
-          <button className="needsCard" onClick={() => onSelect(card.ownerId)}>
+          <button className="needsCard" onClick={() => onSelect(card.chatId)}>
             {bots.find((bot) => bot.id === card.botId)?.name ?? card.botId} · {card.action}
           </button>
         </li>)}

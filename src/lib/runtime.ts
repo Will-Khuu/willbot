@@ -77,8 +77,9 @@ export type ApprovalOutcome = 'allowed' | 'denied' | 'expired'
 export type QuestionOutcome = { answers: Answers } | 'expired'
 
 // One registry for everything a session waits on the user for.
-// botId is the employee asking; ownerId is the session it runs in.
-type PendingDecision = { botId: BotId; ownerId: BotId } & (
+// botId is the employee asking; ownerId is the session it runs in; chatId is the
+// employee in whose chat the card is.
+type PendingDecision = { botId: BotId; ownerId: BotId; chatId: BotId } & (
   | { kind: 'approval'; resolve: (o: ApprovalOutcome) => void }
   | { kind: 'question'; questions: Question[]; resolve: (o: QuestionOutcome) => void }
 )
@@ -108,6 +109,8 @@ type Runtime = {
   sendTail: Map<BotId, Promise<void>>
   // Teammate messages since the employee's last message from the user or a routine.
   hops: Map<BotId, number>
+  // Whose chat each employee's current work started in.
+  origins: Map<BotId, BotId>
   // Employees working on a step of a tracked task, and who asked for it.
   tasks: Map<BotId, BotId | null>
   keepAwake?: { child: ChildProcess | null; lastSpawnAt: number | null; errorLogged: boolean }
@@ -152,6 +155,7 @@ export const rt: Runtime = (g.__willbotSessions ??= {
   handoffs: new Map(),
   sendTail: new Map(),
   hops: new Map(),
+  origins: new Map(),
   tasks: new Map(),
 })
 // A runtime kept across an HMR from before these fields existed.
@@ -159,6 +163,7 @@ rt.sending ??= new Map()
 rt.handoffs ??= new Map()
 rt.sendTail ??= new Map()
 rt.hops ??= new Map()
+rt.origins ??= new Map()
 rt.tasks ??= new Map()
 rt.keepAwake ??= { child: null, lastSpawnAt: null, errorLogged: false }
 
@@ -252,8 +257,8 @@ export function expireDecisions(ownerId: BotId): void {
   for (const d of [...rt.decisions.values()]) if (d.ownerId === ownerId) d.resolve('expired')
 }
 
-export function pendingDecisions(): { id: string; kind: DecisionKind; botId: BotId; ownerId: BotId }[] {
-  return [...rt.decisions].map(([id, d]) => ({ id, kind: d.kind, botId: d.botId, ownerId: d.ownerId }))
+export function pendingDecisions(): { id: string; kind: DecisionKind; botId: BotId; ownerId: BotId; chatId: BotId }[] {
+  return [...rt.decisions].map(([id, d]) => ({ id, kind: d.kind, botId: d.botId, ownerId: d.ownerId, chatId: d.chatId }))
 }
 
 // The employee is mid-turn in its own chat, or has messages about to start one.
@@ -326,4 +331,11 @@ export function noteLimitError(text: string): void {
 export function hopsOf(id: BotId): number {
   const last = () => readChat(id).items.findLast((i) => i.kind === 'user')
   return rt.hops.get(id) ?? last()?.hops ?? 0
+}
+
+// Whose chat the employee's current work started in, through every teammate in
+// between: its own, unless a teammate passed the work on. The chat keeps it too.
+export function originOf(id: BotId): BotId {
+  const last = () => readChat(id).items.findLast((i) => i.kind === 'user')
+  return rt.origins.get(id) ?? last()?.origin ?? id
 }

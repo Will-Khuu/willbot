@@ -164,7 +164,7 @@ function WaitingRow({ commitment: c, bots, now, onAssign, onOpenChat, onRefresh,
   )
 }
 
-export function Ready({ deliverables, bots, now, onOpen }: Common & { deliverables: Deliverable[]; onOpen: OpenDrawer }) {
+export function Ready({ deliverables, bots, now, onOpen, onRefresh }: Common & { deliverables: Deliverable[]; onOpen: OpenDrawer; onRefresh: () => Promise<void> }) {
   const [all, setAll] = useState(false)
   const toggle = deliverables.length > FIRST_DELIVERABLES && (
     <button type="button" className="linkButton dashLink dashViewAll" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'View all'}</button>
@@ -175,7 +175,7 @@ export function Ready({ deliverables, bots, now, onOpen }: Common & { deliverabl
         {deliverables.length === 0 ? <p className="mutedText dashNone">Finished work shows up here.</p> : (
           <ul>
             {(all ? deliverables : deliverables.slice(0, FIRST_DELIVERABLES)).map((d) => (
-              <ReadyRow key={d.runId} deliverable={d} bots={bots} now={now} onOpen={onOpen} />
+              <ReadyRow key={d.runId} deliverable={d} bots={bots} now={now} onOpen={onOpen} onRefresh={onRefresh} />
             ))}
           </ul>
         )}
@@ -184,7 +184,20 @@ export function Ready({ deliverables, bots, now, onOpen }: Common & { deliverabl
   )
 }
 
-function ReadyRow({ deliverable: d, bots, now, onOpen }: Common & { deliverable: Deliverable; onOpen: OpenDrawer }) {
+function ReadyRow({ deliverable: d, bots, now, onOpen, onRefresh }: Common & { deliverable: Deliverable; onOpen: OpenDrawer; onRefresh: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const remove = async () => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await api.clearRun(d.runId)
+      await onRefresh()
+    } catch (e) {
+      setFailed((e as Error).message)
+    }
+    setBusy(false)
+  }
   const open = (e: OpenEvent) => onOpen({ kind: 'task', runId: d.runId, title: d.title }, e.currentTarget)
   const { report } = d
   return (
@@ -197,6 +210,7 @@ function ReadyRow({ deliverable: d, bots, now, onOpen }: Common & { deliverable:
           <p className="dashMeta">{d.file}</p>
           {d.exceptions && <p className="dashMeta dashLate">Accepted with open points</p>}
           {report && !report.ok && <p className="formError">This report can’t be used. {report.problem}</p>}
+          {failed && <p className="formError" role="alert">{failed}</p>}
         </div>
         <div className="dashReadyActions">
           {report?.ok && (
@@ -206,6 +220,9 @@ function ReadyRow({ deliverable: d, bots, now, onOpen }: Common & { deliverable:
           )}
           <button type="button" className="linkButton dashLink" aria-label={`${report ? 'View task' : 'Open'}: ${d.title}`} onClick={open}>
             {report ? 'View task' : 'Open'}
+          </button>
+          <button type="button" className="iconButton" disabled={busy} title="Remove from this list. The file stays." aria-label={`Remove from Ready to use: ${d.title}`} onClick={() => void remove()}>
+            <Icon name="close" size={16} />
           </button>
         </div>
       </div>
