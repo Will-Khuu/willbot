@@ -2,6 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.18.0
+
+- **Research Bot** now has its own research playbooks. For a bigger question it shows you a plan first, sends out up to three researchers at once, and has a separate checker go through the sources before you get the brief. Quick questions still get a quick answer. Start a new chat with it to use them.
+
 ## 0.17.0
 
 - When the **Chief of Staff** passes your request on, the employee's questions and approvals now show in the Chief's chat. Answer them there, and the employee carries on. Results come back to the Chief's chat too.

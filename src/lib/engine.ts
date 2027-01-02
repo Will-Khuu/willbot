@@ -167,7 +167,7 @@ export async function startTask(task: NewTask): Promise<Run> {
   // An employee may give itself a report that will-bot calculates, because only a task has those checks.
   const refused = refuseDelegation(parent ? chainOf(parent) : task.requesterId ? [task.requesterId] : [], bot.id, task.part || (!parent && task.report !== undefined))
   if (refused) throw new TaskError(refused)
-  if (worksInChat(bot) && !task.report) throw new TaskError(`${bot.name} works in its own chat, because a task has no commands or login window. Send it the user's request with message_teammate, in their words. It asks for whatever it needs.`)
+  if (worksInChat(bot) && !task.report) throw new TaskError(`${bot.name} works in its own chat, because a task can't use the web, commands or a login window. Send it the user's request with message_teammate, in their words. It asks for whatever it needs.`)
   const problem = deliverableProblem(task.deliverable)
   if (problem) throw new TaskError(problem)
   const reviewer = task.review === false ? null : reviewerFor(bot.id)

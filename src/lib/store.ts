@@ -199,6 +199,11 @@ export function updateBot(id: BotId, patch: BotPatch): Bot | null {
   return changeBot(id, patch)
 }
 
+// The marketplace entry whose playbooks the employee works from.
+export function setTemplate(id: BotId, template: string): Bot | null {
+  return changeBot(id, { template })
+}
+
 // null puts it back on the team.
 export function setRetired(id: BotId, at: string | null): Bot | null {
   return changeBot(id, { retiredAt: at })
