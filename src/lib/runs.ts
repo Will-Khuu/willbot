@@ -202,6 +202,8 @@ export const RunSchema = z.object({
   ask: RunAskSchema.nullable().default(null),
   // A tracked item from before the task itself said what it waits for, until that item is closed.
   itemId: z.string().nullable(),
+  // When the user took the finished task off the dashboard. The task and its file stay.
+  clearedAt: z.string().nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
 })

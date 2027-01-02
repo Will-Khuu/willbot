@@ -240,6 +240,20 @@ test('an answer to an older question, or to none, changes nothing', async () => 
   assert.deepEqual(decisionsOf(id).map((s) => s.result.decision), ['revise', 'accept'])
 })
 
+test('a finished task can be taken off the dashboard, and only from there', async () => {
+  const { id } = await waitingDraft()
+  assert.equal((await post(id, { clear: true })).status, 409)
+  await answer(id, 'accept')
+  const { deliveredPath } = await ended(id)
+  const listed = async () => (await (await dashboardRoute.GET()).json()).deliverables.some((d) => d.runId === id)
+  assert.equal(await listed(), true)
+  assert.equal((await post(id, { clear: true })).status, 200)
+  assert.equal(await listed(), false)
+  assert.equal(runStore.getRun(id).status, 'succeeded')
+  assert.ok(fs.existsSync(deliveredPath))
+  assert.equal((await post('gone', { clear: true })).status, 409)
+})
+
 test('sending a decision twice records it once', async () => {
   for (const decision of ['accept', 'revise', 'cancel']) {
     const { id, ask } = await waitingDraft()

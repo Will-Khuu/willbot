@@ -30,7 +30,7 @@ const hooks = registerHooks({
 })
 process.chdir(tmp)
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude')
-const { AsyncQueue, decideApproval, pendingDecisions, rt } = await import('./runtime.ts')
+const { answerQuestion, AsyncQueue, decideApproval, pendingDecisions, rt } = await import('./runtime.ts')
 const store = await import('./store.ts')
 const agent = await import('./agent.ts')
 const { botViews } = await import('./views.ts')
@@ -193,4 +193,53 @@ test("the user's reply or approval reminds the employee to close what it settles
   store.updateItem(item.id, { status: 'done' }, BOT)
   await say('thanks')
   assert.equal(sessions[0].prompts[1], 'thanks')
+})
+
+const QUESTIONS = [{ question: 'Which folder?', header: 'Folder', multiSelect: false, options: [{ label: 'New', description: '' }, { label: 'Mine', description: '' }] }]
+const cardsIn = (id) => store.readChat(id).items.filter((i) => i.kind === 'question' || i.kind === 'approval')
+const needsOf = (id) => botViews().find((b) => b.id === id).needs
+const sessionWith = (text) => sessions.find((s) => s.prompts.some((p) => p.includes(text)))
+const settled = (id) => () => !rt.sending.has(id) && rt.sessions.get(id)?.state.phase === 'idle'
+
+test('a card shows in the chat where the user gave the work, through every teammate in between', async (t) => {
+  t.after(() => Promise.all(['chief', 'builder'].map((id) => agent.closeSession(id))))
+  for (const id of ['chief', 'builder']) store.updateBot(id, { router: false })
+  agent.sendUserMessage(store.getBot('chief'), 'Plan the launch', [], null)
+  await until('the chief', () => sessionWith('Plan the launch'))
+  agent.sendMessage(store.getBot('builder'), 'Write the page', [], null, { from: 'chief' })
+  await until('the builder', () => sessionWith('Write the page'))
+  agent.sendMessage(store.getBot(BOT), 'Find the facts', [], null, { from: 'builder' })
+  await until('the researcher', () => sessionWith('Find the facts'))
+  // The builder's answer to the Chief must not move the Chief's own cards to the builder.
+  agent.sendMessage(store.getBot('chief'), 'The page is ready', [], null, { from: 'builder' })
+  await until('the answer', () => sessionWith('The page is ready'))
+  // As after a restart, when only the chats remember it.
+  rt.origins.clear()
+
+  const input = { questions: QUESTIONS }
+  const call = sessionWith('Find the facts').options.canUseTool('AskUserQuestion', input, { signal, toolUseID: 'q1' })
+  assert.deepEqual([cardsIn('chief').length, cardsIn('builder').length, cardsIn(BOT).length], [1, 0, 0])
+  assert.equal(cardsIn('chief')[0].botId, BOT)
+  assert.deepEqual([needsOf('chief'), needsOf(BOT)], [1, 0])
+  assert.match(store.readChat(BOT).items.at(-1).label, /Which folder\? \(in Chief of Staff's chat\)/)
+  await until('the chief to be idle', settled('chief'))
+  assert.match(agent.switchChat('chief', null).error, /Research Bot waits for your answer/)
+
+  answerQuestion(pendingDecisions()[0].id, { 'Which folder?': 'New' })
+  assert.deepEqual((await call).updatedInput.answers, { 'Which folder?': 'New' })
+  assert.equal(cardsIn('chief')[0].state, 'answered')
+  assert.match(store.readChat(BOT).items.at(-1).label, /You answered: New/)
+  assert.equal(needsOf('chief'), 0)
+
+  const own = sessionWith('Plan the launch').options.canUseTool('Bash', { command: 'ls' }, { signal, toolUseID: 't1' })
+  assert.equal(cardsIn('chief').length, 2)
+  decideApproval(pendingDecisions()[0].id, true)
+  await own
+
+  // Once the user writes to the employee directly, its cards are in its own chat again.
+  await say('Look at this too')
+  const direct = sessionWith('Look at this too').options.canUseTool('Bash', { command: 'ls' }, { signal, toolUseID: 't2' })
+  assert.equal(cardsIn(BOT).length, 1)
+  decideApproval(pendingDecisions()[0].id, false)
+  await direct
 })

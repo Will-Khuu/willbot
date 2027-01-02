@@ -22,8 +22,8 @@ export function botViews(): BotView[] {
   const bots = [...team, ...listRetired()]
   const routines = readRoutines()
   const waiting = [
-    // A card shows in the chat of the session it runs in, not the asking employee's.
-    ...pendingDecisions().map((d) => d.ownerId),
+    // Counted where the card is, which may not be the asking employee's chat.
+    ...pendingDecisions().map((d) => d.chatId),
     ...needy(),
   ]
   const names = new Map(bots.map((b) => [b.id, b.name]))

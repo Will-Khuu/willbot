@@ -27,6 +27,12 @@ test('the prompt names the sender and keeps the text intact', () => {
   assert.ok(p.endsWith('\n\nline 1\nline 2'))
 })
 
+test('work from another chat is asked about and reported there', () => {
+  const p = teammatePrompt('Builder', 'builder', 'hi', 'Chief of Staff')
+  assert.match(p, /gave this work in "Chief of Staff"'s chat.*AskUserQuestion.*message_teammate/)
+  assert.doesNotMatch(teammatePrompt('Builder', 'builder', 'hi'), /AskUserQuestion/)
+})
+
 test('employees with their own plugin are messaged, the rest are delegated to', () => {
   const team = [{ id: 'research', template: null }, { id: 'scout', template: 'job-scout' }]
   const { delegates, messaged } = splitTeam(team, (b) => b.template !== null)

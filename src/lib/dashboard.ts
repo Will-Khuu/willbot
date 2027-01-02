@@ -95,7 +95,7 @@ export type DashboardData = {
 }
 
 // A live request, with its card from the chat it is in. Null when that can't be read.
-export type LiveRequest = { id: string; kind: 'approval' | 'question'; botId: BotId; ownerId: BotId; card: ApprovalItem | QuestionItem | null }
+export type LiveRequest = { id: string; kind: 'approval' | 'question'; botId: BotId; chatId: BotId; card: ApprovalItem | QuestionItem | null }
 
 // contact: whom the user talks to about it. at: when it asked, finished or
 // failed, and its creation while it is still going. report: null when it is no report.
@@ -143,10 +143,10 @@ const byDate = (a: string | null, b: string | null) => compare(a ?? '9999-99-99'
 // The earliest date is also the most overdue one.
 const byUrgency = (a: Decision, b: Decision) => byDate(a.due, b.due) || compare(a.since, b.since)
 
-function requestRow({ id, kind, botId, ownerId, card }: LiveRequest, now: Date): Decision {
+function requestRow({ id, kind, botId, chatId, card }: LiveRequest, now: Date): Decision {
   const more = card?.kind === 'question' ? card.questions.length - 1 : 0
   return {
-    key: `card:${id}`, id, botId, chatId: ownerId, due: null, link: null,
+    key: `card:${id}`, id, botId, chatId, due: null, link: null,
     kind: card?.kind === 'approval' && card.plan ? 'plan' : kind,
     title: (card?.kind === 'approval' ? card.action : card?.questions[0]?.question) ?? (kind === 'approval' ? 'Asks for your permission' : 'Asks you a question'),
     detail: card?.kind === 'approval' ? card.detail : more > 0 ? `And ${more} more ${more === 1 ? 'question' : 'questions'}` : null,

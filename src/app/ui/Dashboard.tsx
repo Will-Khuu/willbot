@@ -77,7 +77,7 @@ export function Dashboard({ data, error, bots, now, onRefresh, onOpenChat, onAss
       </div>
     ) : <Needs data={data} stale={error !== null} headingRef={needsHeading} bots={bots} now={at} onOpen={open} onAssign={onAssign} />
     const waiting = !untouched && <Waiting commitments={data.commitments} bots={bots} now={at} onAssign={onAssign} onOpenChat={onOpenChat} onRefresh={onRefresh} />
-    const ready = !untouched && <Ready deliverables={data.deliverables} bots={bots} now={at} onOpen={open} />
+    const ready = !untouched && <Ready deliverables={data.deliverables} bots={bots} now={at} onOpen={open} onRefresh={onRefresh} />
     return wide
       ? <><div>{needs}{ready}{recent}</div><div>{waiting}{activity}</div></>
       : <>{needs}{waiting}{ready}{activity}{recent}</>

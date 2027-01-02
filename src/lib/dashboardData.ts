@@ -38,10 +38,10 @@ function recordOf(run: Run, at: string): RunRecord {
 function withCard(request: Omit<LiveRequest, 'card'>): LiveRequest {
   let card: ChatItem | undefined
   try {
-    card = readChat(request.ownerId).items.find((i) => i.id === request.id)
+    card = readChat(request.chatId).items.find((i) => i.id === request.id)
   } catch (e) {
     // The request is still live, so it is shown without its words.
-    console.error(`will-bot: could not read the chat of ${request.ownerId}`, e)
+    console.error(`will-bot: could not read the chat of ${request.chatId}`, e)
   }
   return { ...request, card: card?.kind === 'approval' || card?.kind === 'question' ? card : null }
 }

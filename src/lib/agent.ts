@@ -47,6 +47,7 @@ import { ROUTINE_ACTIVITY, routineTools, type CardConfirm } from './routineTools
 import { aliasOf, decideRoute, isNewTask, loadRoleTables, MODEL_LABELS, resolveModel, resolvePlaybook, type Alias, type Route } from './router'
 import {
   hopsOf,
+  originOf,
   AsyncQueue,
   awaitDecision,
   busyInOwnChat,
@@ -408,6 +409,12 @@ function quietly(copy: () => void): void {
 
 const NO_CONVERSATION = /No conversation found with session ID/i
 
+// Whose chat the user follows the employee's current work in.
+function placeOf(id: BotId): BotId {
+  const origin = getBot(originOf(id))
+  return origin && !isRetired(origin) ? origin.id : id
+}
+
 // How a session starts. resume carries on the chat's conversation. new starts
 // one that becomes the chat's conversation, after Claude Code could not resume.
 // routine starts a throwaway one for a single routine run: the long chat is
@@ -549,22 +556,45 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     return {}
   }
 
+  // A card belongs in the chat the user gave the work in, also when teammates
+  // passed it on. The employee's own chat then only says what was asked.
+  function cardPlace() {
+    const chatId = placeOf(bot.id)
+    const line = { kind: 'activity' as const, id: newId(), botId: bot.id, notice: true as const, at: now() }
+    const tell = (text: string, update: boolean) => {
+      if (chatId !== bot.id) save(bot.id, { ...line, label: `${text} (in ${nameOf(chatId)}'s chat)` }, update)
+    }
+    return {
+      chatId,
+      put: (item: ApprovalItem | QuestionItem, text: string) => {
+        save(chatId, item)
+        tell(text, false)
+      },
+      close: (item: ApprovalItem | QuestionItem, text: string) => {
+        // Deleted for good while the card waited.
+        if (getBot(chatId)) save(chatId, item, true)
+        tell(text, true)
+      },
+    }
+  }
+
   async function approve(
     actor: BotId,
     card: Pick<ApprovalItem, 'action' | 'detail' | 'body' | 'plan' | 'review'>,
     input: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<PermissionResult> {
-    const { id, outcome } = awaitDecision<'approval'>({ kind: 'approval', botId: actor, ownerId: bot.id }, signal)
+    const place = cardPlace()
+    const { id, outcome } = awaitDecision<'approval'>({ kind: 'approval', botId: actor, ownerId: bot.id, chatId: place.chatId }, signal)
     const body = card.body === null ? null : truncate(card.body, CARD_MAX)
     const item: ApprovalItem = { kind: 'approval', id, botId: actor, ...card, body, state: 'pending', at: now() }
-    save(bot.id, item)
+    place.put(item, `Needs your approval: ${card.action}`)
     void notify(nameOf(actor), `Needs your approval: ${card.action}`)
     // A phone message can leave out or cut the body, so what has to be read is decided in will-bot.
     if (!card.review) void sendApprovalCard(id, nameOf(actor), card).catch(() => {})
     const state = await outcome
     void closeCard(id, state === 'allowed' ? 'Approved' : state === 'denied' ? 'Denied' : 'Expired').catch(() => {})
-    save(bot.id, { ...item, state }, true)
+    place.close({ ...item, state }, { allowed: 'You approved', denied: 'You said no to', expired: 'No answer in time' }[state] + `: ${card.action}`)
     if (state === 'allowed') return { behavior: 'allow', updatedInput: input }
     if (state === 'expired') return { behavior: 'deny', message: 'The user did not answer in time.' }
     return {
@@ -579,18 +609,20 @@ function open(bot: Bot, model: Alias | null, start: Start = 'resume'): LiveSessi
     input: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<PermissionResult> {
-    const { id, outcome } = awaitDecision<'question'>({ kind: 'question', botId: actor, ownerId: bot.id, questions }, signal)
+    const place = cardPlace()
+    const { id, outcome } = awaitDecision<'question'>({ kind: 'question', botId: actor, ownerId: bot.id, chatId: place.chatId, questions }, signal)
     const item: QuestionItem = { kind: 'question', id, botId: actor, questions, answers: null, state: 'pending', at: now() }
-    save(bot.id, item)
+    const asked = questions.map((q) => q.question).join(' ')
+    place.put(item, `Asked you: ${asked}`)
     void notify(nameOf(actor), questions[0]?.question ?? 'Has a question for you')
     void sendQuestionCard(id, nameOf(actor), questions).catch(() => {})
     const result = await outcome
     void closeCard(id, result === 'expired' ? 'Expired' : 'Answered').catch(() => {})
     if (result === 'expired') {
-      save(bot.id, { ...item, state: 'expired' }, true)
+      place.close({ ...item, state: 'expired' }, `No answer in time: ${asked}`)
       return { behavior: 'deny', message: 'The user did not answer in time.' }
     }
-    save(bot.id, { ...item, answers: result.answers, state: 'answered' }, true)
+    place.close({ ...item, answers: result.answers, state: 'answered' }, `You answered: ${Object.values(result.answers).join(' · ')}`)
     return { behavior: 'allow', updatedInput: { ...input, answers: result.answers } }
   }
 
@@ -1152,7 +1184,7 @@ async function deliver(
   const macNote = '[The user is at the computer now. Reply in this chat, not by phone, unless they ask.]'
   const message = phone ? `${phoneNote}\n\n${text}`
     : task ? taskPrompt(task, text)
-    : from ? teammatePrompt(getBot(from)?.name ?? from, from, text)
+    : from ? teammatePrompt(getBot(from)?.name ?? from, from, text, placeOf(botId) === botId ? null : getBot(placeOf(botId))!.name)
     : backAtMac ? `${macNote}\n\n${text}`
     : routineSession && !bot.drive ? `${FRESH_NOTE}\n\n${text}` : text
   // A slash command would take the note as its argument.
@@ -1206,12 +1238,15 @@ export function sendMessage(
   // A task's outcome is one more turn nobody asked for in the assigner's own chain.
   const hops = nextHops(opts.task ? hopsOf(bot.id) : from ? hopsOf(from) : null)
   if (hops !== null) rt.hops.set(bot.id, hops)
+  const origin = opts.task ? originOf(bot.id) : from ? originOf(from) : bot.id
+  rt.origins.set(bot.id, origin)
   save(bot.id, {
     kind: 'user',
     id: newId(),
     text,
     ...(attachments.length ? { attachments: [...attachments] } : {}),
     ...(from ? { from, hops: hopsOf(bot.id) } : {}),
+    ...(origin !== bot.id ? { origin } : {}),
     ...(opts.phone ? { phone: true as const } : {}),
     at: now(),
   })
@@ -1257,6 +1292,8 @@ export async function closeSession(botId: BotId): Promise<void> {
 // while it has no work: a session writes to whichever chat is current.
 export function switchChat(botId: BotId, chatId: string | null): { ok: true } | { ok: false; status: number; error: string } {
   const live = rt.sessions.get(botId)
+  const asker = pendingDecisions().find((d) => d.chatId === botId && d.ownerId !== botId)
+  if (asker) return { ok: false, status: 409, error: `${getBot(asker.botId)?.name ?? asker.botId} waits for your answer in this chat. Answer it first, or stop ${getBot(asker.botId)?.name ?? 'it'}.` }
   const waiting = pendingDecisions().some((d) => d.botId === botId || d.ownerId === botId)
   if ((live && !isQuiet(live.state)) || rt.sending.has(botId) || waiting || delegatedBy(botId)) {
     return { ok: false, status: 409, error: `${getBot(botId)?.name ?? botId} is still working. Switch chats when it's done, or stop it first.` }
