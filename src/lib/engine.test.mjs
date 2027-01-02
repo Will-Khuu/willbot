@@ -1609,17 +1609,17 @@ const roles = () => calls.map((c) => c.role)
 // The text version, saved beside the page the user opens.
 const delivery = (run) => (run.deliveredPath ? fs.readFileSync(run.deliveredPath.replace(/\.html$/, '.md'), 'utf8') : null)
 
-test('only the verified export becomes a report', async () => {
+test('only an export without a sign of missing records becomes a report', async () => {
   reviewer = perfect
   writer = editing()
   for (const label of Object.keys(STATUS)) {
     calls = []
     const run = await settled((await engine.startTask(backlogTask(label))).id)
-    if (label === 'verified') {
+    if (label === 'verified' || label === 'unchecked') {
       assert.deepEqual([run.status, run.reason], ['succeeded', 'passed'])
       assert.match(delivery(run), /\| Outstanding \| 14 \| 84 \|/)
       assert.match(delivery(run), /1842/)
-      assert.match(run.deliveredPath, /backlog\.html$/)
+      assert.match(run.deliveredPath, /backlog(-2)?\.html$/)
       assert.match(fs.readFileSync(run.deliveredPath, 'utf8'), /Export to Excel/)
       assert.match(engine.resultText(run, runStore.stepsOf(run.id)), new RegExp(`\\[Open the report\\]\\(/api/runs/${run.id}/report\\)`))
       // Neither model gets the export itself.
@@ -1630,7 +1630,7 @@ test('only the verified export becomes a report', async () => {
     assert.deepEqual([run.status, run.reason, run.deliveredPath], ['waiting_human', 'missing_information', null], label)
     assert.deepEqual(roles(), [], label)
     const said = engine.resultText(run, runStore.stepsOf(run.id))
-    assert.match(said, /not proven complete/)
+    assert.match(said, /may be missing records/)
     assert.doesNotMatch(said, /84|Last draft/)
     assert.throws(() => decide(run.id, 'accept', '', 'user'), /no draft to accept/)
     decide(run.id, 'revise', 'Use it anyway.', 'user')

@@ -15,7 +15,7 @@ You are the checker. You did not build this report. Judge it only against its da
 5. **Joins and duplicates.** No join multiplied or dropped rows. Compare the row counts before and after.
 6. **JDE formats.** Dates, amounts and codes were read as the `ams-reporting:jde-data` skill says, and any unproven reading is tagged `[CONFIRM]`.
 7. **Source stated.** The report gives the pull name, pull time, environment, row count and completeness, and they match the guide.
-8. **Warnings kept.** An INCOMPLETE OR SUSPECT export, or a count nobody checked against JDE, is stated near the top.
+8. **Warnings kept.** An INCOMPLETE OR SUSPECT export is stated near the top. A count nobody checked against JDE is stated with the source details, and is not a fault.
 9. **Claims supported.** Each sentence that explains or recommends something follows from the numbers. Flag any cause the data can't show.
 10. **Charts honest.** Bars start at zero, axes and units are labeled, and each chart matches its table.
 11. **Private.** It holds no password, and no personal detail the reader doesn't need.

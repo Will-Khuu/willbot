@@ -2,6 +2,10 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.14.1
+
+- **AMS Reporting** no longer asks how many rows JDE has before it pulls data, also not for the work order backlog. It still warns you, and holds the backlog report, when JDE says more records exist or the export stops at exactly 100 rows.
+
 ## 0.14.0
 
 - **AMS Reporting** can now make the work order backlog report from your real JD Edwards exports. The first time, it reads your own documentation, for example in Google Drive, and drafts what each column and status code means. You check the draft on a card and approve it once. Later reports for the same pull, environment and site use it without asking.

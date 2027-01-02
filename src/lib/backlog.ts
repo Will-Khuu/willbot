@@ -152,6 +152,8 @@ export type Backlog = {
   pulled: string
   csv: string
   records: number
+  // Whether that matched a count from JDE. Nobody has to give one.
+  compared: boolean
   // Records the rules leave out, such as another site's.
   excluded: number
   closed: string[]
@@ -160,6 +162,8 @@ export type Backlog = {
 export type Loaded = { ok: true; backlog: Backlog } | { ok: false; reasons: string[] }
 
 const COMPLETE = 'matches the expected count'
+// The exporter saw no sign of missing records, and nobody gave it a count.
+const UNCHECKED = 'no problem detected, but not checked against a JDE count'
 const hold = (...reasons: string[]): Loaded => ({ ok: false, reasons })
 const show = (text: string) => JSON.stringify(text.length > 60 ? `${text.slice(0, 59)}…` : text)
 
@@ -171,7 +175,7 @@ export function loadBacklog(request: ReportRequest, files: readonly Text[], conf
   if (mapping.version !== request.rules) return hold(`The rules for this report changed from ${request.rules} to ${mapping.version} since the task started. Start a new task.`)
   const read = readExport(request, files)
   if ('reasons' in read) return hold(...read.reasons)
-  if (read.incomplete) return hold(`The export is not proven complete. Its guide says: ${read.incomplete.replace(/\.$/, '')}. Pull it again with every record and check it against the count JDE shows for the same filters.`)
+  if (read.incomplete) return hold(`The export may be missing records. Its guide says: ${read.incomplete.replace(/\.$/, '')}. Pull it again with every record.`)
   return readRows(read, mapping, request)
 }
 
@@ -198,8 +202,9 @@ function readExport(request: Omit<Asked, 'cutoff'>, files: readonly Text[]): Exp
   return reasons.length ? { reasons } : { ...read, rows, csv: table.name }
 }
 
-// incomplete: what the guide says when the export isn't proven complete, or null.
-type Guide = { pulled: string; count: number; columns: string[]; incomplete: string | null }
+// incomplete: what the guide says when records may be missing, or null.
+// compared: whether the count matched one from JDE.
+type Guide = { pulled: string; count: number; columns: string[]; incomplete: string | null; compared: boolean }
 
 function readGuide(guide: Text, table: Text, request: Omit<Asked, 'cutoff'>): Guide | { reasons: string[] } {
   const lines = guide.text.split(/\r?\n/)
@@ -225,7 +230,7 @@ function readGuide(guide: Text, table: Text, request: Omit<Asked, 'cutoff'>): Gu
   if (!/^\d+$/.test(count)) reasons.push('The row count in the guide is not a number.')
   if (reasons.length) return { reasons }
   const columns = lines.slice(at + 2).filter((l) => l.startsWith('| ')).map((l) => l.slice(2).split(/(?<!\\) \| /)[0]!.replaceAll('\\|', '|'))
-  return { pulled, count: Number(count), columns, incomplete: completeness === COMPLETE ? null : completeness }
+  return { pulled, count: Number(count), columns, incomplete: completeness === COMPLETE || completeness === UNCHECKED ? null : completeness, compared: completeness === COMPLETE }
 }
 
 const cellOf = (row: readonly string[], at: number) => row[at]!.replace(/\s+/g, ' ').trim()
@@ -294,7 +299,7 @@ function readRows(read: Export, mapping: Mapping, request: ReportRequest): Loade
   }
   if (reasons.length) return hold(...reasons.slice(0, 10), ...(reasons.length > 10 ? [`${reasons.length - 10} more problems like these.`] : []))
   open.sort((a, b) => (b.late ?? -Infinity) - (a.late ?? -Infinity) || byId(a.id, b.id))
-  return { ok: true, backlog: { request, synthetic: mapping.synthetic, pulled: read.pulled, csv: read.csv, records: read.count, excluded: read.count - kept.length, closed: closed.sort(byId), open } }
+  return { ok: true, backlog: { request, synthetic: mapping.synthetic, pulled: read.pulled, csv: read.csv, records: read.count, compared: read.compared, excluded: read.count - kept.length, closed: closed.sort(byId), open } }
 }
 
 // What the user checks before they confirm rules: what each one does to a real
@@ -337,7 +342,7 @@ export function tryRules(rules: BacklogRules, files: readonly Text[]): Trial {
   const sample = open.find((o) => o.late !== null && o.late > 0) ?? open[0]
   const lines = [
     `Tested on ${read.csv}, pulled ${read.pulled}.`,
-    ...(read.incomplete ? [`This export is not proven complete: ${read.incomplete}`] : []),
+    ...(read.incomplete ? [`This export may be missing records: ${read.incomplete}`] : []),
     '',
     'ORDERS IN THE REPORT',
     ...(rules.only.length ? rules.only.map((o) => {
@@ -423,13 +428,13 @@ const TAIL = '## Totals'
 const table = (head: string, align: string, rows: string[]) => [head, align, ...rows]
 
 // Where the numbers come from, for the end of the report.
-const sourceOf = ({ request, pulled, csv, records, excluded, closed }: Backlog): [string, string][] => [
+const sourceOf = ({ request, pulled, csv, records, compared, excluded, closed }: Backlog): [string, string][] => [
   ['Site', request.site],
   ['Cutoff', request.cutoff],
   ['Pull', `${request.pull}, from the environment ${request.environment}`],
   ['Pulled', pulled],
   ['File', csv],
-  ['Completeness', `${COMPLETE}, ${records} records`],
+  ['Completeness', compared ? `${COMPLETE}, ${records} records` : `no sign of missing records, ${records} records. Not compared with a count from JDE`],
   ['Left out', closed.length ? `${closed.length} completed or cancelled (${list(closed)})` : 'none'],
   ...(excluded ? [['Not in this report', `${excluded} records of other sites or order types`] as [string, string]] : []),
   ['Rules', request.rules],

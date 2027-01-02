@@ -46,7 +46,7 @@ Until a test settles it, tag the reading `[CONFIRM]` in the report.
 ## Completeness
 
 - Exactly 100 rows is probably the default record limit.
-- "No problem detected" in the guide means only that nothing looked wrong. Only a matching `--expect` count from JDE shows the export is complete.
+- "No problem detected" in the guide means only that nothing looked wrong. That is enough to go on. Never ask the user for a count from JDE, and never claim that the export is proven complete.
 - Row security hides records without an error, so two users can get different counts.
 - A pull shows the moment it ran. Two pulls taken at different times can disagree.
 
