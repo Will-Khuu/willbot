@@ -15,7 +15,7 @@ will-bot calculates this report from one export. You choose the export and expla
 3. **Settle the rules, once.** If will-bot says that the meaning of the columns and codes isn't confirmed, follow the Backlog rules playbook, then go on here. After that it doesn't ask again for the same pull, environment and site.
 4. **Start the report** with the `assign_task` tool. Leave out `to`, name this playbook, give the CSV and its guide as sources, and fill in `report`. Call the file `work-order-backlog-<cutoff>.md`.
 5. **If it is held,** give the user the reason in its own words and what is needed. Show no totals, not even partial ones. Don't try another export, calculate it yourself, or use the Build a report playbook instead. Once the export is right, start a new task. If the reason is a status or priority it doesn't know, propose the rules again with that code added, as the Backlog rules playbook says.
-6. **When it is done, link the interactive page** exactly as the result gives it. The user can filter and sort it there, and export what they see to Excel. Never build your own page or spreadsheet for it.
+6. **When it is done, open the interactive page** as "Open the finished report" in `SKILL.md` says, with the path the result gives for the same page as a file. Link it too, exactly as the result gives it. The user can filter and sort it there, and export what they see to Excel. Never build your own page or spreadsheet for it.
 7. **Answer follow-up questions from the text version of the finished report,** such as which overdue jobs are blocked. Don't open a newer export unless the user asks for a refresh.
 
 **In the tracked task**
