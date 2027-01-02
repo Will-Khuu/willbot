@@ -5,6 +5,7 @@ import { needsReport, reportText, type HealthReport } from './health'
 import { teamHealth } from './healthData'
 import { pump } from './engine'
 import { startHr } from './hrMigration'
+import { startResearch } from './researchMigration'
 import { syncKeepAwake } from './keepAwake'
 import { billingOverride } from './env'
 import { runPrecheck, type PrecheckResult } from './precheck'
@@ -123,7 +124,10 @@ function workOnTasks(): void {
 
 export async function tick(now: Date = new Date()): Promise<void> {
   const holdsLock = holdSchedulerLock()
-  if (holdsLock) startHr()
+  if (holdsLock) {
+    startHr()
+    startResearch()
+  }
   const routines = holdsLock ? readRoutines() : []
   const wanted = holdsLock && keepsAwake(routines)
   syncKeepAwake(wanted)

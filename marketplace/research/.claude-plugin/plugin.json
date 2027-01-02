@@ -1,0 +1,5 @@
+{
+  "name": "research",
+  "description": "Researches a question on the web and writes a brief with checked sources.",
+  "version": "1.0.0"
+}
