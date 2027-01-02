@@ -9,9 +9,9 @@ import { test } from 'node:test'
 import { exportPair, ORDERS, REQUEST, STATUS } from './backlogFixture.mjs'
 import { loadLib } from './testing.mjs'
 
-const { checkBacklog, keepFollowUps, loadBacklog, pageOf, parseCsv, rulesFor, totalsOf, writeBacklog } = await loadLib('backlog.ts')
+const { checkBacklog, keepFollowUps, loadBacklog, pageOf, mappingFor, parseCsv, totalsOf, tryRules, writeBacklog } = await loadLib('backlog.ts')
 
-const request = (over = {}) => ({ kind: 'work-order-backlog', ...REQUEST, rules: rulesFor(REQUEST), ...over })
+const request = (over = {}) => ({ kind: 'work-order-backlog', ...REQUEST, rules: mappingFor(REQUEST, []).version, ...over })
 const load = (files = exportPair(), over) => loadBacklog(request(over), files)
 const good = (files, over) => {
   const loaded = load(files, over)
@@ -257,4 +257,78 @@ test('the Excel file holds the orders shown, as numbers, dates and plain text', 
   assert.match(sheet, /<v>46377<\/v>/)
   assert.match(sheet, /<c r="M4" s="0"><v>6<\/v><\/c>/)
   assert.match(files['xl/worksheets/sheet4.xml'], /5 of 14 open orders, filtered by Overdue/)
+})
+
+// Rules for a pull that looks like a real JDE one: other headings, JDE dates,
+// codes, two sites, two order types, and no column for a hold reason.
+const M30 = {
+  pull: 'MOCK_WORK_ORDERS', environment: 'synthetic', site: 'M30',
+  columns: { id: 'Order', asset: 'Asset', work: 'Description', crew: 'Crew', priority: 'P', stage: 'WO St', blocker: null, opened: 'Order Date', due: 'Planned Complete', hours: null },
+  dates: 'CYYDDD',
+  statuses: [{ code: 'MA', meaning: 'Approved', stage: 'Ready' }, { code: 'MB', meaning: 'Waiting on parts', stage: 'Blocked' }, { code: '99', meaning: 'Closed', stage: 'Closed' }],
+  priorities: [{ code: '1', meaning: 'Urgent' }, { code: '', meaning: 'Not set' }],
+  only: [{ column: 'Branch', values: ['M30'] }, { column: 'Ty', values: ['WM'] }],
+  crewOptional: true,
+}
+const JDE = [
+  'Order,Ty,Branch,Asset,Description,Crew,P,WO St,Order Date,Planned Complete',
+  '1,WM,         M30,P-1,Replace seal,MECH,1,MA,126335,126355', // due 2026-12-21
+  '2,WM,M30,P-2,Rebuild pump,MECH,1,MB,126335,127001', // due 2027-01-01
+  '3,WM,M30,P-3,Check valve,,,MA,126335,0',
+  '4,WM,M30,P-4,Old job,MECH,1,99,126001,126002',
+  '5,WM,M31,P-5,Other site,MECH,1,ZZ,126335,126355',
+  '6,WO,M30,P-6,Other type,MECH,7,MA,126335,126355', '',
+].join('\n')
+const confirmed = (rules = M30) => ({ ...rules, version: 'confirmed-1', synthetic: false })
+const loadM30 = (csv = JDE, rules = M30) => loadBacklog(request({ site: 'M30', rules: 'confirmed-1' }), exportPair({ csv }), [confirmed(rules)])
+
+test('confirmed rules read a real-looking export: site, order types, JDE dates and codes', () => {
+  const loaded = loadM30()
+  assert.ok(loaded.ok, loaded.reasons?.join(' '))
+  const { open, closed, excluded } = loaded.backlog
+  assert.deepEqual(open.map((o) => [o.id, o.stage, o.due, o.late, o.blocker, o.crew]), [
+    ['1', 'Ready', '2026-12-21', 7, '', 'MECH'], ['2', 'Blocked', '2027-01-01', -4, 'Waiting on parts', 'MECH'], ['3', 'Ready', '', null, '', 'No crew'],
+  ])
+  assert.deepEqual([closed, excluded], [['4'], 2])
+  const report = writeBacklog(loaded.backlog)
+  assert.match(report, /2 records of other sites or order types/)
+  assert.doesNotMatch(report, /Made-up/)
+  assert.equal(checkBacklog(loaded.backlog, report).pass, true)
+})
+
+test('confirmed rules count only for their own pull, environment and site', () => {
+  for (const over of [{ site: 'M31' }, { environment: 'production' }, { pull: 'OTHER' }]) assert.equal(mappingFor({ ...REQUEST, site: 'M30', ...over }, [confirmed()]), null)
+  // Nothing confirmed can replace the demo's rules.
+  assert.equal(mappingFor(REQUEST, [{ ...confirmed(), site: REQUEST.site }]).version, 'demo-1')
+})
+
+test('each way of writing a date is read, and a date that is none is held', () => {
+  const dated = (dates, text) => loadM30(JDE.replace('126335,126355', `${text},${text}`).replace('126335,127001', `${text},${text}`).replace('126335,0', `${text},`).replace('126001,126002', `${text},`), { ...M30, dates })
+  for (const [dates, text] of [['YYYY-MM-DD', '2026-12-05'], ['YYYY-MM-DD', '2026-12-05T00:00:00.000-0800'], ['YYYYMMDD', '20261205'], ['MM/DD/YYYY', '12/5/2026'], ['DD/MM/YYYY', '05/12/2026'], ['CYYDDD', '126339']]) {
+    const loaded = dated(dates, text)
+    assert.ok(loaded.ok, `${dates}: ${loaded.reasons?.join(' ')}`)
+    assert.equal(loaded.backlog.open[0].due, '2026-12-05', dates)
+  }
+  for (const [dates, text] of [['CYYDDD', '126366'], ['CYYDDD', '126000'], ['MM/DD/YYYY', '13/05/2026'], ['YYYYMMDD', '20260230'], ['YYYYMMDD', '126339'], ['CYYDDD', '20261205']]) assert.equal(dated(dates, text).ok, false, `${dates} ${text}`)
+})
+
+test('a draft that does not fit the export is refused, with every unknown code at once', () => {
+  const refused = (rules, pattern, csv = JDE) => {
+    const trial = tryRules({ ...M30, ...rules }, exportPair({ csv }))
+    assert.equal(trial.ok, false)
+    assert.match(trial.reasons.join(' '), pattern)
+  }
+  refused({ statuses: M30.statuses.slice(0, 1) }, /not in the rules: MB \(1\), 99 \(1\)/)
+  refused({ priorities: M30.priorities.slice(0, 1) }, /not in the rules: \(blank\) \(1\)/)
+  refused({ columns: { ...M30.columns, due: 'Due' } }, /column "Due" is missing/)
+  refused({ only: [{ column: 'Branch', values: ['M99'] }] }, /no orders/)
+  refused({ only: [] }, /ZZ \(1\)/)
+  refused({ crewOptional: false }, /WO 3 .* has no crew/)
+  refused({ dates: 'MM/DD/YYYY' }, /no valid opening date/)
+})
+
+test('the user sees what each rule does, also on an export whose count was not checked', () => {
+  const trial = tryRules(M30, exportPair({ csv: JDE, status: STATUS.unchecked }))
+  assert.ok(trial.ok, trial.reasons?.join(' '))
+  for (const line of ['MA = Approved (2)', 'MB = Waiting on parts (1)', 'Planning: no code', 'Left out: M31 (1)', 'That gives 4 orders: 3 open, 1 closed.', '1 overdue, 1 without a date', 'not proven complete', 'WO 1: Replace seal. Ready, priority 1, crew MECH.', 'Opened 2026-12-01, due 2026-12-21, no hours given.']) assert.ok(trial.text.includes(line), `${line}\n${trial.text}`)
 })

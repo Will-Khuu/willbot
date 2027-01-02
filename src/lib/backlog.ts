@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { MAX_SCORE, type Finding, type ReportRequest, type Verdict } from './runs'
 
 // The work order backlog report. Code decides whether an export may be used and
@@ -6,40 +7,61 @@ import { MAX_SCORE, type Finding, type ReportRequest, type Verdict } from './run
 
 export type Text = { name: string; text: string }
 
-type Stage = 'Ready' | 'Blocked' | 'In progress' | 'Planning' | 'Closed'
-const OPEN: readonly Stage[] = ['Ready', 'Blocked', 'In progress', 'Planning']
+export const STAGES = ['Ready', 'Blocked', 'In progress', 'Planning', 'Closed'] as const
+type Stage = (typeof STAGES)[number]
+const OPEN: readonly Stage[] = STAGES.filter((s) => s !== 'Closed')
 const FIELDS = ['id', 'asset', 'work', 'crew', 'priority', 'stage', 'blocker', 'opened', 'due', 'hours'] as const
 type Field = (typeof FIELDS)[number]
+export const DATE_FORMATS = ['YYYY-MM-DD', 'YYYYMMDD', 'MM/DD/YYYY', 'DD/MM/YYYY', 'CYYDDD'] as const
 
-// How one approved pull is read. Its export may hold any other columns; they are
-// ignored. A real pull gets its own entry once AMS has confirmed what each column
-// and code means. Raise the version whenever anything in an entry changes.
-type Mapping = {
-  pull: string
-  environment: string
-  site: string
-  version: string
-  // Set for made-up data, which the report then says at the top.
-  synthetic: boolean
-  columns: Record<Field, string>
-  stages: Readonly<Record<string, Stage>>
-  priorities: readonly string[]
-}
+const column = z.string().trim().min(1).max(100)
+const code = z.string().trim().max(40)
+const meaning = z.string().trim().min(1).max(80)
+const unique = (codes: readonly { code: string }[]) => new Set(codes.map((c) => c.code)).size === codes.length
 
-const MAPPINGS: readonly Mapping[] = [{
+// How one pull is read. Its export may hold any other columns; they are ignored.
+export const BacklogRulesSchema = z.strictObject({
+  pull: z.string().trim().min(1).max(100),
+  environment: z.string().trim().min(1).max(100),
+  site: z.string().trim().min(1).max(100),
+  columns: z.strictObject({
+    id: column, asset: column, work: column, crew: column, priority: column, stage: column, opened: column, due: column,
+    // Null when the export has no such column.
+    blocker: column.nullable(), hours: column.nullable(),
+  }),
+  dates: z.enum(DATE_FORMATS),
+  statuses: z.array(z.strictObject({ code: code.min(1), meaning, stage: z.enum(STAGES) })).min(1).max(100).refine(unique, 'A status code is listed twice.'),
+  // An empty code stands for orders without a priority.
+  priorities: z.array(z.strictObject({ code, meaning })).min(1).max(30).refine(unique, 'A priority code is listed twice.'),
+  // Which records are in the report at all, such as one branch and the maintenance order types.
+  only: z.array(z.strictObject({ column, values: z.array(code.min(1)).min(1).max(30) })).max(5),
+  // Whether an open order may have no crew yet.
+  crewOptional: z.boolean(),
+})
+export type BacklogRules = z.infer<typeof BacklogRulesSchema>
+
+// version changes whenever anything in the rules does. synthetic is for made-up
+// data, which the report then says at the top.
+export type Mapping = BacklogRules & { version: string; synthetic: boolean }
+
+const DEMO: Mapping = {
   pull: 'MOCK_WORK_ORDERS',
   environment: 'synthetic',
   site: 'North Mill',
   version: 'demo-1',
   synthetic: true,
   columns: { id: 'id', asset: 'asset', work: 'work', crew: 'crew', priority: 'priority', stage: 'stage', blocker: 'blocker', opened: 'opened', due: 'due', hours: 'remaining_hours' },
-  stages: { Ready: 'Ready', Blocked: 'Blocked', 'In progress': 'In progress', Planning: 'Planning', Completed: 'Closed', Cancelled: 'Closed' },
-  priorities: ['P1', 'P2', 'P3'],
-}]
+  dates: 'YYYY-MM-DD',
+  statuses: [...OPEN.map((stage) => ({ code: stage, meaning: stage, stage })), { code: 'Completed', meaning: 'Completed', stage: 'Closed' }, { code: 'Cancelled', meaning: 'Cancelled', stage: 'Closed' }],
+  priorities: ['P1', 'P2', 'P3'].map((p) => ({ code: p, meaning: p })),
+  only: [],
+  crewOptional: false,
+}
 
 type Asked = Omit<ReportRequest, 'kind' | 'rules'>
-const mappingFor = (r: Asked) => MAPPINGS.find((m) => m.pull === r.pull && m.environment === r.environment && m.site === r.site)
-export const rulesFor = (r: Asked): string | null => mappingFor(r)?.version ?? null
+// The rules for a report: those the user confirmed, or the demo's own.
+export const mappingFor = (r: Omit<Asked, 'cutoff'>, confirmed: readonly Mapping[]): Mapping | null =>
+  [DEMO, ...confirmed].find((m) => m.pull === r.pull && m.environment === r.environment && m.site === r.site) ?? null
 
 const DAY = 86_400_000
 // Milliseconds at midnight UTC, or null when it is no real date.
@@ -49,6 +71,29 @@ function dayOf(iso: string): number | null {
   return Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== iso ? null : at
 }
 export const isDate = (iso: string) => dayOf(iso) !== null
+
+// A date as the export writes it, as YYYY-MM-DD. Empty when there is none, null
+// when it can't be read.
+function readDate(text: string, format: Mapping['dates']): string | null {
+  if (!text || (format !== 'YYYY-MM-DD' && /^0+$/.test(text))) return ''
+  let iso: string | undefined
+  if (format === 'YYYY-MM-DD') iso = text.replace(/T\d.*$/, '')
+  else if (format === 'YYYYMMDD') iso = text.replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3')
+  else if (format === 'CYYDDD') {
+    // JDE's own: century (1 is 2000), year, day of the year. 126001 is 2026-01-01.
+    const julian = /^([01]?)(\d\d)(\d{3})$/.exec(text)
+    if (!julian) return null
+    const year = 1900 + Number(julian[1]) * 100 + Number(julian[2])
+    const at = new Date(Date.UTC(year, 0, Number(julian[3])))
+    return at.getUTCFullYear() === year ? at.toISOString().slice(0, 10) : null
+  } else {
+    const parts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text)
+    if (!parts) return null
+    const [month, day] = format === 'MM/DD/YYYY' ? [parts[1]!, parts[2]!] : [parts[2]!, parts[1]!]
+    iso = `${parts[3]}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
+  }
+  return isDate(iso) ? iso : null
+}
 
 // Rows of a CSV with quoted commas, quotes and line breaks. Null when it is malformed.
 export function parseCsv(csv: string): string[][] | null {
@@ -107,6 +152,8 @@ export type Backlog = {
   pulled: string
   csv: string
   records: number
+  // Records the rules leave out, such as another site's.
+  excluded: number
   closed: string[]
   open: Order[]
 }
@@ -118,26 +165,43 @@ const show = (text: string) => JSON.stringify(text.length > 60 ? `${text.slice(0
 
 // Decides whether an export may be used, and reads it. The guide comes first: a
 // CSV can have the right number of rows and still be incomplete.
-export function loadBacklog(request: ReportRequest, files: readonly Text[]): Loaded {
-  const mapping = mappingFor(request)
-  if (!mapping) return hold(`will-bot has no confirmed rules for the pull ${show(request.pull)} at ${show(request.site)} in ${show(request.environment)}. AMS must confirm what its columns and codes mean first.`)
+export function loadBacklog(request: ReportRequest, files: readonly Text[], confirmed: readonly Mapping[] = []): Loaded {
+  const mapping = mappingFor(request, confirmed)
+  if (!mapping) return hold(`will-bot has no confirmed rules for the pull ${show(request.pull)} at ${show(request.site)} in ${show(request.environment)}. Draft them from the documentation of its columns and codes with propose_backlog_rules, so the user can confirm them.`)
   if (mapping.version !== request.rules) return hold(`The rules for this report changed from ${request.rules} to ${mapping.version} since the task started. Start a new task.`)
+  const read = readExport(request, files)
+  if ('reasons' in read) return hold(...read.reasons)
+  if (read.incomplete) return hold(`The export is not proven complete. Its guide says: ${read.incomplete.replace(/\.$/, '')}. Pull it again with every record and check it against the count JDE shows for the same filters.`)
+  return readRows(read, mapping, request)
+}
+
+type Export = Guide & { rows: string[][]; csv: string }
+
+function readExport(request: Omit<Asked, 'cutoff'>, files: readonly Text[]): Export | { reasons: string[] } {
   const guides = files.filter((f) => f.name.endsWith('_guide.md'))
   const tables = files.filter((f) => f.name.endsWith('.csv'))
   if (guides.length !== 1 || tables.length !== 1 || files.length !== 2) {
-    return hold(`It needs exactly one export: its CSV and the matching _guide.md. It got ${tables.length} CSV and ${guides.length} guide files${files.length > guides.length + tables.length ? ', and others' : ''}.`)
+    return { reasons: [`It needs exactly one export: its CSV and the matching _guide.md. It got ${tables.length} CSV and ${guides.length} guide files${files.length > guides.length + tables.length ? ', and others' : ''}.`] }
   }
   const [guide, table] = [guides[0]!, tables[0]!]
   const read = readGuide(guide, table, request)
-  if ('reasons' in read) return hold(...read.reasons)
+  if ('reasons' in read) return read
   const rows = parseCsv(table.text)
-  if (!rows?.length) return hold(`${table.name} is not a readable CSV file.`)
-  return readRows(rows, read, table.name, mapping, request)
+  if (!rows?.length) return { reasons: [`${table.name} is not a readable CSV file.`] }
+  const header = rows[0]!
+  const records = rows.slice(1)
+  const reasons: string[] = []
+  if (records.length !== read.count) reasons.push(`The guide counts ${read.count} rows, but the CSV has ${records.length}.`)
+  if (header.length !== read.columns.length || header.some((c, i) => c.trim() !== read.columns[i]!.trim())) reasons.push('The columns in the guide and the CSV differ.')
+  const uneven = records.flatMap((r, i) => (r.length === header.length ? [] : [i + 1]))
+  if (uneven.length) reasons.push(`These records have too many or too few values: ${list(uneven)}.`)
+  return reasons.length ? { reasons } : { ...read, rows, csv: table.name }
 }
 
-type Guide = { pulled: string; rows: number; columns: string[] }
+// incomplete: what the guide says when the export isn't proven complete, or null.
+type Guide = { pulled: string; count: number; columns: string[]; incomplete: string | null }
 
-function readGuide(guide: Text, table: Text, request: ReportRequest): Guide | { reasons: string[] } {
+function readGuide(guide: Text, table: Text, request: Omit<Asked, 'cutoff'>): Guide | { reasons: string[] } {
   const lines = guide.text.split(/\r?\n/)
   const at = lines.findIndex((l) => l.startsWith('| Column |'))
   const head = at < 0 ? lines : lines.slice(0, at)
@@ -151,9 +215,6 @@ function readGuide(guide: Text, table: Text, request: ReportRequest): Guide | { 
   if (at < 0) reasons.push('The guide has no list of columns.')
   if (reasons.length) return { reasons }
 
-  if (completeness !== COMPLETE) {
-    reasons.push(`The export is not proven complete. Its guide says: ${completeness.replace(/\.$/, '')}. Pull it again with every record and check it against the count JDE shows for the same filters.`)
-  }
   const stem = table.name.slice(0, -'.csv'.length)
   if (file !== `\`${table.name}\`` || guide.name !== `${stem}_guide.md`) reasons.push('The guide belongs to a different CSV file.')
   if (head[0]?.trim() !== `# ${request.pull}`) reasons.push(`The guide is not for the pull ${show(request.pull)}.`)
@@ -164,29 +225,38 @@ function readGuide(guide: Text, table: Text, request: ReportRequest): Guide | { 
   if (!/^\d+$/.test(count)) reasons.push('The row count in the guide is not a number.')
   if (reasons.length) return { reasons }
   const columns = lines.slice(at + 2).filter((l) => l.startsWith('| ')).map((l) => l.slice(2).split(/(?<!\\) \| /)[0]!.replaceAll('\\|', '|'))
-  return { pulled, rows: Number(count), columns }
+  return { pulled, count: Number(count), columns, incomplete: completeness === COMPLETE ? null : completeness }
 }
 
-function readRows(rows: string[][], guide: Guide, csv: string, mapping: Mapping, request: ReportRequest): Loaded {
-  const [header, ...records] = rows as [string[], ...string[][]]
-  const reasons: string[] = []
-  if (records.length !== guide.rows) reasons.push(`The guide counts ${guide.rows} rows, but the CSV has ${records.length}.`)
-  if (header.length !== guide.columns.length || header.some((c, i) => c.trim() !== guide.columns[i]!.trim())) reasons.push('The columns in the guide and the CSV differ.')
-  const uneven = records.flatMap((r, i) => (r.length === header.length ? [] : [i + 1]))
-  if (uneven.length) reasons.push(`These records have too many or too few values: ${list(uneven)}.`)
-  for (const f of FIELDS) {
-    const n = header.filter((c) => c.trim() === mapping.columns[f]).length
-    if (n !== 1) reasons.push(`The column ${show(mapping.columns[f])} ${n ? 'is there more than once' : 'is missing'}.`)
-  }
-  if (reasons.length) return hold(...reasons)
+const cellOf = (row: readonly string[], at: number) => row[at]!.replace(/\s+/g, ' ').trim()
 
-  const place = new Map(FIELDS.map((f) => [f, header.findIndex((c) => c.trim() === mapping.columns[f])]))
+// The places of the columns the rules name, and the records they keep.
+function select({ rows }: Export, mapping: Mapping): { place: Map<Field, number>; kept: [number, string[]][]; reasons: string[] } {
+  const header = rows[0]!.map((c) => c.trim())
+  const named = [...FIELDS.flatMap((f) => mapping.columns[f] ?? []), ...mapping.only.map((o) => o.column)]
+  const reasons = [...new Set(named)].flatMap((name) => {
+    const n = header.filter((c) => c === name).length
+    return n === 1 ? [] : [`The column ${show(name)} ${n ? 'is there more than once' : 'is missing'}.`]
+  })
+  const place = new Map(FIELDS.flatMap((f) => (mapping.columns[f] === null ? [] : [[f, header.indexOf(mapping.columns[f])] as const])))
+  const only = mapping.only.map((o) => ({ at: header.indexOf(o.column), values: new Set(o.values) }))
+  const kept = reasons.length ? [] : [...rows.slice(1).entries()].filter(([, row]) => only.every((o) => o.values.has(cellOf(row, o.at))))
+  return { place, kept, reasons }
+}
+
+const NO_CREW = 'No crew'
+
+function readRows(read: Export, mapping: Mapping, request: ReportRequest): Loaded {
+  const { place, kept, reasons } = select(read, mapping)
+  if (reasons.length) return hold(...reasons)
+  const statuses = new Map(mapping.statuses.map((s) => [s.code, s]))
+  const priorities = new Set(mapping.priorities.map((p) => p.code))
   const cutoff = dayOf(request.cutoff)!
   const seen = new Map<string, number>()
   const closed: string[] = []
   const open: Order[] = []
-  for (const [i, values] of records.entries()) {
-    const v = (f: Field) => values[place.get(f)!]!.replace(/\s+/g, ' ').trim()
+  for (const [i, values] of kept) {
+    const v = (f: Field) => (place.has(f) ? cellOf(values, place.get(f)!) : '')
     const record = i + 1
     const id = v('id')
     const about = id ? `WO ${id} (record ${record})` : `Record ${record}`
@@ -196,29 +266,111 @@ function readRows(rows: string[][], guide: Guide, csv: string, mapping: Mapping,
     }
     if (seen.has(id)) reasons.push(`WO ${id} is there more than once, in records ${seen.get(id)} and ${record}.`)
     seen.set(id, record)
-    const stage = Object.hasOwn(mapping.stages, v('stage')) ? mapping.stages[v('stage')]! : null
+    const status = statuses.get(v('stage'))
+    const stage = status?.stage
     if (!stage) reasons.push(`${about} has the unknown status ${show(v('stage'))}.`)
     if (stage === 'Closed') closed.push(id)
     if (!stage || stage === 'Closed') continue
 
-    if (stage === 'Blocked' && !v('blocker')) reasons.push(`${about} is blocked, but gives no reason.`)
-    if (stage !== 'Blocked' && v('blocker')) reasons.push(`${about} is ${stage.toLowerCase()}, but also has the hold reason ${show(v('blocker'))}.`)
-    if (!mapping.priorities.includes(v('priority'))) reasons.push(`${about} has the unknown priority ${show(v('priority'))}.`)
-    if (!v('crew')) reasons.push(`${about} has no crew.`)
-    const opened = dayOf(v('opened'))
+    // Without a column for the reason, what the status means is the reason.
+    const blocker = mapping.columns.blocker === null && stage === 'Blocked' ? status!.meaning : v('blocker')
+    if (stage === 'Blocked' && !blocker) reasons.push(`${about} is blocked, but gives no reason.`)
+    if (stage !== 'Blocked' && blocker) reasons.push(`${about} is ${stage.toLowerCase()}, but also has the hold reason ${show(blocker)}.`)
+    if (!priorities.has(v('priority'))) reasons.push(`${about} has the unknown priority ${show(v('priority'))}.`)
+    const crew = v('crew') || (mapping.crewOptional ? NO_CREW : '')
+    if (!crew) reasons.push(`${about} has no crew.`)
+    const openedOn = readDate(v('opened'), mapping.dates)
+    const opened = openedOn ? dayOf(openedOn) : null
     if (opened === null) reasons.push(`${about} has no valid opening date: ${show(v('opened'))}.`)
     else if (opened > cutoff) reasons.push(`${about} was opened after the cutoff.`)
-    const due = v('due') ? dayOf(v('due')) : null
-    if (v('due') && due === null) reasons.push(`${about} has an invalid due date: ${show(v('due'))}.`)
+    const dueOn = readDate(v('due'), mapping.dates)
+    if (dueOn === null) reasons.push(`${about} has an invalid due date: ${show(v('due'))}.`)
+    const due = dueOn ? dayOf(dueOn) : null
     if (v('hours') && !/^\d+(\.\d{1,2})?$/.test(v('hours'))) reasons.push(`${about} has invalid remaining hours: ${show(v('hours'))}.`)
     open.push({
-      record, id, stage, asset: v('asset'), work: v('work'), crew: v('crew'), priority: v('priority'), blocker: v('blocker'), opened: v('opened'), due: v('due'),
+      record, id, stage, asset: v('asset'), work: v('work'), crew, priority: v('priority'), blocker, opened: openedOn ?? '', due: dueOn ?? '',
       age: (cutoff - (opened ?? cutoff)) / DAY, late: due === null ? null : (cutoff - due) / DAY, hours: v('hours') ? Math.round(Number(v('hours')) * 100) : null,
     })
   }
   if (reasons.length) return hold(...reasons.slice(0, 10), ...(reasons.length > 10 ? [`${reasons.length - 10} more problems like these.`] : []))
   open.sort((a, b) => (b.late ?? -Infinity) - (a.late ?? -Infinity) || byId(a.id, b.id))
-  return { ok: true, backlog: { request, synthetic: mapping.synthetic, pulled: guide.pulled, csv, records: records.length, closed: closed.sort(byId), open } }
+  return { ok: true, backlog: { request, synthetic: mapping.synthetic, pulled: read.pulled, csv: read.csv, records: read.count, excluded: read.count - kept.length, closed: closed.sort(byId), open } }
+}
+
+// What the user checks before they confirm rules: what each one does to a real
+// export. Or, for whoever drafted them, why they don't fit it.
+export type Trial = { ok: true; text: string } | { ok: false; reasons: string[] }
+
+const LABELS: Record<Field, string> = { id: 'Order number', asset: 'Asset', work: 'Work', crew: 'Crew', priority: 'Priority', stage: 'Status', blocker: 'Hold reason', opened: 'Opened', due: 'Due', hours: 'Remaining hours' }
+
+function tally(values: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1)
+  return new Map([...counts].sort((a, b) => b[1] - a[1]))
+}
+const counted = (n: number) => `${n} ${n === 1 ? 'order' : 'orders'}`
+const named = ([value, n]: [string, number]) => `${value || '(blank)'} (${n})`
+
+export function tryRules(rules: BacklogRules, files: readonly Text[]): Trial {
+  const mapping: Mapping = { ...rules, version: 'draft', synthetic: false }
+  const read = readExport(rules, files)
+  if ('reasons' in read) return { ok: false, reasons: read.reasons }
+  const { place, kept, reasons } = select(read, mapping)
+  if (reasons.length) return { ok: false, reasons }
+  if (!kept.length) return { ok: false, reasons: ['These rules leave no orders in the report.'] }
+
+  // All of the codes at once, not one reason per order.
+  const statuses = tally(kept.map(([, row]) => cellOf(row, place.get('stage')!)))
+  const known = new Map(rules.statuses.map((s) => [s.code, s]))
+  const unmapped = [...statuses].filter(([c]) => !known.has(c))
+  if (unmapped.length) reasons.push(`These status codes are in the export but not in the rules: ${list(unmapped.map(named), 40)}.`)
+  const openRows = kept.filter(([, row]) => known.get(cellOf(row, place.get('stage')!))?.stage !== 'Closed')
+  const priorities = tally(openRows.map(([, row]) => cellOf(row, place.get('priority')!)))
+  const unranked = [...priorities].filter(([c]) => !rules.priorities.some((p) => p.code === c))
+  if (unranked.length) reasons.push(`Open orders have these priorities, which are not in the rules: ${list(unranked.map(named), 40)}.`)
+  if (reasons.length) return { ok: false, reasons }
+
+  const loaded = readRows(read, mapping, { kind: 'work-order-backlog', pull: rules.pull, environment: rules.environment, site: rules.site, cutoff: read.pulled.slice(0, 10), rules: 'draft' })
+  if (!loaded.ok) return loaded
+  const { open } = loaded.backlog
+  const header = read.rows[0]!.map((c) => c.trim())
+  const sample = open.find((o) => o.late !== null && o.late > 0) ?? open[0]
+  const lines = [
+    `Tested on ${read.csv}, pulled ${read.pulled}.`,
+    ...(read.incomplete ? [`This export is not proven complete: ${read.incomplete}`] : []),
+    '',
+    'ORDERS IN THE REPORT',
+    ...(rules.only.length ? rules.only.map((o) => {
+      const values = tally(read.rows.slice(1).map((row) => cellOf(row, header.indexOf(o.column))))
+      const out = [...values].filter(([v]) => !o.values.includes(v))
+      return `Only where "${o.column}" is ${o.values.map((v) => named([v, values.get(v) ?? 0])).join(', ')}.${out.length ? ` Left out: ${list(out.map(named))}.` : ''}`
+    }) : ['Every record in the export, whatever its site or order type.']),
+    `That gives ${counted(kept.length)}: ${open.length} open, ${kept.length - open.length} closed.`,
+    '',
+    `STATUS CODES, from "${rules.columns.stage}"`,
+    ...STAGES.flatMap((stage) => {
+      const codes = rules.statuses.filter((s) => s.stage === stage)
+      return codes.length ? [`${stage}:`, ...codes.map((s) => `  ${s.code} = ${s.meaning} (${statuses.get(s.code) ?? 0})`)] : [`${stage}: no code`]
+    }),
+    '',
+    'OVERDUE',
+    `An open order is overdue when "${rules.columns.due}" is before the date of the report. On the day of this pull: ${open.filter(isOverdue).length} overdue, ${open.filter((o) => o.late === null).length} without a date.`,
+    `Dates are read as ${rules.dates}.`,
+    '',
+    'PRIORITIES',
+    ...rules.priorities.map((p) => `  ${p.code || '(blank)'} = ${p.meaning} (${priorities.get(p.code) ?? 0} open)`),
+    '',
+    'COLUMNS',
+    ...FIELDS.map((f) => `  ${LABELS[f]}: ${rules.columns[f] ?? (f === 'blocker' ? 'none, so the meaning of the status is the reason' : 'none, so the report shows no hours')}`),
+    ...(rules.crewOptional ? [`  ${counted(open.filter((o) => o.crew === NO_CREW).length)} without a crew, shown as "No crew".`] : []),
+    ...(sample ? [
+      '',
+      'ONE ORDER TO COMPARE WITH JDE',
+      `  WO ${sample.id}: ${sample.work || 'no description'}. ${sample.stage}, priority ${sample.priority || 'blank'}, crew ${sample.crew}.`,
+      `  Opened ${sample.opened}, due ${sample.due || 'not given'}, ${sample.hours === null ? 'no hours given' : `${sample.hours / 100} hours left`}.`,
+    ] : []),
+  ]
+  return { ok: true, text: lines.join('\n') }
 }
 
 const byId = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) || (a < b ? -1 : 1)
@@ -233,11 +385,11 @@ export function totalsOf(orders: readonly Order[]): { count: number; hours: numb
 
 function hoursCell(orders: readonly Order[]): string {
   const { hours, unknown } = totalsOf(orders)
-  return unknown.length ? `Unknown. ${hours} known, none given for ${unknown.join(', ')}` : String(hours)
+  return unknown.length ? `Unknown. ${hours} known, none given for ${list(unknown)}` : String(hours)
 }
 function hoursWords(orders: readonly Order[]): string {
   const { hours, unknown } = totalsOf(orders)
-  return unknown.length ? `${hours} known remaining labor hours, with none given for ${unknown.map(ref).join(', ')}` : `${hours} remaining labor ${hours === 1 ? 'hour' : 'hours'}`
+  return unknown.length ? `${hours} known remaining labor hours, with none given for ${list(unknown.map(ref))}` : `${hours} remaining labor ${hours === 1 ? 'hour' : 'hours'}`
 }
 
 // Text from the export goes in a table cell or a sentence, never as markup.
@@ -247,6 +399,7 @@ const ref = (id: string) => plain(id)
 // The one thing the evidence supports doing about an order.
 function actionOf(o: Order): string {
   if (o.late === null) return 'Ask for a due date.'
+  if (o.crew === NO_CREW && o.stage !== 'Blocked') return 'Assign a crew.'
   switch (o.stage) {
     case 'Ready': return `Review for scheduling with ${plain(o.crew)}.`
     case 'Blocked': return `Follow up on the hold: ${plain(o.blocker)}.`
@@ -270,14 +423,15 @@ const TAIL = '## Totals'
 const table = (head: string, align: string, rows: string[]) => [head, align, ...rows]
 
 // Where the numbers come from, for the end of the report.
-const sourceOf = ({ request, pulled, csv, records, closed }: Backlog): [string, string][] => [
+const sourceOf = ({ request, pulled, csv, records, excluded, closed }: Backlog): [string, string][] => [
   ['Site', request.site],
   ['Cutoff', request.cutoff],
   ['Pull', `${request.pull}, from the environment ${request.environment}`],
   ['Pulled', pulled],
   ['File', csv],
   ['Completeness', `${COMPLETE}, ${records} records`],
-  ['Left out', closed.length ? `${closed.length} completed or cancelled (${closed.join(', ')})` : 'none'],
+  ['Left out', closed.length ? `${closed.length} completed or cancelled (${list(closed)})` : 'none'],
+  ...(excluded ? [['Not in this report', `${excluded} records of other sites or order types`] as [string, string]] : []),
   ['Rules', request.rules],
 ]
 const RULES = [

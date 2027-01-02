@@ -2,6 +2,15 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.14.0
+
+- **AMS Reporting** can now make the work order backlog report from your real JD Edwards exports. The first time, it reads your own documentation, for example in Google Drive, and drafts what each column and status code means. You check the draft on a card and approve it once. Later reports for the same pull, environment and site use it without asking.
+- will-bot tries the draft on a real export before you see it. The card shows how many orders each status covers and one order to compare with JD Edwards, and lists first whatever the documentation didn't say.
+- JD Edwards reports you ask the **Chief of Staff** for now always go to AMS Reporting's own chat, where it can run the calculations. Before, one could get stuck in review.
+- **AMS Reporting** and **AMS Work Requests** check for Python when you set them up, and tell you where to get it if it's missing.
+- New in the marketplace: **Ask AMS** answers questions from one Google Drive folder and links the files it used. It can't open anything else. Connect your Google Drive and paste the folder's link in its details panel.
+- **Talk** and **Dictate** no longer cut you off when you stop to think. They now wait until you have been quiet for five seconds. Talk then sends your message, and Dictate stops and leaves your words in the box.
+
 ## 0.13.3
 
 - **AMS Marketing** now comes with a fact sheet of AMS's products, taken from amseam.com, so it asks you less and tags fewer claims `[CONFIRM]`.

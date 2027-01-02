@@ -54,6 +54,56 @@ export type Listening = {
 }
 // onText gets everything heard so far; onEnd gets an error code, or null.
 export type Listen = (on: { onText: (text: string) => void; onEnd: (error: string | null) => void }) => Listening
+
+// How long the user can go quiet before they count as finished.
+export const PAUSE_MS = 5000
+
+// Browsers close the microphone when they like during a silence. Once something
+// was heard, this opens it again until the user has been quiet for PAUSE_MS.
+export const untilPause = (listen: Listen): Listen => ({ onText, onEnd }) => {
+  let before = ''
+  let heard = ''
+  let stopping = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let ear: Listening
+
+  const open = () => {
+    ear = listen({
+      onText: (text) => {
+        heard = before && text ? `${before} ${text.trimStart()}` : before || text
+        clearTimeout(timer)
+        if (heard.trim()) {
+          timer = setTimeout(() => {
+            ear.abort()
+            onEnd(null)
+          }, PAUSE_MS)
+        }
+        onText(heard)
+      },
+      onEnd: (error) => {
+        if (!stopping && heard.trim() && (!error || error === 'no-speech')) {
+          before = heard.trimEnd()
+          return open()
+        }
+        clearTimeout(timer)
+        onEnd(error)
+      },
+    })
+  }
+  open()
+
+  return {
+    stop: () => {
+      stopping = true
+      ear.stop()
+    },
+    abort: () => {
+      clearTimeout(timer)
+      ear.abort()
+    },
+  }
+}
+
 // Returns a function that cuts the speech off without calling onDone.
 export type Say = (text: string, onDone: () => void) => () => void
 
@@ -64,7 +114,6 @@ export type TalkState =
   | { phase: 'speaking' }
   | { phase: 'ended'; note: string | null }
 
-export const PAUSE_MS = 1500
 export const QUIET_MS = 60_000
 const RELISTEN_MS = 300
 
@@ -129,12 +178,10 @@ export function startTalk({ botId, name, items, status, listen, say, send, onSta
 
   const openEar = () => {
     let heard = ''
-    ear = listen({
+    ear = untilPause(listen)({
       onText: (text) => {
         heard = text
         set({ phase: 'listening', heard })
-        clearTimeout(timer)
-        if (heard.trim()) timer = setTimeout(() => finish(heard), PAUSE_MS)
       },
       onEnd: (error) => {
         ear = null

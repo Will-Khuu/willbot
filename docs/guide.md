@@ -98,8 +98,8 @@ AMS Reporting gets other employees' requests only as messages, never as tracked 
 
 Both use your browser's speech recognition, so open will-bot in Chrome, Edge or Safari and allow the microphone. The browser may send your audio to its maker to turn it into text.
 
-- **Dictate** (the microphone) types what you say into the message box, after anything already there. Click it again to stop. Typing or sending also stops it.
-- **Talk** (the sound wave, shown while the box is empty) is a spoken conversation. Speak, and will-bot sends your message when you pause for a second and a half. It reads the reply aloud and then listens again. **Talk now** cuts off the reply. The x ends the conversation, and so does a minute of silence.
+- **Dictate** (the microphone) types what you say into the message box, after anything already there. It stops when you are quiet for five seconds, or when you click it again, type or send.
+- **Talk** (the sound wave, shown while the box is empty) is a spoken conversation. Speak, and will-bot sends your message when you pause for five seconds. It reads the reply aloud and then listens again. **Talk now** cuts off the reply. The x ends the conversation, and so does a minute of silence.
 
 Approvals and questions are announced, but you answer them on the screen. Code and tables are not read aloud. Talk uses your computer's voices. On a Mac, you can download better ones in System Settings under Accessibility.
 
@@ -214,7 +214,9 @@ To have the Reviewer use another checklist than `verify.md` for one playbook, pu
 
 ### Reports that will-bot calculates
 
-A playbook with `report: work-order-backlog` at the top makes a report whose numbers come from will-bot's own code. AMS Reporting has one, for the maintenance work order backlog. For now it knows only a made-up example pull. A real pull needs its columns and codes confirmed first, in `src/lib/backlog.ts`.
+A playbook with `report: work-order-backlog` at the top makes a report whose numbers come from will-bot's own code. AMS Reporting has one, for the maintenance work order backlog. A real pull needs its rules confirmed first: what its columns and codes mean, and which records belong in the report.
+
+You do that once for each pull, environment and site. AMS Reporting drafts the rules from your documentation, for example in Google Drive, and will-bot tries them on a real export. Then a card shows you every status with its meaning and number of orders, one order to compare with JDE, where each rule comes from, and anything the documentation didn't say. Only your **Approve** saves them, in `data/backlog-rules.json`. The card isn't sent to your phone, where you couldn't read all of it. When rules change, tasks that started with the old ones can't be used any more, so start a new report.
 
 1. **The export is checked first.** It needs one CSV and its `_guide.md` from the same pull, and the guide must say that the row count matches the count from JDE. The pull, environment, pull time, columns and rows must agree too. If anything is off, the task waits for you with the reason and shows no totals. Sending it back checks the same files again. For a better export, start a new task.
 2. **will-bot writes the report.** The employee may only put the follow-ups in order and add a short note to each. The export itself never goes into a prompt.

@@ -8,6 +8,12 @@
     "browser": false
   },
   "worksInChat": true,
-  "connectors": [],
+  "connectors": [
+    {
+      "name": "Google Drive",
+      "why": "Reads AMS's own JD Edwards documentation once, to learn what the columns and codes of a work order export mean. You confirm them before any report uses them.",
+      "required": false
+    }
+  ],
   "routines": []
 }
