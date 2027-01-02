@@ -13,7 +13,7 @@ import { billingOverride } from './env'
 import type { Workflow } from './graph'
 import { noticeRepeats, pumpImprovements } from './improver'
 import { checkReport, deliverPage, holdReasons, textVersion, unreleasable, withEvidence } from './reports'
-import { candidate, REVIEWER_TEMPLATE, takesTasks } from './routing'
+import { candidate, REVIEWER_TEMPLATE, takesTasks, worksInChat } from './routing'
 import {
   DEFAULT_BUDGET_USD, DEFAULT_MAX_ATTEMPTS, isOver, REASON_WORDS, NO_TOKENS, spent, tokensOf,
   type Artifact, type Background, type Brief, type ContextPiece, type HelpResult, type HumanDecision, type NodeId, type Reason, type ReportRequest, type Run, type Step,
@@ -159,12 +159,13 @@ export async function startTask(task: NewTask): Promise<Run> {
   refuseRetired(task.employeeId, task.requesterId)
   const bot = getBot(task.employeeId)
   if (!bot) throw new TaskError('There is no employee with that id.')
-  if (!takesTasks(bot)) throw new TaskError(`${bot.name} doesn't take tasks like this.`)
+  if (!takesTasks(bot) && !worksInChat(bot)) throw new TaskError(`${bot.name} doesn't take tasks like this.`)
   if (bot.paused) throw new TaskError(`${bot.name} is paused: the user took over.`)
   const parent = task.parentRunId ? getRun(task.parentRunId) : null
   // An employee may give itself a report that will-bot calculates, because only a task has those checks.
   const refused = refuseDelegation(parent ? chainOf(parent) : task.requesterId ? [task.requesterId] : [], bot.id, task.part || (!parent && task.report !== undefined))
   if (refused) throw new TaskError(refused)
+  if (worksInChat(bot) && !task.report) throw new TaskError(`${bot.name} works in its own chat, because a task has no commands or login window. Send it the user's request with message_teammate, in their words. It asks for whatever it needs.`)
   const problem = deliverableProblem(task.deliverable)
   if (problem) throw new TaskError(problem)
   const reviewer = task.review === false ? null : reviewerFor(bot.id)

@@ -13,6 +13,8 @@
    Run it in the background. It waits up to 15 minutes for the user, then prints the saved file or an ERROR line. It never shows you the login.
 6. **When it finishes,** go straight on with the Check an export playbook.
 
+**If Python isn't found,** do step 1 of the Set up playbook. Nothing was pulled, and no window opened.
+
 **If it fails,** tell the user the ERROR line and the likely cause: the VPN, the login, permission to run the orchestration, or the certificate (`ca_file`). Ask before you open another window, because repeated wrong passwords can lock a JDE account. If no window can open, give the user the same command without `--window` to run in their own terminal.
 
 **Check:** the pull is in `jde_settings.json`, you ran the original script, and only one window was opened.
