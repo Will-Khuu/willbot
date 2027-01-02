@@ -2,6 +2,11 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.14.2
+
+- **AMS Reporting** opens each finished report in your browser by itself. The link is still in the chat.
+- It no longer says a report will be held without a row count because of something it noted before the last update.
+
 ## 0.14.1
 
 - **AMS Reporting** no longer asks how many rows JDE has before it pulls data, also not for the work order backlog. It still warns you, and holds the backlog report, when JDE says more records exist or the export stops at exactly 100 rows.

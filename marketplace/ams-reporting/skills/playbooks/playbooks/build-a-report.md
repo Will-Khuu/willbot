@@ -17,6 +17,7 @@ role: judgment and prose
 6. **Escape text that comes from the data** before it goes into the HTML, so a value can't run as code.
 7. **Verify** with a fresh checker and `verify.md`.
 8. **Save agreed definitions** in `.agents/jde-context.md`, so the next report uses the same ones.
+9. **Open the report** as "Open the finished report" in `SKILL.md` says.
 
 **Check:** every number in `report.html` is in `results.json`, and the report opens with no internet connection.
 

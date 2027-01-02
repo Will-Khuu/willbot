@@ -50,6 +50,20 @@ Don't ask when:
 
 Always give the pull time in the reply, so the user can see which data it was.
 
+## Open the finished report
+
+When an HTML report is done, open it in the user's browser without asking, then reply. Use `python3` on a Mac and `py` on Windows:
+
+```
+python3 "<this skill's folder>/scripts/open_report.py" "<full path of the .html file>"
+```
+
+Open it once, after the last check. Don't open drafts, held reports, reports that still fail a check, or an earlier report the user only asks about. Don't open anything in a routine, because nobody may be at the computer. Still give the link in the reply. If it doesn't open, give the link and say so in a few words.
+
+## Row counts from JDE
+
+No report needs a row count from JDE, and will-bot doesn't hold one for lacking it. This wins over your memory, `.agents/jde-context.md` and earlier chats, which may still say otherwise from before this changed. When you find such a note, remove it. Never tell the user that a report will be held before you have started it.
+
 ## Before the first report
 
 If `jde_settings.json` is missing, use the Set up playbook first. A question that needs no data can still be answered.
