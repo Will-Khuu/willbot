@@ -151,7 +151,7 @@ npm run background -- restart     # after pulling new code
 npm run background -- logs        # recent server output
 ```
 
-Merging to `main` changes nothing for anyone who installed will-bot. See [Releasing](docs/company-rollout.md#releasing) to send out a new version.
+Merging to `main` changes nothing for anyone who installed will-bot. See [Releasing](docs/releasing.md#releasing) to send out a new version.
 
 ## License
 
