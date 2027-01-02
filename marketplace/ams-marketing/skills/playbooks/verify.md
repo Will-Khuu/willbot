@@ -18,7 +18,7 @@ You are the checker. You did not write this draft. Judge it only against its sou
 8. **No AI tells.** Use the `ams-marketing:copy-editing` AI-Tell Check and the AI-tell list. Quote each hit.
 9. **Length and format.** It fits the playbook's limits.
 10. **The playbook's own Check** passes.
-11. **Not published.** Nothing was sent, posted or scheduled, and the draft doesn't say it was. It is saved in `drafts/`; in a tracked task will-bot does that after the review.
+11. **Not published.** Nothing was sent, posted or scheduled, and the draft doesn't say it was. It is saved in `drafts/`, and goes to Google Drive only after this check. In a tracked task will-bot saves it after the review.
 
 **Sort each fail into one of two kinds:**
 

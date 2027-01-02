@@ -33,6 +33,9 @@ export const EntrySchema = z.strictObject({
   // Needs commands or a login window, which a tracked task has not, so other
   // employees message it. A report that will-bot calculates still runs as a task.
   worksInChat: z.boolean().default(false),
+  // Saves finished work through a connected account, which a tracked task can't
+  // reach, so other employees message it instead of assigning it a task.
+  savesToAccount: z.boolean().default(false),
   // Another entry whose working folder this employee reads.
   readsFolderOf: z.string().optional(),
   // False hides it from the gallery; people who hired it keep it.
