@@ -2,7 +2,7 @@
 
 import { useState, type DragEvent, type KeyboardEvent } from 'react'
 import { listTime } from '@/lib/chatlog'
-import { moveBeside, neighbour, rosterOrder } from '@/lib/roster'
+import { inSidebar, moveBeside, neighbour, rosterOrder } from '@/lib/roster'
 import type { Account, BotView } from '@/lib/types'
 import type { Usage } from '@/lib/usage'
 import { NeedsYou } from './NeedsYou'
@@ -83,11 +83,44 @@ function Me({ user, account }: { user: string | null; account: Account | undefin
   )
 }
 
+// A folded group below the team. It opens for a search, and for the chat on screen.
+function Apart({ title, bots, selectedId, searching, onSelect }: { title: string; bots: BotView[]; selectedId: string | null; searching: boolean; onSelect: (id: string) => void }) {
+  if (bots.length === 0) return null
+  return (
+    <li>
+      <details open={searching || bots.some((b) => b.id === selectedId) ? true : undefined}>
+        <summary className="mutedText">{title} ({bots.length})</summary>
+        <ul>
+          {bots.map((b) => (
+            <li key={b.id} className="employeeItem">
+              <button
+                className={`employeeRow${b.id === selectedId ? ' selected' : ''}`}
+                aria-current={b.id === selectedId ? 'page' : undefined}
+                aria-label={[b.name, title.toLowerCase(), b.needs ? `${b.needs} waiting for you` : null].filter(Boolean).join(', ')}
+                title={b.name}
+                onClick={() => onSelect(b.id)}
+              >
+                <Avatar id={b.template ?? b.id} name={b.name} src={b.avatar} needs={b.needs} />
+                <span className="employeeText">
+                  <span className="employeeName">{b.name}</span>
+                  <span className="employeePreview empty">{b.job}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </li>
+  )
+}
+
 export function Roster(props: Props) {
   const { bots, retired, selectedId, usage, now, isUnread } = props
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  const shown = rosterOrder(bots.filter((b) => matches(b, q)))
+  const found = rosterOrder(bots.filter((b) => matches(b, q)))
+  const shown = found.filter((b) => inSidebar(b, isUnread(b)))
+  const away = found.filter((b) => !shown.includes(b))
   const chatOpen = !props.pluginsOpen && !props.phoneOpen && !props.handbookOpen && !props.marketplaceOpen && !props.dashboardOpen
   const [dragged, setDragged] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
@@ -114,7 +147,7 @@ export function Roster(props: Props) {
     if (!e.altKey || q || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
     e.preventDefault()
     const up = e.key === 'ArrowUp'
-    const beside = neighbour(bots, id, up ? -1 : 1)
+    const beside = neighbour(shown, id, up ? -1 : 1)
     const order = beside && moveBeside(bots, id, beside, up ? 'before' : 'after')
     if (order) props.onReorder(order)
   }
@@ -219,36 +252,9 @@ export function Roster(props: Props) {
             </li>
           )
         })}
-        {shown.length + shownRetired.length === 0 && <li className="mutedText searchEmpty">No employee matches “{query.trim()}”.</li>}
-        {shownRetired.length > 0 && (
-          <li>
-            <details open={q || (chatOpen && retired.some((b) => b.id === selectedId)) ? true : undefined}>
-              <summary className="mutedText">Retired ({shownRetired.length})</summary>
-              <ul>
-                {shownRetired.map((b) => {
-                  const current = b.id === selectedId && chatOpen
-                  return (
-                    <li key={b.id} className="employeeItem">
-                      <button
-                        className={`employeeRow${current ? ' selected' : ''}`}
-                        aria-current={current ? 'page' : undefined}
-                        aria-label={[b.name, 'retired', b.needs ? `${b.needs} waiting for you` : null].filter(Boolean).join(', ')}
-                        title={b.name}
-                        onClick={() => props.onSelect(b.id)}
-                      >
-                        <Avatar id={b.template ?? b.id} name={b.name} src={b.avatar} needs={b.needs} />
-                        <span className="employeeText">
-                          <span className="employeeName">{b.name}</span>
-                          <span className="employeePreview empty">{b.job}</span>
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </details>
-          </li>
-        )}
+        {found.length + shownRetired.length === 0 && <li className="mutedText searchEmpty">No employee matches “{query.trim()}”.</li>}
+        <Apart title="Hidden" bots={away} selectedId={chatOpen ? selectedId : null} searching={q !== ''} onSelect={props.onSelect} />
+        <Apart title="Retired" bots={shownRetired} selectedId={chatOpen ? selectedId : null} searching={q !== ''} onSelect={props.onSelect} />
       </ul>
 
       <div className="sidebarFoot">

@@ -83,6 +83,7 @@ function newBot(seed: Seed, createdAt: string): Bot {
     paused: false,
     retiredAt: null,
     pinned: false,
+    hidden: seed.id === HR_ID,
     drive: null,
     createdAt,
   }
@@ -123,6 +124,7 @@ function readBots(): Bot[] {
     folder: b.folder ?? defaultFolder(b.id),
     browser: b.browser ?? b.id === 'builder',
     router: b.router ?? true,
+    hidden: b.hidden ?? b.id === HR_ID,
   }))
 }
 
@@ -181,7 +183,7 @@ export function createBot(name: string, job: string, settings: BotSettings = {})
   return bot
 }
 
-export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned' | 'managerId' | 'drive'>>
+export type BotPatch = Partial<Pick<Bot, 'name' | 'job' | 'paused' | 'folder' | 'extraFolders' | 'model' | 'browser' | 'router' | 'pinned' | 'hidden' | 'managerId' | 'drive'>>
 
 function changeBot(id: BotId, patch: Partial<Bot>): Bot | null {
   const bots = readBots()

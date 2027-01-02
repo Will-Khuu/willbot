@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyOrder, moveBeside, neighbour, rosterOrder } from './roster.ts'
+import { applyOrder, inSidebar, moveBeside, neighbour, rosterOrder } from './roster.ts'
 
 const bots = [{ id: 'a', pinned: false }, { id: 'p', pinned: true }, { id: 'b', pinned: false }, { id: 'q', pinned: true }, { id: 'c', pinned: false }]
 
@@ -30,4 +30,11 @@ test('the keyboard stops at the ends of a group', () => {
 
 test('an order that misses an employee keeps it, at the end', () => {
   assert.deepEqual(applyOrder(bots, ['c', 'gone', 'a']).map((b) => b.id), ['c', 'a', 'p', 'b', 'q'])
+})
+
+test('a hidden employee shows with the team only when it has something for the user', () => {
+  assert.equal(inSidebar({ hidden: true, needs: 0 }, false), false)
+  assert.equal(inSidebar({ hidden: true, needs: 1 }, false), true)
+  assert.equal(inSidebar({ hidden: true, needs: 0 }, true), true)
+  assert.equal(inSidebar({ hidden: false, needs: 0 }, false), true)
 })

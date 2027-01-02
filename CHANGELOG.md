@@ -2,6 +2,12 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.16.0
+
+- **Dr Egg** now works in the background. He keeps checking the team every week, and shows up in the sidebar only when he has something to tell you. Find him any time under **Hidden** at the end of the list.
+- You can do the same with anyone except the Chief of Staff: turn on **Hide from the sidebar** in their details panel.
+- This note no longer shows stray asterisks.
+
 ## 0.15.0
 
 - **AMS Marketing** saves every finished draft as a Google Doc. On your next request it asks once which Google Drive folder to use: a new one, or one you have. Connect Google Drive in Claude first.

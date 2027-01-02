@@ -10,6 +10,8 @@ test("a version's notes are only its own bullets", () => {
   assert.deepEqual(notesFor(LOG, '0.1.0'), ['Oldest'])
 })
 
+test('notes are plain text', () => assert.deepEqual(notesFor('## 1.0.0\n\n- **Dr Egg** hides\n', '1.0.0'), ['Dr Egg hides']))
+
 test('a version with no entry has no notes', () => {
   assert.deepEqual(notesFor(LOG, '0.2'), [])
   assert.deepEqual(notesFor('', '0.2.0'), [])

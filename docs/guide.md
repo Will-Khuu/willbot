@@ -50,7 +50,7 @@ The first start creates four employees.
 - **Chief of Staff** coordinates the others and gives you short summaries. When a request is part of someone's job, it hands it over right away in your words, without looking into it first, and tells you who has it. It only hands out and manages work: how the work is done, and what kind of file comes out, is up to the employee and its playbook. The Chief can't pick a playbook, doesn't change or convert what an employee made, and asks you only the questions the employee has. When something is nobody's job it says so, and does it only if you ask. When that employee is paused, it says so. Its team is every other employee that is not paused. It delegates with Claude Code's Agent tool, using an employee's id as the subagent type. A teammate runs inside the Chief's session with its own job, memory, model and browser setting.
 - **Research Bot** researches a topic on the web and writes a brief with sources to its folder. For bigger questions it uses the deep-research skill to run parallel subagents and check citations.
 - **Builder Bot** makes small code changes in its folder. Its browser and model router are on.
-- **Dr Egg** is HR. He checks how the other employees are doing, tells you what is wrong and suggests a fix. See [Dr Egg](#dr-egg).
+- **Dr Egg** is HR. He checks how the other employees are doing, tells you what is wrong and suggests a fix. He works in the background, under **Hidden** at the end of the sidebar. See [Dr Egg](#dr-egg).
 
 ### Dr Egg
 
@@ -157,6 +157,10 @@ Each employee has one long-lived Claude Code session, not one process per messag
 - A session closes after 15 minutes idle with no background tasks. The next message reopens it.
 - Background agents and shell commands run as they do in Claude Code. Their start and finish show up in the chat.
 - Status is **working** while a turn or a background task runs, **needs your answer** while an approval or question waits, **paused** after Take over, and **idle** otherwise.
+
+## Hiding an employee
+
+Turn on **Hide from the sidebar** in an employee's details panel to keep it out of the list while it goes on working. Its routines still run, and others can still give it work. You find it under **Hidden** at the end of the list, or by searching. It comes back into the list by itself when it has a new message or needs you, and leaves again once you have read or answered it. Dr Egg starts hidden. The Chief of Staff can't be hidden.
 
 ## Retiring an employee
 
