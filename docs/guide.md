@@ -92,6 +92,8 @@ Two optional lists in `employee.json` say more about the job. `responsibilities`
 
 Any employee can message another one directly with its `message_teammate` tool, and `list_teammates` lists who it can reach. The message shows in the recipient's chat under the sender's name, and the recipient works on it in its own session. The reply comes back the same way, as a new message in the sender's chat, so the sender does not wait for it. The recipient is told the message came from a teammate, and that your instructions and its own playbooks win. A chain of teammate messages stops after 6 in a row; your next message or routine starts a new chain. An employee cannot message one that is paused, retired, deleted or working for the Chief. The Chief still delegates with the Agent tool as before.
 
+AMS Reporting gets other employees' requests only as messages, never as tracked tasks. A tracked task has no commands, so it can't calculate a report from an export or open the JDE login window. The one exception is the [work order backlog](#reports-that-will-bot-calculates), which will-bot calculates itself.
+
 ## Dictation and Talk
 
 Both use your browser's speech recognition, so open will-bot in Chrome, Edge or Safari and allow the microphone. The browser may send your audio to its maker to turn it into text.

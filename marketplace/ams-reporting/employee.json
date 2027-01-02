@@ -7,6 +7,7 @@
   "settings": {
     "browser": false
   },
+  "worksInChat": true,
   "connectors": [
     {
       "name": "Google Drive",
