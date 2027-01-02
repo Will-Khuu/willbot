@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { workspaceProblem } from './clientWorkspace'
 import { ANSWER_TASK, ASSIGN_TASK } from './guard'
 import { hopsOf } from './runtime'
-import { candidate, routeTask, takesTasks, worksInChat } from './routing'
+import { candidate, routeTask, savesToAccount, takesTasks, worksInChat } from './routing'
 import { listBots } from './store'
 import { HOP_LIMIT_REASON, nextHops } from './teammates'
 import type { Bot } from './types'
@@ -66,6 +66,8 @@ export function taskTools(bot: Bot) {
             employeeId = route.to.id
             routed = route.reason
           }
+          const employee = listBots().find((b) => b.id === employeeId)
+          if (employee && employee.id !== bot.id && savesToAccount(employee)) return text(`Not started: ${employee.name} saves its work to a connected account, which a task can't reach. Send it the user's request with message_teammate, in their words. It asks for whatever it needs.`, true)
           const run = await startTask({ requesterId: bot.id, employeeId, routed, goal, details, deliverable, sources, playbook, report })
           return text(`Task ${run.id} started by ${listBots().find((b) => b.id === employeeId)?.name}${run.brief.playbook ? ` with the playbook ${run.brief.playbook.file}` : ' without a playbook'}. The outcome will arrive as a new message. Tell the user who has it, and don't wait.`)
         } catch (e) {

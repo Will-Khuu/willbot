@@ -18,10 +18,13 @@ export const takesTasks = (bot: Bot) => !isRetired(bot) && bot.builtin !== 'chie
 // Its work can't be done in a task, so whoever wants some sends it a message.
 export const worksInChat = (bot: Bot) => !isRetired(bot) && entryOf(bot)?.worksInChat === true
 
+// A task would leave its work on this computer only.
+export const savesToAccount = (bot: Bot) => entryOf(bot)?.savesToAccount === true
+
 export type Candidate = { id: BotId; name: string; job: string; does: string[]; ownChat?: true }
 
 export function candidate(bot: Bot): Candidate {
-  return { id: bot.id, name: bot.name, job: bot.job, does: [...(entryOf(bot)?.responsibilities ?? []), ...playbooksForRouter(bot).map((p) => p.when)], ...(worksInChat(bot) ? { ownChat: true } : {}) }
+  return { id: bot.id, name: bot.name, job: bot.job, does: [...(entryOf(bot)?.responsibilities ?? []), ...playbooksForRouter(bot).map((p) => p.when)], ...(worksInChat(bot) || savesToAccount(bot) ? { ownChat: true } : {}) }
 }
 
 export type RoutedTask = { goal: string; details?: string; deliverable: string }

@@ -2,6 +2,11 @@
 
 What people see after will-bot updates itself. Write each line for them, not for developers.
 
+## 0.15.0
+
+- **AMS Marketing** saves every finished draft as a Google Doc. On your next request it asks once which Google Drive folder to use: a new one, or one you have. Connect Google Drive in Claude first.
+- When you ask the Chief of Staff for a marketing draft, AMS Marketing now makes it in its own chat, because a tracked task can't reach Google Drive.
+
 ## 0.14.2
 
 - **AMS Reporting** opens each finished report in your browser by itself. The link is still in the chat.

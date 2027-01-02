@@ -1718,6 +1718,14 @@ test('the Chief passes a backlog report on instead of asking what it needs', asy
   assert.equal(runStore.runsOf(employeeId).length, 0)
 })
 
+test('a marketing draft is asked for in a message, because a task cannot save it to Google Drive', async () => {
+  const marketing = store.createBot('AMS Marketing', 'Writes drafts.', { template: 'ams-marketing' })
+  const { said, isError } = await assign('chief', { to: marketing.id, playbook: undefined, deliverable: 'post.md' })
+  assert.ok(isError)
+  assert.match(said, /AMS Marketing saves its work to a connected account.*message_teammate/)
+  assert.equal(runStore.runsOf(marketing.id).length, 0)
+})
+
 test('any other JDE report goes to AMS Reporting as a message, because a task has no commands', async () => {
   const { employeeId, sources } = backlogTask('verified')
   const own = { to: employeeId, playbook: undefined, deliverable: 'suppliers.md', sources }

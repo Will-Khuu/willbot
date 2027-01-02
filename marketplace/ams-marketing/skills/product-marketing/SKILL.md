@@ -10,7 +10,7 @@ metadata:
 Adapted for AMS, 2026-12-22. Source: coreyhaines31/marketingskills@52e78c7. Below is the original text, with links to reference files AMS doesn't use cut.
 
 - **The AMS playbooks lead.** When a playbook calls this skill, do what that step asks and use this file for its frameworks. Where this file and the playbook disagree, the playbook wins.
-- **Save every draft to `drafts/` for the user to review.** Never publish, send, post or schedule. Skip any section about publishing, scheduling or connected tools.
+- **Save drafts as the playbooks say:** work in `drafts/`, then put the finished draft in Google Drive. Never publish, send, post or schedule. Skip any section about publishing, scheduling or other connected tools.
 - **Read `.agents/product-marketing.md` first.** It holds AMS's buyers, voice, customer language and proof points.
 - **Use only sourced facts.** Tag anything not in the context doc, an amseam.com page or a note from Scott or Adam as `[CONFIRM]`.
 - **Write for AMS's buyers:** maintenance planners, storeroom leads and reliability directors running Oracle JD Edwards EnterpriseOne in heavy industry. Most examples below are for SaaS startups; translate them.
